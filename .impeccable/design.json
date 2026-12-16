@@ -1,0 +1,265 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T19:23:52Z",
+  "title": "Instant Voice to Text",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Фон страницы",
+        "tonalRamp": ["light-dark(oklch(15% 0.0067 277.16),oklch(15% 0.0152 277.84))", "light-dark(oklch(26% 0.0067 277.16),oklch(26% 0.0152 277.84))", "light-dark(oklch(38% 0.0067 277.16),oklch(38% 0.0152 277.84))", "light-dark(oklch(49% 0.0067 277.16),oklch(49% 0.0152 277.84))", "light-dark(oklch(61% 0.0067 277.16),oklch(61% 0.0152 277.84))", "light-dark(oklch(72% 0.0067 277.16),oklch(72% 0.0152 277.84))", "light-dark(oklch(84% 0.0067 277.16),oklch(84% 0.0152 277.84))", "light-dark(oklch(95% 0.0067 277.16),oklch(95% 0.0152 277.84))"]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Плеер и поля",
+        "tonalRamp": ["light-dark(oklch(15% 0.0 0),oklch(15% 0.02 275.76))", "light-dark(oklch(26% 0.0 0),oklch(26% 0.02 275.76))", "light-dark(oklch(38% 0.0 0),oklch(38% 0.02 275.76))", "light-dark(oklch(49% 0.0 0),oklch(49% 0.02 275.76))", "light-dark(oklch(61% 0.0 0),oklch(61% 0.02 275.76))", "light-dark(oklch(72% 0.0 0),oklch(72% 0.02 275.76))", "light-dark(oklch(84% 0.0 0),oklch(84% 0.02 275.76))", "light-dark(oklch(95% 0.0 0),oklch(95% 0.02 275.76))"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Основной текст",
+        "tonalRamp": ["light-dark(oklch(15% 0.0439 277.66),oklch(15% 0.012 281.09))", "light-dark(oklch(26% 0.0439 277.66),oklch(26% 0.012 281.09))", "light-dark(oklch(38% 0.0439 277.66),oklch(38% 0.012 281.09))", "light-dark(oklch(49% 0.0439 277.66),oklch(49% 0.012 281.09))", "light-dark(oklch(61% 0.0439 277.66),oklch(61% 0.012 281.09))", "light-dark(oklch(72% 0.0439 277.66),oklch(72% 0.012 281.09))", "light-dark(oklch(84% 0.0439 277.66),oklch(84% 0.012 281.09))", "light-dark(oklch(95% 0.0439 277.66),oklch(95% 0.012 281.09))"]
+      },
+      "quiet": {
+        "role": "neutral",
+        "displayName": "Подписи",
+        "tonalRamp": ["light-dark(oklch(15% 0.0395 275.58),oklch(15% 0.0343 279.91))", "light-dark(oklch(26% 0.0395 275.58),oklch(26% 0.0343 279.91))", "light-dark(oklch(38% 0.0395 275.58),oklch(38% 0.0343 279.91))", "light-dark(oklch(49% 0.0395 275.58),oklch(49% 0.0343 279.91))", "light-dark(oklch(61% 0.0395 275.58),oklch(61% 0.0343 279.91))", "light-dark(oklch(72% 0.0395 275.58),oklch(72% 0.0343 279.91))", "light-dark(oklch(84% 0.0395 275.58),oklch(84% 0.0343 279.91))", "light-dark(oklch(95% 0.0395 275.58),oklch(95% 0.0343 279.91))"]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Метки и статистика",
+        "tonalRamp": ["light-dark(oklch(15% 0.0359 271.25),oklch(15% 0.04 275.45))", "light-dark(oklch(26% 0.0359 271.25),oklch(26% 0.04 275.45))", "light-dark(oklch(38% 0.0359 271.25),oklch(38% 0.04 275.45))", "light-dark(oklch(49% 0.0359 271.25),oklch(49% 0.04 275.45))", "light-dark(oklch(61% 0.0359 271.25),oklch(61% 0.04 275.45))", "light-dark(oklch(72% 0.0359 271.25),oklch(72% 0.04 275.45))", "light-dark(oklch(84% 0.0359 271.25),oklch(84% 0.04 275.45))", "light-dark(oklch(95% 0.0359 271.25),oklch(95% 0.04 275.45))"]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Разделители",
+        "tonalRamp": ["light-dark(oklch(15% 0.0166 274.8),oklch(15% 0.0294 276.21))", "light-dark(oklch(26% 0.0166 274.8),oklch(26% 0.0294 276.21))", "light-dark(oklch(38% 0.0166 274.8),oklch(38% 0.0294 276.21))", "light-dark(oklch(49% 0.0166 274.8),oklch(49% 0.0294 276.21))", "light-dark(oklch(61% 0.0166 274.8),oklch(61% 0.0294 276.21))", "light-dark(oklch(72% 0.0166 274.8),oklch(72% 0.0294 276.21))", "light-dark(oklch(84% 0.0166 274.8),oklch(84% 0.0294 276.21))", "light-dark(oklch(95% 0.0166 274.8),oklch(95% 0.0294 276.21))"]
+      },
+      "edge": {
+        "role": "neutral",
+        "displayName": "Контуры полей",
+        "tonalRamp": ["light-dark(oklch(15% 0.0227 272.02),oklch(15% 0.037 272.14))", "light-dark(oklch(26% 0.0227 272.02),oklch(26% 0.037 272.14))", "light-dark(oklch(38% 0.0227 272.02),oklch(38% 0.037 272.14))", "light-dark(oklch(49% 0.0227 272.02),oklch(49% 0.037 272.14))", "light-dark(oklch(61% 0.0227 272.02),oklch(61% 0.037 272.14))", "light-dark(oklch(72% 0.0227 272.02),oklch(72% 0.037 272.14))", "light-dark(oklch(84% 0.0227 272.02),oklch(84% 0.037 272.14))", "light-dark(oklch(95% 0.0227 272.02),oklch(95% 0.037 272.14))"]
+      },
+      "soft": {
+        "role": "neutral",
+        "displayName": "Фон переключателей",
+        "tonalRamp": ["light-dark(oklch(15% 0.0125 271.28),oklch(15% 0.0288 275.4))", "light-dark(oklch(26% 0.0125 271.28),oklch(26% 0.0288 275.4))", "light-dark(oklch(38% 0.0125 271.28),oklch(38% 0.0288 275.4))", "light-dark(oklch(49% 0.0125 271.28),oklch(49% 0.0288 275.4))", "light-dark(oklch(61% 0.0125 271.28),oklch(61% 0.0288 275.4))", "light-dark(oklch(72% 0.0125 271.28),oklch(72% 0.0288 275.4))", "light-dark(oklch(84% 0.0125 271.28),oklch(84% 0.0288 275.4))", "light-dark(oklch(95% 0.0125 271.28),oklch(95% 0.0288 275.4))"]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Ссылки и время",
+        "tonalRamp": ["light-dark(oklch(15% 0.2153 273.06),oklch(15% 0.1023 278.92))", "light-dark(oklch(26% 0.2153 273.06),oklch(26% 0.1023 278.92))", "light-dark(oklch(38% 0.2153 273.06),oklch(38% 0.1023 278.92))", "light-dark(oklch(49% 0.2153 273.06),oklch(49% 0.1023 278.92))", "light-dark(oklch(61% 0.2153 273.06),oklch(61% 0.1023 278.92))", "light-dark(oklch(72% 0.2153 273.06),oklch(72% 0.1023 278.92))", "light-dark(oklch(84% 0.2153 273.06),oklch(84% 0.1023 278.92))", "light-dark(oklch(95% 0.2153 273.06),oklch(95% 0.1023 278.92))"]
+      },
+      "tint": {
+        "role": "primary",
+        "displayName": "Текущий абзац",
+        "tonalRamp": ["light-dark(oklch(15% 0.0273 276.84),oklch(15% 0.0606 275.38))", "light-dark(oklch(26% 0.0273 276.84),oklch(26% 0.0606 275.38))", "light-dark(oklch(38% 0.0273 276.84),oklch(38% 0.0606 275.38))", "light-dark(oklch(49% 0.0273 276.84),oklch(49% 0.0606 275.38))", "light-dark(oklch(61% 0.0273 276.84),oklch(61% 0.0606 275.38))", "light-dark(oklch(72% 0.0273 276.84),oklch(72% 0.0606 275.38))", "light-dark(oklch(84% 0.0273 276.84),oklch(84% 0.0606 275.38))", "light-dark(oklch(95% 0.0273 276.84),oklch(95% 0.0606 275.38))"]
+      },
+      "primary": {
+        "role": "primary",
+        "displayName": "Главное действие и слово",
+        "tonalRamp": ["light-dark(oklch(15% 0.2458 273.95),oklch(15% 0.1066 279.55))", "light-dark(oklch(26% 0.2458 273.95),oklch(26% 0.1066 279.55))", "light-dark(oklch(38% 0.2458 273.95),oklch(38% 0.1066 279.55))", "light-dark(oklch(49% 0.2458 273.95),oklch(49% 0.1066 279.55))", "light-dark(oklch(61% 0.2458 273.95),oklch(61% 0.1066 279.55))", "light-dark(oklch(72% 0.2458 273.95),oklch(72% 0.1066 279.55))", "light-dark(oklch(84% 0.2458 273.95),oklch(84% 0.1066 279.55))", "light-dark(oklch(95% 0.2458 273.95),oklch(95% 0.1066 279.55))"]
+      },
+      "hover": {
+        "role": "primary",
+        "displayName": "Наведение на кнопку",
+        "tonalRamp": ["light-dark(oklch(15% 0.2408 272.3),oklch(15% 0.0752 281.36))", "light-dark(oklch(26% 0.2408 272.3),oklch(26% 0.0752 281.36))", "light-dark(oklch(38% 0.2408 272.3),oklch(38% 0.0752 281.36))", "light-dark(oklch(49% 0.2408 272.3),oklch(49% 0.0752 281.36))", "light-dark(oklch(61% 0.2408 272.3),oklch(61% 0.0752 281.36))", "light-dark(oklch(72% 0.2408 272.3),oklch(72% 0.0752 281.36))", "light-dark(oklch(84% 0.2408 272.3),oklch(84% 0.0752 281.36))", "light-dark(oklch(95% 0.2408 272.3),oklch(95% 0.0752 281.36))"]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "Надпись на кнопке",
+        "tonalRamp": ["light-dark(oklch(15% 0.0 0),oklch(15% 0.0639 275.55))", "light-dark(oklch(26% 0.0 0),oklch(26% 0.0639 275.55))", "light-dark(oklch(38% 0.0 0),oklch(38% 0.0639 275.55))", "light-dark(oklch(49% 0.0 0),oklch(49% 0.0639 275.55))", "light-dark(oklch(61% 0.0 0),oklch(61% 0.0639 275.55))", "light-dark(oklch(72% 0.0 0),oklch(72% 0.0639 275.55))", "light-dark(oklch(84% 0.0 0),oklch(84% 0.0639 275.55))", "light-dark(oklch(95% 0.0 0),oklch(95% 0.0639 275.55))"]
+      },
+      "focus": {
+        "role": "primary",
+        "displayName": "Фокус клавиатуры",
+        "tonalRamp": ["light-dark(oklch(15% 0.2416 271.64),oklch(15% 0.0874 254.52))", "light-dark(oklch(26% 0.2416 271.64),oklch(26% 0.0874 254.52))", "light-dark(oklch(38% 0.2416 271.64),oklch(38% 0.0874 254.52))", "light-dark(oklch(49% 0.2416 271.64),oklch(49% 0.0874 254.52))", "light-dark(oklch(61% 0.2416 271.64),oklch(61% 0.0874 254.52))", "light-dark(oklch(72% 0.2416 271.64),oklch(72% 0.0874 254.52))", "light-dark(oklch(84% 0.2416 271.64),oklch(84% 0.0874 254.52))", "light-dark(oklch(95% 0.2416 271.64),oklch(95% 0.0874 254.52))"]
+      },
+      "highlight": {
+        "role": "secondary",
+        "displayName": "Совпадение в поиске",
+        "tonalRamp": ["light-dark(oklch(15% 0.1304 95.48),oklch(15% 0.1 65.6))", "light-dark(oklch(26% 0.1304 95.48),oklch(26% 0.1 65.6))", "light-dark(oklch(38% 0.1304 95.48),oklch(38% 0.1 65.6))", "light-dark(oklch(49% 0.1304 95.48),oklch(49% 0.1 65.6))", "light-dark(oklch(61% 0.1304 95.48),oklch(61% 0.1 65.6))", "light-dark(oklch(72% 0.1304 95.48),oklch(72% 0.1 65.6))", "light-dark(oklch(84% 0.1304 95.48),oklch(84% 0.1 65.6))", "light-dark(oklch(95% 0.1304 95.48),oklch(95% 0.1 65.6))"]
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "Текст ошибки",
+        "tonalRamp": ["light-dark(oklch(15% 0.1436 36.13),oklch(15% 0.0887 49.43))", "light-dark(oklch(26% 0.1436 36.13),oklch(26% 0.0887 49.43))", "light-dark(oklch(38% 0.1436 36.13),oklch(38% 0.0887 49.43))", "light-dark(oklch(49% 0.1436 36.13),oklch(49% 0.0887 49.43))", "light-dark(oklch(61% 0.1436 36.13),oklch(61% 0.0887 49.43))", "light-dark(oklch(72% 0.1436 36.13),oklch(72% 0.0887 49.43))", "light-dark(oklch(84% 0.1436 36.13),oklch(84% 0.0887 49.43))", "light-dark(oklch(95% 0.1436 36.13),oklch(95% 0.0887 49.43))"]
+      },
+      "error": {
+        "role": "tertiary",
+        "displayName": "Фон ошибки",
+        "tonalRamp": ["light-dark(oklch(15% 0.0273 49.59),oklch(15% 0.048 41.44))", "light-dark(oklch(26% 0.0273 49.59),oklch(26% 0.048 41.44))", "light-dark(oklch(38% 0.0273 49.59),oklch(38% 0.048 41.44))", "light-dark(oklch(49% 0.0273 49.59),oklch(49% 0.048 41.44))", "light-dark(oklch(61% 0.0273 49.59),oklch(61% 0.048 41.44))", "light-dark(oklch(72% 0.0273 49.59),oklch(72% 0.048 41.44))", "light-dark(oklch(84% 0.0273 49.59),oklch(84% 0.048 41.44))", "light-dark(oklch(95% 0.0273 49.59),oklch(95% 0.048 41.44))"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Аудио в текст"
+      },
+      "instruction": {
+        "displayName": "Перетаскивание файла"
+      },
+      "body": {
+        "displayName": "Основной текст"
+      },
+      "transcript": {
+        "displayName": "Расшифровка"
+      },
+      "stamp": {
+        "displayName": "Время абзаца"
+      },
+      "label": {
+        "displayName": "Подпись кнопки"
+      }
+    },
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 8px 32px -15px light-dark(#30346e33,#0008), inset 0 1px 0 #ffffff0a",
+        "purpose": "Выбор языка и плеер."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.2,.77,.22,1)",
+        "purpose": "Появление элементов, нажатие и перемещение переключателей."
+      },
+      {
+        "name": "illuminate",
+        "value": "1.1s var(--ease) backwards",
+        "purpose": "Появление световых полей по краям окна."
+      },
+      {
+        "name": "drop",
+        "value": ".23s var(--ease)",
+        "purpose": "Появление подсказки при перетаскивании файла."
+      },
+      {
+        "name": "stars",
+        "value": "3.8s ease-in-out infinite alternate",
+        "purpose": "Мерцание звёзд над Невой."
+      },
+      {
+        "name": "ripples",
+        "value": "3.1s ease-in-out infinite alternate",
+        "purpose": "Лунная дорожка на воде."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "page",
+        "value": "1160px"
+      },
+      {
+        "name": "compact",
+        "value": "1024px"
+      },
+      {
+        "name": "search",
+        "value": "930px"
+      },
+      {
+        "name": "phone",
+        "value": "760px"
+      },
+      {
+        "name": "copy",
+        "value": "540px"
+      },
+      {
+        "name": "narrow",
+        "value": "380px"
+      },
+      {
+        "name": "max-height-compact",
+        "value": "660px"
+      },
+      {
+        "name": "max-height-landscape",
+        "value": "500px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Выбрать файл",
+      "kind": "button",
+      "refersTo": "button-browse",
+      "description": "Выбор записи после указания языка.",
+      "html": "<button class=\"ds-button-browse\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M12 16V3m-5 5 5-5 5 5M3 15v3a2.5 2.5 0 0 0 2.5 2.5h13A2.5 2.5 0 0 0 21 18v-3\"/></svg>Выбрать файл</button>",
+      "css": ".ds-button-browse{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;padding:0;background:none;font-weight:565;display:inline-flex;align-items:center;justify-content:center;transition:transform .19s var(--ease),box-shadow .2s;padding-inline:17px;min-height:43px;background-color:var(--primary);color:var(--on-primary);width:100%;height:66px;border-radius:19px;font-size:1.04rem;gap:11px;box-shadow:inset 0 1px 0 #ffffff38,0 8px 25px -9px light-dark(#4742ed7a,#686ff647)}.ds-button-browse svg{display:block;flex:none;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;width:21px;height:21px;stroke-width:2}.ds-button-browse:enabled:hover{background-color:var(--hover);transform:translateY(-2px);box-shadow:inset 0 1px 0 #ffffff38,0 12px 28px -8px #4542ed68}.ds-button-browse:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-button-browse:active:enabled:not(:focus-visible){transform:scale(.973)}.ds-button-browse:disabled{cursor:default;opacity:.52}.ds-button-browse:enabled:hover svg{animation:ds-upload .52s var(--ease)}@keyframes ds-upload{40%{transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.ds-button-browse,.ds-button-browse *,.ds-button-browse::before,.ds-button-browse *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Скачать TXT",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Сохранение готовой части или всего текста с таймкодами.",
+      "html": "<button title=\"Скачать TXT с таймкодами\" aria-label=\"Скачать TXT с таймкодами\" class=\"ds-button-primary\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4\"/></svg>Скачать TXT</button>",
+      "css": ".ds-button-primary{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;padding:0;background:none;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;padding-inline:17px;font-size:.9rem;border-radius:13px;min-height:43px;background-color:var(--primary);color:var(--on-primary);box-shadow:inset 0 1px 0 #ffffff29,0 3px 7px -3px #3027bf23}.ds-button-primary svg{display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;width:17px;height:17px}.ds-button-primary:enabled:hover{background-color:var(--hover)}.ds-button-primary:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-button-primary:active:enabled:not(:focus-visible){transform:scale(.967)}.ds-button-primary:disabled{cursor:default;opacity:.52}@media(prefers-reduced-motion:reduce){.ds-button-primary,.ds-button-primary *,.ds-button-primary::before,.ds-button-primary *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Копировать",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Копирование текста с таймкодами.",
+      "html": "<button title=\"Копировать текст с таймкодами\" aria-label=\"Копировать текст с таймкодами\" class=\"ds-button-outline\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><rect x=\"8\" y=\"8\" width=\"12.5\" height=\"13\" rx=\"2.5\"/><path d=\"M15 5V4.5A1.5 1.5 0 0 0 13.5 3H5a2 2 0 0 0-2 2v8.5A1.5 1.5 0 0 0 4.5 15H5\"/></svg><span>Копировать</span></button>",
+      "css": ".ds-button-outline{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;color:var(--ink);padding:0;background:none;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;padding-inline:17px;font-size:.9rem;border-radius:13px;min-height:43px;border:1px solid var(--edge)}.ds-button-outline svg{display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;width:17px;height:17px}.ds-button-outline:enabled:hover{background:var(--soft);border-color:var(--edge)}.ds-button-outline:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-button-outline:active:enabled:not(:focus-visible){transform:scale(.967)}.ds-button-outline:disabled{cursor:default;opacity:.52}@media(prefers-reduced-motion:reduce){.ds-button-outline,.ds-button-outline *,.ds-button-outline::before,.ds-button-outline *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Скачать заранее",
+      "kind": "button",
+      "refersTo": "button-link",
+      "description": "Загрузка языкового пакета до выбора файла.",
+      "html": "<button class=\"ds-button-link\">Скачать заранее</button>",
+      "css": ".ds-button-link{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;padding:0;background:none;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;color:var(--accent);text-underline-offset:.2em;font-size:.835rem;min-height:24px}.ds-button-link:enabled:hover{text-decoration:underline}.ds-button-link:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-button-link:active:enabled:not(:focus-visible){transform:scale(.967)}.ds-button-link:disabled{cursor:default;opacity:.52}@media(prefers-reduced-motion:reduce){.ds-button-link,.ds-button-link *,.ds-button-link::before,.ds-button-link *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Воспроизвести",
+      "kind": "button",
+      "refersTo": "play",
+      "description": "Запуск звука по действию пользователя.",
+      "html": "<button title=\"Воспроизвести\" aria-label=\"Воспроизвести\" class=\"ds-play\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path fill=\"currentColor\" stroke=\"none\" d=\"M6 4.7c0-2.1 1.6-3 3.4-1.9l11 7.2c1.7 1.1 1.7 2.9 0 4l-11 7.2C7.6 22.3 6 21.4 6 19.3Z\"/></svg></button>",
+      "css": ".ds-play{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;padding:0;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;border-radius:50%;position:relative;width:59px;height:59px;background:var(--primary);color:var(--on-primary);box-shadow:0 6px 21px -8px #544cff8a,inset 0 1px 2px #fff3}.ds-play svg{display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;width:25px;height:25px}.ds-play:enabled:hover{transform:scale(1.06);background:var(--hover)}.ds-play:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-play:active:enabled:not(:focus-visible){transform:scale(.95)}.ds-play:disabled{cursor:default;opacity:.52}@media(prefers-reduced-motion:reduce){.ds-play,.ds-play *,.ds-play::before,.ds-play *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "К текущей фразе",
+      "kind": "button",
+      "refersTo": "follow",
+      "description": "Возврат к текущему слову после ручной прокрутки.",
+      "html": "<button class=\"ds-follow\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M3 10V5a2 2 0 0 1 2-2h5m4 0h5a2 2 0 0 1 2 2v5m0 4v5a2 2 0 0 1-2 2h-5m-4 0H5a2 2 0 0 1-2-2v-5M7 12h10m-7-3v6m4-8v10\"/></svg><span>К текущей фразе</span></button>",
+      "css": ".ds-follow{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;background:var(--ink);color:var(--paper);box-shadow:0 6px 28px #11152b30;border-radius:32px;min-height:45px;padding:8px 19px;font-size:.9rem;white-space:nowrap}.ds-follow svg{display:block;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;width:17px;height:17px}.ds-follow:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-follow:active:enabled:not(:focus-visible){transform:scale(.967)}.ds-follow:disabled{cursor:default;opacity:.52}@media(prefers-reduced-motion:reduce){.ds-follow,.ds-follow *,.ds-follow::before,.ds-follow *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Темы",
+      "kind": "input",
+      "refersTo": "themes",
+      "description": "Системный режим, светлая и тёмная темы.",
+      "html": "<fieldset class=\"ds-themes\"><legend>Оформление</legend><label title=\"Как в системе\"><input type=\"radio\" name=\"ds-theme\" value=\"auto\" aria-label=\"Авто\" checked><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><rect x=\"2.5\" y=\"4\" width=\"19\" height=\"13.5\" rx=\"2.25\"/><path d=\"M8 21h8m-4-3.5V21\"/></svg></label><label title=\"Светлая тема\"><input type=\"radio\" name=\"ds-theme\" value=\"light\" aria-label=\"Светлая\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2m7-1-1.8 2.7M22 12h-2m-1 7-1.6-1.6M12 22v-2m-7-1 1.6-1.6M2 12h2m1-7 1.6 1.6\"/></svg></label><label title=\"Тёмная тема\"><input type=\"radio\" name=\"ds-theme\" value=\"dark\" aria-label=\"Тёмная\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"M20.8 14.2A9.1 9.1 0 0 1 9.8 3.2a9 9 0 1 0 11 11z\"/></svg></label></fieldset>",
+      "css": ".ds-themes{font:16px/1.48 Onest,system-ui,sans-serif;display:flex;align-items:center;color:var(--ink);margin:0;min-width:0;width:fit-content;--tab:36px;position:relative;isolation:isolate;padding:4px;background:var(--soft);border:none;border-radius:32px}.ds-themes legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.ds-themes::before{position:absolute;content:\"\";inset:4px auto 4px 4px;width:var(--tab);background:light-dark(white,#41455b);box-shadow:0 2px 5px #0b123419,0 1px 2px #10112318;border-radius:30px;z-index:-1;transition:transform .31s var(--ease)}.ds-themes:has([value=light]:checked)::before{transform:translateX(100%)}.ds-themes:has([value=dark]:checked)::before{transform:translateX(200%)}.ds-themes label{display:flex;align-items:center;position:relative;justify-content:center;height:32px;width:var(--tab);border-radius:28px;color:var(--quiet);cursor:pointer}.ds-themes label:is(:hover,:has(:checked)){color:var(--ink)}.ds-themes label:has(:focus-visible){outline:2px solid var(--focus);outline-offset:2px}.ds-themes input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}.ds-themes svg{display:block;flex:none;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;pointer-events:none;width:17px;height:17px;stroke-width:1.9;transition:transform .32s var(--ease)}.ds-themes label:hover svg{transform:scale(1.12)}.ds-themes label:has([value=light]:checked) svg{transform:rotate(45deg)}@media(prefers-reduced-motion:reduce){.ds-themes,.ds-themes *,.ds-themes::before,.ds-themes *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Найти в тексте",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "Поле поиска и переход между совпадениями.",
+      "html": "<div class=\"ds-search\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><circle cx=\"10\" cy=\"10\" r=\"7\"/><path d=\"m15 15 6 6\"/></svg><input type=\"search\" maxlength=\"256\" placeholder=\"Найти в тексте\" autocomplete=\"off\" aria-label=\"Найти в тексте\"><span role=\"status\"></span><button aria-label=\"Предыдущее совпадение\" title=\"Предыдущее совпадение\" disabled><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></svg></button><button aria-label=\"Следующее совпадение\" title=\"Следующее совпадение\" disabled><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></svg></button></div>",
+      "css": ".ds-search{font:16px/1.48 Onest,system-ui,sans-serif;display:flex;align-items:center;width:308px;flex:0 1 308px;min-width:196px;border:1px solid var(--edge);border-radius:13px;padding:3px 4px 3px 13px;color:var(--quiet);gap:2px}.ds-search:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--tint)}.ds-search svg{display:block;flex:none;width:20px;height:20px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round}.ds-search > svg{width:17px;height:17px}.ds-search input{font:inherit;caret-color:var(--accent);min-width:0;flex:1;height:35px;margin-inline:6px;padding:0;border:0;background:none;color:var(--ink);font-size:.915rem;outline:none}.ds-search input::placeholder{color:var(--muted)}.ds-search button{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;padding:0;background:none;font-weight:565;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;color:inherit;width:33px;height:33px;border-radius:9px}.ds-search button:hover:enabled{background:var(--soft)}.ds-search button:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-search button:disabled{cursor:default;opacity:.52}.ds-search button svg{width:17px}.ds-search button:first-of-type svg{transform:rotate(180deg)}.ds-search span{font-size:.75rem;white-space:nowrap;margin-right:4px}@media(prefers-reduced-motion:reduce){.ds-search,.ds-search *,.ds-search::before,.ds-search *::before{animation:none!important;transition:none!important}}"
+    },
+    {
+      "name": "Текущий абзац",
+      "kind": "custom",
+      "refersTo": "paragraph",
+      "description": "Подсветка текущего слова и совпадения в поиске.",
+      "html": "<p class=\"ds-paragraph\"><button aria-label=\"Перейти к 00:00\"><time datetime=\"PT0S\">00:00</time></button><span dir=\"auto\"><i>Ночь</i> первая. Была <i class=\"ds-spoken\">чудная</i> <mark>ночь</mark>, такая ночь, какая разве только может быть, когда мы молоды.</span></p>",
+      "css": ".ds-paragraph{font:16px/1.48 Onest,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);margin:0;font-size:clamp(1.07rem,1.34vw,1.19rem);line-height:1.68;letter-spacing:-.009em;overflow-wrap:anywhere;max-width:1000px;margin-inline:auto;display:grid;grid-template-columns:70px minmax(0,1fr);gap:19px;align-items:baseline;padding:15px 25px;border-radius:17px;transition:background-color .22s;background:var(--tint)}.ds-paragraph button{font:16px/1.48 Onest,system-ui,sans-serif;cursor:pointer;border:0;display:inline-flex;align-items:center;justify-content:center;gap:9px;transition:transform .19s var(--ease),box-shadow .2s;font-size:.82rem;letter-spacing:.006em;align-self:baseline;justify-self:start;font-weight:535;padding:4px 7px;margin:-4px -7px;border-radius:8px;text-align:start;color:var(--accent);background:color-mix(in srgb,var(--surface) 78%,transparent)}.ds-paragraph button:focus-visible{outline:3px solid var(--focus);outline-offset:4px}.ds-paragraph i{font-style:normal;cursor:pointer;border-radius:.23em;-webkit-box-decoration-break:clone;box-decoration-break:clone;transition:background-color .12s,color .12s,box-shadow .12s}.ds-paragraph i:hover{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px;text-decoration-color:var(--accent)}.ds-paragraph i.ds-spoken{background:var(--primary);color:var(--on-primary);box-shadow:0 0 0 2px var(--primary)}.ds-paragraph mark{background:var(--highlight);color:var(--ink);border-radius:.22em;box-shadow:0 0 0 2px var(--highlight)}@media(max-width:760px){.ds-paragraph{display:block;font-size:1rem;line-height:1.65;padding:12px 16px;border-radius:15px}.ds-paragraph button{display:flex;margin:0 0 5px -7px;font-size:.79rem}}@media(prefers-reduced-motion:reduce){.ds-paragraph,.ds-paragraph *,.ds-paragraph::before,.ds-paragraph *::before{animation:none!important;transition:none!important}}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Сверка текста со звуком",
+    "overview": "Запись можно перетащить в любое место страницы или открыть кнопкой «Выбрать файл». Распознавание начинается автоматически. Во время работы плеер и инструменты остаются на месте, текст прокручивается отдельно.",
+    "keyCharacteristics": [
+      "Световые поля движутся по краям окна. Заголовок, инструкция и выбор файла остаются в центре.",
+      "Шкала плеера строится по открытой записи и заполняется по мере обработки.",
+      "Подсветка связывает звучащее слово с абзацем и временем."
+    ]
+  }
+}

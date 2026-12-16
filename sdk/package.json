@@ -1,0 +1,11 @@
+{
+  "name": "@pfrankov/tinyasr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "repository": "https://github.com/pfrankov/tinyasr-gpu",
+  "exports": { ".": { "types": "./tinyasr.d.mts", "import": "./tinyasr.mjs" } },
+  "types": "./tinyasr.d.mts",
+  "sideEffects": false
+}

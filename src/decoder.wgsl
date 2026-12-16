@@ -1,0 +1,260 @@
+// A workgroup owns one independent recording. Each of the 256 threads
+// maintains two of its 512 hidden units. No sequence shares recurrent state.
+// Offsets refer to f32 elements in model, including for vectorized matrices.
+struct Layout {
+    vocab:u32, logits:u32, duration:u32, recurrent:u32,
+    projection:u32, decoder:u32, logits_bias:u32, duration_bias:u32,
+    projection_bias:u32, decoder_bias:u32, conv:u32, language:u32,
+    embedding:u32, ih:u32, ih_bias:u32, kind:u32,
+    dw:u32, dw_bias:u32, input_matrix:u32, input_bias:u32,
+    output_matrix:u32, output_bias:u32, scale:u32, reserved:u32,
+}
+// One bounded slice of the search at a time, even on long runs of
+// zero-duration tokens. Each dispatch resumes only unfinished sequences.
+struct Sequence {
+    cursor:vec4u,
+    context:array<u32, 6>,
+    pad:vec2u,
+    hidden:array<f32, 512>,
+    cell:array<f32, 512>,
+    prediction:array<f32, 512>,
+}
+@group(0) @binding(0) var<storage, read> model:array<vec4f>;
+@group(0) @binding(1) var<storage, read> features:array<f32>;
+@group(0) @binding(2) var<storage, read> spans:array<vec2u>;
+@group(0) @binding(3) var<storage, read_write> tokens:array<u32>;
+@group(0) @binding(4) var<storage, read_write> initial:array<f32>;
+@group(0) @binding(5) var<uniform> params:Layout;
+@group(0) @binding(6) var<storage, read_write> sequences:array<Sequence>;
+
+var<workgroup> input:array<vec4f,128>;
+var<workgroup> hidden:array<f32,512>;
+var<workgroup> tmp:array<f32,512>;
+var<workgroup> best:array<vec2f,256>;
+var<workgroup> durations:array<f32,5>;
+var<workgroup> action:vec2u;
+var<workgroup> length:u32;
+var<workgroup> cursor:vec4u;
+var<workgroup> validity:atomic<u32>;
+
+fn value(i:u32)->f32 { return model[i/4][i%4]; }
+fn product(offset:u32, row:u32, rows:u32, blocks:u32)->f32 {
+    let start = offset/4 + row;
+    var a = vec4f(0.);
+    var b = vec4f(0.);
+    var c = vec4f(0.);
+    var d = vec4f(0.);
+    for (var k=0u; k<blocks; k+=4) {
+        a += model[start+ k   *rows]*input[k];
+        b += model[start+(k+1)*rows]*input[k+1];
+        c += model[start+(k+2)*rows]*input[k+2];
+        d += model[start+(k+3)*rows]*input[k+3];
+    }
+    let z = (a+b)+(c+d);
+    return z.x+z.y+z.z+z.w;
+}
+fn sigmoid(x:f32)->f32 { return 1./(1.+exp(-x)); }
+fn soft(x:f32)->f32 { return tanh(clamp(x,-10.,10.)); }
+
+// Input-to-gate projection depends on the checkpoint and token only.
+@compute @workgroup_size(256)
+fn prepare(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) lane:u32) {
+    if lane<128u { input[lane] = model[params.embedding/4+group.y*128+lane]; }
+    workgroupBarrier();
+    let j = group.x*256+lane;
+    initial[group.y*2048+j] = product(params.ih, j, 2048u, 128u) + value(params.ih_bias+j);
+}
+
+fn lstm(j:u32, token:u32, cell:f32)->vec2f {
+    let offset = token*2048+j;
+    let i = product(params.recurrent, j, 2048u, 128u) + initial[offset];
+    let f = product(params.recurrent, j+512, 2048u, 128u) + initial[offset+512];
+    let g = product(params.recurrent, j+1024, 2048u, 128u) + initial[offset+1024];
+    let o = product(params.recurrent, j+1536, 2048u, 128u) + initial[offset+1536];
+    let c = sigmoid(f)*cell + sigmoid(i)*soft(g);
+    return vec2f(c, sigmoid(o)*soft(c));
+}
+
+fn conv(j:u32, prev:u32, token:u32)->f32 {
+    let w = params.conv+j*8;
+    let pos = params.embedding/4+j/4;
+    let e0 = model[pos+prev*128];
+    let e1 = model[pos+token*128];
+    var sum = 0.;
+    for (var i=0u; i<4; i++) {
+        sum += e0[i]*value(w+2*i)+e1[i]*value(w+2*i+1);
+    }
+    return max(sum,0.);
+}
+
+fn recurrent_projection(j:u32, prev:u32, token:u32)->f32 {
+    let h = product(params.projection,j,512u,128u)+value(params.projection_bias+j);
+    return conv(j,prev,token)+h+value(params.language+j);
+}
+
+// Zapformer uses four overlapping three-token convolutions, then a
+// depthwise filter and a gated projection. Return the residual as well.
+fn convolution(j:u32, ctx:array<u32,6>)->vec2f {
+    var dw = value(params.dw_bias+j);
+    var last = 0.;
+    for (var tap=0u; tap<4; tap++) {
+        var sum = 0.;
+        for (var c=0u; c<4; c++) {
+            for (var k=0u; k<3; k++) {
+                let x = value(params.embedding+ctx[tap+k]*512+j/4*4+c);
+                sum += x*value(params.conv+(j*4+c)*3+k);
+            }
+        }
+        last = max(sum,0.);
+        dw += value(params.dw+j*4+tap)*last;
+    }
+    return vec2f(dw,last);
+}
+fn conv_out(j:u32, last:f32)->f32 {
+    let y = product(params.output_matrix,j,512u,64u)+value(params.output_bias+j);
+    return last+value(params.scale)*y+value(params.language+j);
+}
+
+// Finish all readers before replacing their shared matrix input.
+fn reuse(lane:u32, from_state:bool) {
+    workgroupBarrier();
+    if lane<128u {
+        let i=lane*4u;
+        if from_state {
+            input[lane]=vec4f(hidden[i],hidden[i+1],hidden[i+2],hidden[i+3]);
+        } else {
+            input[lane]=vec4f(tmp[i],tmp[i+1],tmp[i+2],tmp[i+3]);
+        }
+    }
+    workgroupBarrier();
+}
+fn winner(a:vec2f, b:vec2f)->vec2f {
+    return select(a,b,b.x>a.x || (b.x==a.x && b.y<a.y));
+}
+
+@compute @workgroup_size(256)
+fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) lane:u32) {
+    let seq = group.x;
+    let chunk = spans[seq];
+    let offset = seq*2001u;
+    if lane==0u {
+        length = chunk.y;
+        cursor = sequences[seq].cursor;
+    }
+    let n = workgroupUniformLoad(&length);
+    let saved = workgroupUniformLoad(&cursor);
+    if saved.x>=n { return; }
+    // Avoid accepting a damaged all-zero or non-finite encoder readout.
+    if saved.x==0u && saved.y==0u {
+        var flags = 0u;
+        for (var j=lane; j<n*512; j+=256) {
+            let bits = bitcast<u32>(features[chunk.x+j]) & 0x7fffffffu;
+            flags |= select(0u,1u,bits!=0u) | select(0u,2u,bits>=0x7f800000u);
+        }
+        atomicOr(&validity,flags);
+        workgroupBarrier();
+        if lane==0u {
+            tokens[offset]=0u;
+            action=vec2u(atomicLoad(&validity),0u);
+        }
+        if workgroupUniformLoad(&action).x!=1u { return; }
+    }
+    let hi=lane+256;
+    hidden[lane]=sequences[seq].hidden[lane];
+    hidden[hi]=sequences[seq].hidden[hi];
+    var y=vec2f(sequences[seq].prediction[lane],sequences[seq].prediction[hi]);
+    var cells=vec2f(sequences[seq].cell[lane],sequences[seq].cell[hi]);
+    var ctx=sequences[seq].context;
+    var position=saved.x;
+    var emitted=saved.y;
+    var repeats=saved.z;
+    var update=saved.w==0u;
+    for (var iteration=0u; iteration<96u; iteration++) {
+        if position>=n { break; }
+        if update {
+            if params.kind==1u {
+                reuse(lane,true);
+                let a=lstm(lane,ctx[5],cells.x);
+                let b=lstm(hi,ctx[5],cells.y);
+                cells=vec2f(a.x,b.x);
+                hidden[lane]=a.y;
+                hidden[hi]=b.y;
+                reuse(lane,true);
+                tmp[lane]=recurrent_projection(lane,ctx[4],ctx[5]);
+                tmp[hi]=recurrent_projection(hi,ctx[4],ctx[5]);
+            } else if params.kind==2u {
+                let a=convolution(lane,ctx);
+                let b=convolution(hi,ctx);
+                tmp[lane]=a.x;
+                tmp[hi]=b.x;
+                reuse(lane,false);
+                let v=product(params.input_matrix,lane,512u,128u)+value(params.input_bias+lane);
+                let g=product(params.input_matrix,hi,512u,128u)+value(params.input_bias+hi);
+                tmp[lane]=v*(g*sigmoid(g));
+                reuse(lane,false);
+                tmp[lane]=conv_out(lane,a.y);
+                tmp[hi]=conv_out(hi,b.y);
+            } else {
+                tmp[lane]=conv(lane,ctx[4],ctx[5])+value(params.language+lane);
+                tmp[hi]=conv(hi,ctx[4],ctx[5])+value(params.language+hi);
+            }
+            reuse(lane,false);
+            y=vec2f(product(params.decoder,lane,512u,128u)+value(params.decoder_bias+lane),
+                    product(params.decoder,hi,512u,128u)+value(params.decoder_bias+hi));
+            workgroupBarrier();
+        }
+        let col=chunk.x+position*512+lane;
+        tmp[lane]=soft(features[col]+y.x);
+        tmp[hi]=soft(features[col+256]+y.y);
+        reuse(lane,false);
+        var v=vec2f(-1e30,0.);
+        for (var j=lane; j<params.vocab; j+=256) {
+            let score=product(params.logits,j,params.vocab,128u)+value(params.logits_bias+j);
+            v=winner(v,vec2f(score,f32(j)));
+        }
+        if lane<5u && params.kind!=0u {
+            durations[lane]=product(params.duration,lane,5u,128u)+value(params.duration_bias+lane);
+        }
+        best[lane]=v;
+        workgroupBarrier();
+        for (var size=128u; size>0u; size/=2) {
+            if lane<size { best[lane]=winner(best[lane],best[lane+size]); }
+            workgroupBarrier();
+        }
+        if lane==0u {
+            let id=u32(best[0].y);
+            var step=select(0u,1u,id==0u);
+            if params.kind!=0u {
+                for (var k=step+1u; k<5u; k++) {
+                    if durations[k]>durations[step] { step=k; }
+                }
+            }
+            action=vec2u(id,step);
+        }
+        let result=workgroupUniformLoad(&action);
+        var jump=result.y;
+        update=result.x!=0u;
+        if update {
+            if lane==0u { tokens[offset+1+emitted]=(position<<16u)|result.x; }
+            emitted++;
+            for (var k=0u; k<5; k++) { ctx[k]=ctx[k+1]; }
+            ctx[5]=result.x;
+        }
+        repeats=select(0u,repeats+1u,jump==0u);
+        if repeats==select(5u,3u,params.kind==0u) { jump=1u; repeats=0u; }
+        position+=jump;
+    }
+    if lane==0u {
+        if position>=n { tokens[offset]=emitted+1u; }
+        sequences[seq].cursor=vec4u(position,emitted,repeats,select(1u,0u,update));
+        sequences[seq].context=ctx;
+    }
+    if position<n {
+        sequences[seq].hidden[lane]=hidden[lane];
+        sequences[seq].hidden[hi]=hidden[hi];
+        sequences[seq].prediction[lane]=y.x;
+        sequences[seq].prediction[hi]=y.y;
+        sequences[seq].cell[lane]=cells.x;
+        sequences[seq].cell[hi]=cells.y;
+    }
+}

@@ -1,0 +1,287 @@
+# Benchmark results and verification
+
+Measurements from December 16–17, 2026 and the separately identified reference runs. See [how to run the benchmarks](benchmarks.md), [individual runs (CSV)](benchmarks.csv), [how to recalculate the tables](benchmarks.md#recalculate-the-results) and [test scenarios](scenarios.md).
+
+| Where the code ran | Reports |
+| --- | --- |
+| Browser on MacBook Pro M4 Pro | [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
+| Browser on Windows with RTX 4090 | [Chrome, Edge and CPU](#browser-windows) · [Stage timings](#profile) · [Multi-file batches](#browser-corpora) |
+| Native on MacBook Pro M4 Pro | [MLX, Metal and Core ML](#native-macbook) · [Rust CLI](#rust-cli) |
+| Native on Windows with RTX 4090 | [CUDA in WSL2](#native-cuda) · [DirectX 12 and Vulkan](#rust-cli) |
+| Native reference hardware | [RTX 3090 vs RTX 4090](#nvidia) · [20-core M4 Pro](#apple-reference) |
+| Validation | [Long files and export](#long-files) · [Language coverage](#languages) · [Accuracy](#accuracy) · [Limits](#limits) · [Reproduction](#repeat) |
+
+**Best** is the fastest measured run in that row. **Median speed** is the audio duration divided by the median time, calculated before rounding. **Combined speed** divides total nonempty audio by total elapsed time. A rate of 1,000× means one second of measured time per 1,000 seconds of audio. Compare rows with the same input and the same timing boundary.
+
+### Test machines
+
+- **MacBook Pro** with Apple M4 Pro, 12 CPU cores, 16 GPU cores, 24 GB unified memory and macOS 27.2.1. Chrome 159.0.8154.59, Playwright WebKit 27.2 and Firefox 162.0. WebKit here is a desktop test engine. We did not test an iPhone or Safari.
+- **Windows with RTX 4090** running Windows 11 Pro build 22631, Intel Core i7-11700KF, 32 GB RAM, NVIDIA GeForce RTX 4090 and driver 581.29. Chrome 158.0.8127.36 and Edge 158.0.4370.33 reported a hardware NVIDIA Lovelace WebGPU adapter. CUDA ran in Ubuntu 24.04.5 on WSL2.
+- **Reference hardware** includes a Linux RTX 3090 and a separate Apple M4 Pro with 20 GPU cores and 48 GiB. The [archived reports](../native/benchmarks/) describe those machines. Their results are kept separate from the MacBook measurements.
+
+<a id="browser"></a>
+## Browser SDK on one-hour recordings
+
+The benchmark imported only `tinyasr.mjs` on an empty page. After a [5.4-second warm-up](../tests/fixtures/ru.wav), each call to `Transcriber.transcribe(file)` processed all 3,600 seconds of the selected recording. Rust 1.100.1 and Node.js 24.16.0 were used for the build. The baseline encoded one window at a time on the GPU and decoded it on the CPU. The new SDK batches both encoding and token search on WebGPU. Both builds used identical weights and recordings.
+
+Chrome and Edge each ran two series of three calls per language and build. The second series reversed the build and language order. The first long call in each series includes kernel selection. WebKit ran three calls per language and build. All times below are in seconds. The gain compares median model times before and after batching. The final column measures the entire warmed SDK call.
+
+<a id="browser-macbook"></a>
+### MacBook Pro M4 Pro
+
+| Browser | Audio | Runs | Best | Median speed | Old model | New model | Gain | Full call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chrome | English | 6 | 1,094× | 1,093× | 5.216 | 3.292 | 1.58× | 3.549 |
+| Chrome | Russian | 6 | 1,042× | 1,039× | 5.441 | 3.464 | 1.57× | 3.710 |
+| WebKit | English | 3 | 758× | 755× | 7.508 | 4.766 | 1.58× | 4.877 |
+| WebKit | Russian | 3 | 731× | 730× | 7.555 | 4.932 | 1.53× | 5.044 |
+
+<a id="browser-windows"></a>
+### Windows with RTX 4090
+
+| Browser | Audio | Runs | Best | Median speed | Old model | New model | Gain | Full call |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chrome | English | 6 | 6,577× | 6,414× | 6.875 | 0.561 | 12.25× | 1.209 |
+| Chrome | Russian | 6 | 6,019× | 5,959× | 9.683 | 0.604 | 16.03× | 1.222 |
+| Edge | English | 6 | 6,559× | 6,398× | 6.786 | 0.563 | 12.06× | 1.213 |
+| Edge | Russian | 6 | 6,098× | 5,989× | 9.480 | 0.601 | 15.77× | 1.226 |
+
+Chrome returned the first segment after 47 ms for English and 59 ms for Russian. Full calls were 5.72× and 7.96× faster, respectively. A separate check of the example app gave median rates of 6,536× and 6,052× over three warm runs. The on-screen rates matched SDK events on all eight calls, including two first calls.
+
+Chrome on the i7-11700KF used six CPU workers in a separate single-pass check. The English hour took 60.797 s of model time (59×) and the Russian hour took 62.378 s (58×).
+
+Within each browser, text and the JSON containing segment boundaries, word offsets and timestamps had identical SHA-256 hashes before and after batching. Text hashes also matched the CPU results. The Russian recording yielded 277 segments and English yielded 273. Timed JSON includes the backend, and `Intl.Segmenter` may split words differently across browsers. Compare timed hashes within the same environment and backend.
+
+### How the timer works
+
+- `computeMs` measures encoder and decoder calls. In batch mode it times `recognize` from prepared features to tokens and text, including GPU submission, synchronization and readback.
+- Worker clocks use a [common time origin](https://www.w3.org/TR/hr-time-3/#examples). Overlapping calls count once. The timer excludes model transfer, verification, setup, file I/O, audio preparation, word alignment and UI rendering.
+- During processing the rate is `event.processedSeconds * 1000 / event.computeMs`. A batch shares both counters, while each segment has its own `end`. The final rate uses `result.duration * 1000 / result.computeMs`. The UI rounds only for display and formats numbers using its locale.
+- `elapsedMs` measures the worker pipeline after the first window and model are ready. `totalMs` covers the entire SDK call and can include a model download on first use.
+
+The [CPU test](../tests/processing.mjs) delays a weight transfer by 900 ms and a file read by 220 ms. The [GPU test](../tests/gpu-flow.mjs) adds two 350 ms setup delays. The [interval tests](../tests/compute.test.mjs) cover overlapping calls that finish out of order.
+
+<a id="profile"></a>
+### Where the browser spends time
+
+A separate Chrome run used worker timings and WebGPU `timestamp-query` at compute pass boundaries. Each mode and language had a full warm-up, then five measured calls on Windows or three on the MacBook. Each column is an independent median in milliseconds. **The columns overlap.** Two workers prepare audio in parallel with each other and the GPU.
+
+| Device | Audio | Full call | Model | Decode and split audio | Features | GPU encoder | GPU token search |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| MacBook Pro | English | 4,026 | 3,740 | 759 | 542 | 3,461 | 245 |
+| MacBook Pro | Russian | 4,131 | 3,886 | 725 | 529 | 3,461 | 395 |
+| Windows RTX 4090 | English | 1,214 | 552 | 1,006 | 831 | 449 | 58 |
+| Windows RTX 4090 | Russian | 1,221 | 595 | 991 | 832 | 449 | 86 |
+
+Decoding includes waiting for file reads. Model time includes synchronization, result transfer and CPU token search for the first segment. GPU token search covers the remaining batches.
+
+- **MacBook Pro.** On Russian audio all features were ready by 1,839 ms. The GPU started the final batch at 2,934 ms after finishing the preceding batch. Gaps between model calls totaled 234 ms. The encoder dominated.
+- **Windows with RTX 4090.** The first Russian segment arrived in about 60 ms. The first full batch was ready at 380 ms. The final features arrived at 1,048 ms and the last batch took another 172 ms. Gaps between model calls totaled 606 ms, including audio preparation and result delivery. Reading file blocks cost about 12 ms.
+- **Linear operations.** Splitting the encoder passes for a separate estimate yielded about 2,599 ms on the MacBook and 296 ms on the RTX 4090. GPU timer granularity and additional pass boundaries limit precision.
+
+In a format control, a Float32 WAV contained the same 57,600,000 decoded Russian samples as the Opus source. Median full calls over four repeats per format were 4,010 ms for Opus and 3,954 ms for WAV on the MacBook, and 1,225 ms and 1,134 ms on Windows. Conversion was excluded. The file grew from 2,432,266 to 230,400,044 bytes, so the app ships Opus.
+
+Without instrumentation, median Russian calls took 4,113 ms on the MacBook and 1,217 ms on Windows. The WASM binary matched the main comparison and all diagnostic modes returned matching timed segment hashes.
+
+<a id="browser-corpora"></a>
+### Multi-file WebGPU on Windows with RTX 4090
+
+One pass over 193 Balalaika WAVs, one SDK call per file in Chrome, dropped from 79.738 s to 23.518 s. Summed model time dropped from 69.227 s to 13.694 s (472× to 2,384×). Text and timed segment hashes matched for all 193 files and 2,600 windows.
+
+The [batch runner](../scripts/benchmark-batches.mjs) uses the low-level WASM API to pack up to 96 windows from multiple files, preserving file boundaries. Each corpus had a full warm-up and three timed passes. Medians below exclude audio preparation and JSONL export.
+
+| Corpus | Files | Audio (s) | Model (s) | Median speed | Empty segments |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Balalaika WAV | 193 | 32,645.547 | 5.0507 | 6,464× | 0 / 2,600 |
+| FLEURS Russian test | 775 | 8,993.82 | 1.4194 | 6,336× | 10 / 861 |
+| FLEURS Russian dev | 356 | 3,883.56 | 0.6532 | 5,945× | 6 / 389 |
+
+All 1,324 files produced text matching the per-file controls, including case and punctuation. FLEURS has human references. Balalaika has machine transcripts, so we keep disagreement with those transcripts separate from [human-reference WER](#accuracy).
+
+<a id="model-only"></a>
+## Native runs on the one-hour sample
+
+The [model-only runner](benchmarks.md#model-only) used the same Russian PCM16 WAV on the MacBook and the RTX 4090. The input contained 57,600,000 mono samples at 16 kHz. All runs used TinyASR RU 0.3.1 and the same weights. The runner prepares acoustic features once, times the encoder and decoder with synchronization around each group, then compares every segment against an unmodified full pass on the same backend. Each table reports the speed at the median time and the fastest individual run.
+
+<a id="native-macbook"></a>
+### MacBook Pro M4 Pro · MLX and Core ML
+
+This MacBook has a 16-core GPU and 24 GB of memory. We used Python 3.12.13, MLX 0.32.5 and Core ML Tools 9.0 on macOS 27.2.1. Each row includes seven timed passes after warm-up.
+
+| Native model | Segments | Best | Best time | Median speed | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Metal + Core ML, `fast`, 9 s | 488 | **5,116×** | 0.704 s | 5,099× | 0.706 s |
+| Metal + Core ML, `full-rate`, 16 s | 276 | 2,848× | 1.264 s | 2,823× | 1.275 s |
+| Metal + Core ML, standard | 276 | 2,046× | 1.759 s | 2,041× | 1.764 s |
+| Metal, standard | 276 | 1,669× | 2.157 s | 1,661× | 2.168 s |
+
+The fast profile changes the frame spacing and may change the text. We tested every integer window limit from 8 through 16 seconds on the same WAV. Only 9 seconds passed the strict check on this recording. At 16 seconds each of five passes returned one empty segment from 57:06.06 to 57:21.20. That configuration is excluded from the best valid results. Nonempty segments alone do not establish word accuracy.
+
+**File and resident PCM throughput.** These are separate [native queue runs](benchmarks.md#file-and-resident-pcm), five measured passes per row after a full warm-up. They include feature extraction and JSONL output. The file path also includes input preparation. All accepted configurations reproduced the corresponding model-only text. System scheduling determines whether the Neural Engine executes an operation.
+
+| Profile | WAV best | WAV median | Resident PCM best | Resident PCM median |
+| --- | ---: | ---: | ---: | ---: |
+| `fast`, 9 s | 4,864× | 4,845× | 5,009× | 4,957× |
+| `full-rate`, 16 s | 2,777× | 2,760× | 2,795× | 2,776× |
+| Standard hybrid | 2,008× | 1,999× | 2,035× | 2,027× |
+| Standard Metal | 1,706× | 1,700× | 1,793× | 1,784× |
+
+<a id="native-cuda"></a>
+### Windows with RTX 4090 · CUDA in WSL2
+
+These FP16 measurements used PyTorch 2.9.1+cu128, Triton 3.5.1 and CUDA 12.8. Batch mode used `batch=48` and `decode=256`. Serial mode used 1 for both. The original two processes and the new runner check are separate series. Both returned the same text hashes for their respective configurations.
+
+| Series | Runs | Best | Best time | Median speed | Median time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Batch, new runner | 7 | **23,352×** | 0.15416 s | 17,622× | 0.20429 s |
+| Batch, original two series | 14 | 22,862× | 0.15747 s | 21,979× | 0.16379 s |
+| Serial, new runner | 3 | 508× | 7.08253 s | 505× | 7.13170 s |
+| Serial, original two series | 6 | 492× | 7.31620 s | 475× | 7.57124 s |
+
+The original batched range was 0.157–0.442 s. Its median was 3.69× faster than Chrome WebGPU on the Russian hour (0.60415 s). CUDA used 276 segments in FP16. The browser used 277 and accumulated in FP32. The transcripts differ. This comparison cannot isolate browser overhead.
+
+The stock CUDA benchmark with preloaded PCM, acoustic features computed every time and JSONL output reached **19,573×** across six calls. On Balalaika, a separate model-only CUDA test took a median of 11.012 s for 195,873.282 s of audio (17,787×), three measurements of six passes each. This was 2.75× the browser batch rate on the same WAV corpus. Input digests matched.
+
+<a id="nvidia"></a>
+## Native corpus comparison · RTX 3090 and RTX 4090
+
+These runs follow the [NVIDIA queue protocol](../native/docs/benchmark.md#nvidia-cuda). The [RTX 3090 archive](../native/benchmarks/) used TinyASR 0.1.0 on Linux with a Core i9-11900K. We ran two series on the RTX 4090 under WSL2 with TinyASR 0.3.1 and reversed the test order. We verified identical weights, audio, grouping, PyTorch, Triton and CUDA versions. The machines differ in CPU, host OS, driver and TinyASR version.
+
+Throughput includes feature computation and result writing. WAV mode also includes disk reads, splitting and transfer. Resident mode preloads PCM. The change column compares combined throughput. There is no RTX 3090 measurement of the one-hour book.
+
+| Input | 3090 best | 3090 combined | 4090 best | 4090 combined | Change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Balalaika, resident PCM | **12,534×** | 12,505× | **16,757×** | 15,122× | +20.93% |
+| Balalaika, WAV | 12,164× | 12,116× | 16,568× | 14,586× | +20.39% |
+| FLEURS test, WAV | 9,658× | 9,658× | 7,798× | 7,529× | −22.04% |
+| FLEURS dev, WAV | 9,691× | 9,691× | 7,799× | 6,597× | −31.92% |
+
+For Balalaika each series had three measurements of six corpus passes after warm-up. FLEURS had one measurement per split on the RTX 3090 and two per split on the RTX 4090. Transcripts were stable within a series but differed between cards. Test WER was 6.289% on the RTX 3090 and 6.309% on the RTX 4090. Dev WER was 5.876% and 5.845%. The difference on short clips cannot be attributed solely to the GPU.
+
+<a id="apple-reference"></a>
+## Native corpus comparison · archived M4 Pro
+
+The supplied [Apple Silicon reports](../native/docs/apple.md) used a separate **20-core GPU, 48 GiB** M4 Pro on macOS 27.3. The input was the 193-file Balalaika set, 32,645.547 s per pass. Each value below is the fastest complete pass followed by the combined rate across all timed passes. Fast WAV had 11 measured passes. Other rows had three.
+
+| Profile | WAV best | WAV combined | Resident PCM best | Resident PCM combined |
+| --- | ---: | ---: | ---: | ---: |
+| Metal + Core ML, fast | 5,977× | 5,942× | **6,260×** | 6,248× |
+| Metal + Core ML, full-rate | 2,402× | 2,316× | 2,453× | 2,433× |
+| Standard hybrid | 2,179× | 2,133× | 1,804× | 1,757× |
+| Standard Metal | 2,007× | 1,948× | 1,804× | 1,678× |
+
+Standard results use 0.2.0. Full-rate and fast WAV use 0.3.0. Fast resident PCM uses 0.3.1. In the archived FLEURS test, fast WER was 8.04% and full-rate WER was 6.28%. Those rates apply to the archived profiles, not to the MacBook’s 9-second run. See the [profile comparisons](../native/docs/performance.md) for queue sizes, loading effects and the 1,024-clip experiment that changed 18 of 193 transcripts.
+
+<a id="rust-cli"></a>
+## Rust CLI on macOS and Windows
+
+The Rust CLI runs the encoder on the selected GPU and decodes on the CPU one window at a time. CPU mode runs both stages on the CPU. For each language and backend we passed the short warm-up and all measured files to the same process with `--jsonl`. These results use `compute_s` on the original one-hour Opus files. Across the 12 Windows GPU runs, six MacBook GPU runs and two MacBook CPU runs the text matched the browser. We counted 277 Russian and 273 English segments.
+
+| Machine | Backend | Language | Runs | Best | Median speed | Median model time |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | Metal | English | 3 | 288× | 287× | 12.529 s |
+| MacBook Pro M4 Pro | Metal | Russian | 3 | 261× | 258× | 13.956 s |
+| MacBook Pro M4 Pro | CPU | English | 1 | 24× | 24× | 148.336 s |
+| MacBook Pro M4 Pro | CPU | Russian | 1 | 24× | 24× | 149.496 s |
+| Windows with RTX 4090 | DirectX 12 | English | 3 | 480× | 479× | 7.509 s |
+| Windows with RTX 4090 | DirectX 12 | Russian | 3 | 350× | 348× | 10.331 s |
+| Windows with RTX 4090 | Vulkan | English | 3 | 450× | 447× | 8.045 s |
+| Windows with RTX 4090 | Vulkan | Russian | 3 | 335× | 335× | 10.761 s |
+
+The x86-64 binaries were cross-compiled on Apple Silicon using cargo-zigbuild 0.25.0 and Zig 0.17.1. The Windows binary ran on Windows 11 and the glibc 2.31 Linux build ran inside WSL2. On CPU both transcribed the [fixture WAV](../tests/fixtures/ru.wav) with local weights. SHA-256 over the text with a trailing LF matched macOS CPU and Metal, `454a37a181e2da2b5a17a8ed3887cb0d6852072d7f26ee1a2e9e82d48f258bae`.
+
+Earlier builds without `compute_s` ran on Debian under QEMU and under Wine without a GPU. Auto selected the CPU. Explicit AMD returned an error. Blink 1.1.0 separately returned `Invalid encoder output`. Its cause remains unknown.
+
+<a id="early-mac"></a>
+## Earlier MacBook measurements · December 16
+
+These are **full warmed SDK calls** on two earlier local builds. They include file reads, decoding, inference, word timing and delivery. Downloads, browser launch and initial warm-up were outside the timer. Both builds already supported multiple languages and word timings. The later build improved Rust/WASM computation, weight preparation and WebGPU communication.
+
+| Recording | Browser and backend | Before | After | Gain |
+| --- | --- | ---: | ---: | ---: |
+| 60 min Opus | Chrome WebGPU | 6.73 s | 6.00 s | 1.12× |
+| 60 min Opus | WebKit WebGPU | 9.95 s | 8.47 s | 1.18× |
+| 60 min Opus | Chrome CPU | 209.04 s | 37.11 s | 5.63× |
+| 2 min WAV | Chrome CPU | 7.27 s | 1.36 s | 5.35× |
+| 2 min WAV | Firefox CPU | 7.32 s | 3.28 s | 2.23× |
+
+The table gives medians of three calls, except the hour on CPU, which had one call per build. An empty page loaded the SDK, warmed it with the 5.4-second fixture and passed the same recording to each build. The WAV came from the opening of the book before Opus compression. All text and timing hashes matched within each pair, as did the full first-pass segment arrays.
+
+Chrome reported 12 logical cores and 16 GB via its browser memory hint, allowing six CPU workers. Firefox supplied no memory hint and used two workers. On the later build, one Chrome worker took 5.68 and 5.71 s for the two-minute WAV. Six workers on the Russian hour used roughly 1.36 GiB of WASM linear memory, measured by summing `memory.buffer.byteLength` after recognition. Process memory differs.
+
+<a id="long-files"></a>
+## Long files and export
+
+- In a signed-out Chrome session on the [public GitHub Pages site](https://pfrankov.github.io/tinyasr-gpu/), neither weights nor audio were fetched before the first click. We tested each language in a fresh profile with real model downloads. Both hours finished on WebGPU. Seeking to 30:28 kept the player paused and scrolled the transcript. All 273 English and 277 Russian timestamps and paragraphs matched both copy and TXT. With WebGPU disabled in Chrome, Auto transcribed the [5.4-second fixture](../tests/fixtures/ru.wav) on the CPU.
+- The [Russian sample](../web/example.opus) is a continuous excerpt from [LibriVox](https://librivox.org/557), 00:00:28.920–01:00:28.920. It is 2,432,266 bytes and decodes to 57,600,000 mono samples at 16 kHz. The [reproduction script](../scripts/verify_demo.py) uses the original M4B, FFmpeg 9.0.2 and libopus 1.6.1. The app generates all 277 paragraphs from audio.
+- The [English sample](../web/example-en.opus) is 2,487,574 bytes and has the same sample count. It joins two chapters of [Constance Garnett’s translation](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/). See [exact cuts](../NOTICE.md). Three-second Ogg pages saved 62,883 bytes without changing audio packet hashes or the Metal CLI transcript.
+- Under `/tinyasr-gpu/` the English sample completed on WebGPU in Chrome and WebKit and on the CPU in Firefox. All returned 273 paragraphs. The last starts at 59:54. We checked the opening, chapter transition and ending. Chrome also processed the Russian hour through 59:44. In both languages, copy requests and downloaded UTF-8 files matched the displayed timestamp and text of every paragraph. Tests captured clipboard writes without changing the system clipboard. Reads never exceeded 524,288 bytes.
+- In a clean English Chrome profile, the standalone file downloaded `en-ru-uk.tzf.gz` from GitHub with one network request. After disconnecting and reopening the HTML, both examples completed and exported TXT files. Other automated tests served verified local copies of the pinned archive.
+- Combining 356 Russian FLEURS dev WAVs in filename order produced 3,883.56 s of speech. We also encoded a stereo 44.1 kHz AAC M4A. Chrome WebGPU returned 294 nonempty segments in both offline cases. The last started at 01:04:37. The earlier build supported both plain and timed exports. The current app always exports timestamps. A separate 01:01:05 English WAV yielded 278 paragraphs through 01:01:00. AAC may include tens of milliseconds of padding. These concatenated clips test duration and export, not conversational accuracy.
+
+<a id="languages"></a>
+## Language coverage
+
+[Batched and sequential decoding](../tests/gpu-batch.mjs) matched for all 94 codes on text, token frames, lengths and levels. Tests covered silence, repetition and varying windows up to 16 seconds, with a near-full group for three architectures.
+
+Chrome WebGPU and CPU also returned identical text for all 94 codes across 74 distinct speech recordings. Several dialects and scripts reused the same input. This establishes compatibility only. Against upstream greedy TinyASR, 90 of 94 transcripts matched. Two differed by a comma (`el`, `hi-Deva`) and two by one word (`pt`, `si`).
+
+The catalog required 37 requests for pinned packages. The loader verified sizes and SHA-256 before and after decompression. The four most recent packages remained in IndexedDB. A separate clean profile downloaded the Russian package over HTTPS and reused it offline.
+
+<a id="accuracy"></a>
+## Accuracy on individual recordings
+
+[Google FLEURS Russian](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru) is distributed under CC BY 4.0. The runs used original WAVs, `en-ru-uk.tzf` language slot 1, quiet cuts within 16 seconds, 10 ms feature steps and greedy TDT decoding.
+
+| Split | Files | Reference words | WebGPU and WASM CPU word errors | WER | Native MLX 0.3.1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dev | 356 | 6,501 | 385 | 5.92% | 379 errors, 5.83% |
+| Test | 775 | 15,105 | 946 | 6.26% | 950 errors, 6.29% |
+
+[WER scoring](../native/tinyasr_cuda/score.py) counts substitutions, deletions and insertions after NFKC normalization, lowercasing, mapping Cyrillic io to ie and splitting into words. All files produced text. We included the six empty internal windows on dev and ten on test. Chrome WebGPU and CPU transcripts matched on every file, including case and punctuation. Native Vulkan through MoltenVK on the MacBook also matched WebGPU on all 356 dev files. Rounding can vary with adapters and drivers.
+
+In a separate earlier serial SDK test on the MacBook, full calls summed to 11.24 s on WebGPU and 172.52 s on CPU for the 3,883.56 s dev set. On the 8,993.82 s test set they totaled 25.19 s and 402.45 s. Each short file used one worker. These include reading, decoding, processing, messaging and assembly. Downloads, browser launch and file selection were excluded. Other development work was active on the machine.
+
+Text-only SHA-256 digests use one UTF-8 `filename<TAB>text<LF>` line per file, sorted by filename.
+
+| Split | SHA-256 |
+| --- | --- |
+| Dev | `fecd52abd11b18b86e2c26c46cca184cb0f69bd23e21e1976fd29935d64828b9` |
+| Test | `e35d5919c2d2700ecd8bddef843eef3ad933fbe0e5d4693b163cf63d3caa166c` |
+
+<a id="limits"></a>
+## Verification scope and limits
+
+- We checked the interface language, initial audio language and sample for `ru-RU`, `en-US`, `en-GB` and `fr-FR`. Opening the page did not fetch audio or weights. After the English hour in Chrome we selected Russian and transcribed a Russian WAV. The UI stayed in English and no extra model request occurred.
+- Tests covered the system theme and manual overrides, reduced motion, dropping files on the header, text and footer, busy-state handling, repeated jobs and keeping the previous result when a replacement file fails.
+- With a simulated clock, the standalone page released six workers after one idle minute. We then sought to 30:00 while paused, exported all 277 paragraphs and ran another file offline. Chrome, WebKit and Firefox postponed cleanup when a new job started.
+- The player tests used real metadata and paused seeks. They simulated Play, Pause and clock progression with native playback disabled. Tests covered highlighting, independent scrolling, returning to the current phrase, search, word clicks and the timeline. There was no listening test. Word timings are approximate.
+- For Russian Ogg, WebKit reported 4,015.98 s, Chrome 3,600.0065 s and Firefox 3,600 s. For English Ogg, WebKit reported 3,687.3 s and Chrome 3,600.0065 s. The app uses the decoded sample count for the final timeline and export.
+- Chrome tests covered WebGPU and CPU, missing API, null adapter, timeout, denied device creation, device loss on the second window and during a batch, cancellation and partial TXT. The 37.8 s and 135 s fixtures matched uninterrupted CPU runs on segment boundaries and text. Strict WebGPU reported an error on device loss.
+- A test worker on real GPU hardware reported four logical cores, 4 GB RAM and a 128 MiB buffer limit, with GPU timestamp queries disabled. The Russian hour took 19 groups including the first segment, compared with four by default. The timed segment hash was unchanged. We did not use a physical 4 GB device.
+- Playwright WebKit 27.2 ran the sample on WebGPU and CPU. Firefox 162.0 ran on CPU in auto and forced CPU modes.
+- On macOS arm64 the Rust CLI ran on Metal and as a CPU-only build. WAV, FLAC, MP3 and M4A, including stereo 44.1 kHz, decoded successfully. Silence produced no words. Corrupt WAV and altered weights were rejected.
+- The native Python package passed 46 tests and real-file Metal and hybrid checks including streaming splits. The MacBook compiled both offline profiles. The standard Core ML plan preferred the Neural Engine for seven convolutions. Physical Neural Engine utilization was not measured.
+- CUDA ran on the RTX 4090 in WSL2. We built Vulkan support for AMD Radeon but had no physical AMD card to verify it.
+- An independent project imported both the local npm package and the standalone module. TypeScript 5.9.3 in strict mode checked the declarations, `segment` event and README example. The esbuild bundle succeeded.
+
+<a id="repeat"></a>
+## Repeat the checks
+
+Follow the [quick start](../README.md#quick-start), then install the test browsers you need. See [running the benchmarks](benchmarks.md) for SDK and native commands, the [model archive](benchmarks.md#use-local-weights) and [corpus instructions](benchmarks.md#corpora-and-accuracy).
+
+```sh
+npx playwright install chromium firefox webkit
+CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web
+PAGE_LANGUAGE=en node tests/long.mjs --example
+PAGE_LANGUAGE=en BROWSER=firefox node tests/long.mjs --example
+STANDALONE=1 REQUIRE_WEBGPU=1 node tests/long.mjs --example --example meeting.wav meeting.m4a
+CHROME_CHANNEL=chrome make test-gpu
+```
+
+Use your own files for `meeting.wav` and `meeting.m4a`. For the full catalog, supply one `CODE.wav` per language code in [the catalog](../native/tinyasr_cuda/checkpoint.json) and one directory of pinned `*.tzf.gz` archives. The checks require matching transcripts and backend selection, and reject repeated requests for the same package.
+
+```sh
+TINYASR_MODELS_DIR=archives node tests/catalog.mjs samples
+TINYASR_MODELS_DIR=archives node tests/gpu-batch.mjs samples
+```

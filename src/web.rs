@@ -1,0 +1,331 @@
+//! The browser supplies bounded file reads
+//! to Symphonia, which can seek to metadata without loading the whole file.
+// The pinned wasm-bindgen release marks the JSPI binding syntax experimental.
+#![allow(
+    deprecated,
+    reason = "wasm-bindgen JSPI bindings for the browser reader"
+)]
+use crate::{Decoder, Encoder, Fbank, media::Recording};
+use std::io::{self, Read, Seek, SeekFrom};
+use symphonia::core::io::MediaSource;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct TinyASR {
+    encoder: Encoder,
+    decoder: Option<Decoder>,
+    #[cfg(feature = "gpu")]
+    pending: Vec<Features>,
+}
+
+// Keep both intermediate buffers in WASM memory. The main JS worker only
+// owns handles, and can decode a previous result during the next GPU pass.
+#[wasm_bindgen]
+pub struct Features {
+    samples: usize,
+    frames: Vec<f32>,
+    levels: Vec<u8>,
+}
+
+// Transfer features between WASM instances for audio preparation and
+// parallel CPU inference. The single-worker path keeps them in place.
+#[wasm_bindgen]
+impl Features {
+    #[wasm_bindgen(getter)]
+    pub fn samples(&self) -> usize {
+        self.samples
+    }
+
+    pub fn take_levels(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.levels)
+    }
+
+    pub fn into_frames(self) -> Vec<f32> {
+        self.frames
+    }
+
+    pub fn from_parts(samples: usize, frames: Vec<f32>, levels: Vec<u8>) -> Result<Self, JsError> {
+        if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&samples)
+            || frames.len() != Fbank::num_frames(samples) * crate::fbank::BINS
+            || levels.len() != samples.div_ceil(crate::audio::RATE / 10)
+            || !frames.iter().all(|v| v.is_finite())
+        {
+            return Err(JsError::new("Invalid feature block"));
+        }
+        Ok(Self {
+            samples,
+            frames,
+            levels,
+        })
+    }
+}
+
+#[wasm_bindgen]
+pub struct Encoding {
+    #[wasm_bindgen(readonly)]
+    pub samples: usize,
+    projection: Vec<f32>,
+    levels: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl Encoding {
+    #[wasm_bindgen(getter)]
+    pub fn levels(&self) -> Vec<u8> {
+        self.levels.clone()
+    }
+}
+
+#[wasm_bindgen]
+pub struct TokenDecoder(Decoder, Vec<u16>);
+
+#[wasm_bindgen]
+impl TokenDecoder {
+    pub fn decode(&mut self, encoded: Encoding) -> Result<String, JsError> {
+        let result = self.0.decode(&encoded.projection).map_err(JsError::new)?;
+        self.1 = result.frames;
+        Ok(result.text)
+    }
+
+    pub fn take_frames(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.1)
+    }
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct Segment {
+    pub samples: usize,
+    pub levels: Vec<u8>,
+    pub text: String,
+    pub frames: Vec<u16>,
+}
+
+#[wasm_bindgen]
+impl TinyASR {
+    pub async fn load(
+        model: Vec<u8>,
+        language: String,
+        backend: String,
+    ) -> Result<TinyASR, JsError> {
+        Encoder::load(&model, &language, &backend)
+            .await
+            .map(|(encoder, decoder)| Self {
+                encoder,
+                decoder: Some(decoder),
+                #[cfg(feature = "gpu")]
+                pending: Vec::new(),
+            })
+            .map_err(|e| JsError::new(&e))
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn backend(&self) -> String {
+        self.encoder.backend().into()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn fallback(&self) -> Option<String> {
+        self.encoder.fallback().map(String::from)
+    }
+
+    pub fn take_decoder(&mut self) -> Result<TokenDecoder, JsError> {
+        self.decoder
+            .take()
+            .map(|decoder| TokenDecoder(decoder, Vec::new()))
+            .ok_or_else(|| JsError::new("Decoder already in use"))
+    }
+
+    #[cfg(feature = "gpu")]
+    pub async fn prepare_search(
+        &mut self,
+        decoder: &TokenDecoder,
+        limit: usize,
+    ) -> Result<usize, JsError> {
+        let Some(gpu) = self.encoder.gpu.as_mut() else {
+            return Ok(1);
+        };
+        let run = crate::gpu::bounded(gpu.prepare_search(&decoder.0, limit)).await;
+        Ok(self
+            .encoder
+            .gpu_result(run)
+            .map_err(|e| JsError::new(&e))?
+            .unwrap_or(1))
+    }
+
+    #[cfg(feature = "gpu")]
+    pub async fn recognize(
+        &mut self,
+        windows: Vec<Features>,
+        decoder: &TokenDecoder,
+    ) -> Result<Option<Vec<Segment>>, JsError> {
+        let engine = &mut self.encoder;
+        let gpu = engine
+            .gpu
+            .as_mut()
+            .ok_or_else(|| JsError::new("GPU unavailable"))?;
+        let inputs: Vec<_> = windows.iter().map(|w| w.frames.as_slice()).collect();
+        let run = crate::gpu::bounded(gpu.recognize(&engine.template, &decoder.0, &inputs)).await;
+        let Some(results) = engine.gpu_result(run).map_err(|e| JsError::new(&e))? else {
+            // Give the worker back the original windows. It can now stream
+            // each CPU result immediately instead of blocking on the batch.
+            self.pending = windows;
+            return Ok(None);
+        };
+        if results.len() != windows.len() {
+            return Err(JsError::new("Missing token output"));
+        }
+        Ok(Some(
+            windows
+                .into_iter()
+                .zip(results)
+                .map(|(window, result)| Segment {
+                    samples: window.samples,
+                    levels: window.levels,
+                    text: result.text,
+                    frames: result.frames,
+                })
+                .collect(),
+        ))
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn take_pending(&mut self) -> Vec<Features> {
+        std::mem::take(&mut self.pending)
+    }
+
+    pub async fn encode(&mut self, window: Features) -> Result<Encoding, JsError> {
+        let projection = self
+            .encoder
+            .encode(window.frames)
+            .await
+            .map_err(|e| JsError::new(&e))?;
+        Ok(Encoding {
+            samples: window.samples,
+            levels: window.levels,
+            projection,
+        })
+    }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "{ read(start: number, end: number): Promise<Uint8Array> }")]
+    pub type FileReader;
+    #[wasm_bindgen(method, catch, suspending)]
+    fn read(this: &FileReader, start: f64, end: f64) -> Result<js_sys::Uint8Array, JsValue>;
+}
+
+struct BlobSource {
+    reader: FileReader,
+    pos: u64,
+    len: u64,
+}
+
+impl MediaSource for BlobSource {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.len)
+    }
+}
+
+impl Seek for BlobSource {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.pos = match to {
+            SeekFrom::Start(p) => Some(p),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+        }
+        .ok_or_else(|| io::Error::other("Invalid file offset"))?;
+        Ok(self.pos)
+    }
+}
+
+impl Read for BlobSource {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.pos >= self.len || buf.is_empty() {
+            return Ok(0);
+        }
+        let end = (self.pos + buf.len().min(512 * 1024) as u64).min(self.len);
+        let bytes = self
+            .reader
+            .read(self.pos as f64, end as f64)
+            .map_err(|_| io::Error::other("Could not read the audio file"))?;
+        let n = (end - self.pos) as usize;
+        if bytes.length() as usize != n {
+            return Err(io::Error::other("Incomplete audio read"));
+        }
+        bytes.copy_to(&mut buf[..n]);
+        self.pos = end;
+        Ok(n)
+    }
+}
+
+#[wasm_bindgen]
+pub struct AudioFile(Recording, FeatureExtractor);
+
+#[wasm_bindgen]
+impl AudioFile {
+    #[wasm_bindgen(jspi)]
+    pub fn open(reader: FileReader, len: f64) -> Result<Self, JsError> {
+        let src = BlobSource {
+            reader,
+            len: len as u64,
+            pos: 0,
+        };
+        Recording::open(Box::new(src))
+            .map(|stream| Self(stream, FeatureExtractor::create()))
+            .map_err(|e| JsError::new(&e))
+    }
+    #[wasm_bindgen(getter)]
+    pub fn duration(&self) -> Option<f64> {
+        self.0.duration
+    }
+
+    #[wasm_bindgen(jspi)]
+    pub fn next_window(&mut self) -> Result<Option<Features>, JsError> {
+        Ok(self.next_pcm()?.map(|pcm| self.1.make(&pcm)))
+    }
+
+    #[wasm_bindgen(jspi)]
+    pub fn next_pcm(&mut self) -> Result<Option<Vec<f32>>, JsError> {
+        self.0.next_chunk().map_err(|e| JsError::new(&e))
+    }
+}
+
+#[wasm_bindgen]
+pub struct FeatureExtractor(Fbank);
+
+#[wasm_bindgen]
+impl FeatureExtractor {
+    pub fn create() -> Self {
+        Self(Fbank::new())
+    }
+
+    pub fn extract(&self, x: Vec<f32>) -> Result<Features, JsError> {
+        if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&x.len())
+            || !x.iter().all(|v| v.is_finite())
+        {
+            return Err(JsError::new("Invalid PCM window"));
+        }
+        Ok(self.make(&x))
+    }
+}
+
+impl FeatureExtractor {
+    fn make(&self, x: &[f32]) -> Features {
+        Features {
+            samples: x.len(),
+            frames: self.0.features(x),
+            // Each 100 ms of audio adds just one byte to the navigation strip.
+            levels: x
+                .chunks(crate::audio::RATE / 10)
+                .map(|block| {
+                    let power = block.iter().map(|s| s * s).sum::<f32>() / block.len() as f32;
+                    (power.sqrt().sqrt() * 375.).round() as u8
+                })
+                .collect(),
+        }
+    }
+}

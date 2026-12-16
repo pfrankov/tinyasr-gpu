@@ -1,0 +1,222 @@
+# TinyASR GPU
+
+TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool or add speech recognition to a website with a single JavaScript module. The browser SDK uses WebGPU and falls back to the CPU through WebAssembly. Your audio and transcript stay on your device.
+
+**[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/)** · [Quick start](#quick-start) · [JavaScript API](#javascript-api) · [Native builds](#native-builds) · [Benchmarks](#benchmarks)
+
+## Instant Voice to Text
+
+Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 21-second demo shows how to transcribe an hour of *White Nights* in English, jump to `30:28` and save the transcript with timestamps. [Download the MP4 (4.77 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
+
+https://github.com/user-attachments/assets/d0a3ee67-6fd8-4e18-8587-6766ebb54e7e
+
+Check **Audio language**, then **drop an audio file anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
+
+If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
+
+Supported formats include WAV, FLAC, MP3, M4A (AAC or ALAC) and Ogg Opus, in mono or stereo at 8–96 kHz.
+
+## Quick start
+
+Install stable Rust with rustup and Node.js 22 or later. Run these commands from the repository root.
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm ci
+npm run standalone
+```
+
+Open `target/instant-voice-to-text.html` directly in your browser. The file includes the app and both one-hour samples. It downloads model weights separately from GitHub on first use.
+
+**To work offline**, select the audio language and click **Download now** while connected. Once you see **Model saved in this browser**, you can reopen the same HTML file offline in the same browser profile.
+
+| Goal | Command | Output |
+| --- | --- | --- |
+| Open the app from disk | `npm run standalone` | `target/instant-voice-to-text.html` |
+| Host the app on a static site | `npm run build` | Contents of `dist/` |
+| Add recognition to another site | `npm run sdk` | `target/sdk/tinyasr.mjs` and optional `tinyasr.d.mts` types |
+| Transcribe from the terminal | `make cli` | `target/release/tinyasr` |
+| Build for Linux and Windows from a Mac | `make linux windows` | [Two x86-64 executables](#cross) |
+
+### Host the app
+
+```sh
+npm run build
+npm start
+```
+
+Open [localhost](http://127.0.0.1:8787/). Set `PORT` to change the development port. For deployment, serve `dist/` over HTTPS, use `application/wasm` for WASM files, allow `blob:` workers and allow downloads from `raw.githubusercontent.com`.
+
+The hosted app keeps its runtime in the open tab. Reloading the site or fetching a sample requires a connection. Use the standalone HTML file for offline sessions.
+
+## JavaScript API
+
+Run `npm run sdk` and copy `target/sdk/tinyasr.mjs` into your site. This single module includes WebAssembly, the worker code and the model catalog. The UI, recordings and weights are separate.
+
+```js
+import { Transcriber } from './tinyasr.mjs';
+
+const asr = new Transcriber({ language: 'en' });
+
+export async function recognize(file) {
+  const result = await asr.transcribe(file);
+  return result.text;
+}
+
+window.addEventListener('pagehide', () => asr.close());
+```
+
+Pass a `File` or `Blob` directly to `transcribe()`. Reuse the same instance for successive files. For timed output, read `result.segments`. Each segment has `start` and `end` times in seconds, `text` and approximate word timings. To display text as it arrives, handle `segment` events in `onProgress` as the [example app](web/app.js) does.
+
+Run `npm run start:sdk` to serve just `target/sdk/` at [localhost](http://127.0.0.1:8787/). The [SDK guide in Russian](sdk/README.md) covers HTML and TypeScript examples, bundlers, progress events, cancellation, model caching and backend selection.
+
+## Benchmarks
+
+[Run the benchmarks](docs/benchmarks.md) · [Results by machine](docs/verification.md) · [Individual runs (CSV)](docs/benchmarks.csv) · [Accuracy](docs/verification.md#accuracy)
+
+**Browser SDK.** Each call transcribed a full hour from scratch after a short warm-up. The best column shows the fastest of six measured runs per language in Chrome. Model time, speed and full call are medians.
+
+| Machine | One-hour sample | Best | Model time | Median speed | Full SDK call |
+| --- | --- | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | English | 1,094× | 3.292 s | 1,093× | 3.549 s |
+| MacBook Pro M4 Pro | Russian | 1,042× | 3.464 s | 1,039× | 3.710 s |
+| Windows with RTX 4090 | English | 6,577× | 0.561 s | 6,414× | 1.209 s |
+| Windows with RTX 4090 | Russian | 6,019× | 0.604 s | 5,959× | 1.222 s |
+
+**Model speed** is the duration of processed audio divided by the time spent running the speech model. An hour of audio in six seconds of model time gives 600×. The app uses the same timer for the speed indicator and the model time next to the filename.
+
+Model time excludes weight downloads and verification, engine startup, file reads and audio preparation. Overlapping computation counts once. The full SDK call also includes preparation and result delivery. A first call can take longer while the model downloads.
+
+Performance depends on the recording, device and browser. See the [browser comparison](docs/verification.md#browser) and [breakdown by processing stage](docs/verification.md#profile).
+
+**Native benchmarks** use separate timers and input formats. See the [MacBook Pro MLX and Core ML runs](docs/verification.md#native-macbook), [RTX 4090 CUDA runs](docs/verification.md#native-cuda), [Rust CLI results](docs/verification.md#rust-cli) and [RTX 3090 vs RTX 4090 on identical corpora](docs/verification.md#nvidia). The [archived 20-core M4 Pro results](docs/verification.md#apple-reference) come from a different Mac.
+
+## Reviewing a transcript
+
+- **Play the recording.** Playback starts only when you press **Play**. Pause, skip 10 seconds in either direction or set the speed from 0.5× to 2×. If your browser cannot play the format, you can still transcribe and export the file.
+- **Jump to a passage.** Select a word or a paragraph timestamp. For an exact position, click the time to the left of the waveform and enter `12:34`, `1:02:03` or a number of seconds such as `754`. Word positions are approximate.
+- **Navigate the waveform.** Hover to preview the text at that point. With the timeline focused, use the arrow keys to move between segments, or Home and End to reach the first and last segments.
+- **Follow the audio.** The transcript scrolls independently while the player and export controls stay visible. Scrolling manually pauses tracking. Click **Follow playback** to return to the current phrase.
+- **Find a word.** Press `/` to search, Enter for the next match and Shift+Enter for the previous one. Esc clears the search and collapses it on mobile. Searching leaves the playback position unchanged.
+- **Copy or save.** Every paragraph shows its start time. **Copy** and **Save as TXT** put one paragraph on each line, prefixed with a timestamp such as `[00:12]` or `[01:06:25]`. You can export as soon as the first segment appears. **Stop** keeps the completed portion. Save the text before opening another recording. TXT files use UTF-8.
+- **Choose a theme.** The app follows the system theme by default and remembers manual light or dark overrides. The background stays still when reduced motion is enabled.
+
+### One-hour samples
+
+Both recordings come from Fyodor Dostoevsky’s *White Nights*. Choose English or Russian under **Audio language** and click the sample. The app transcribes all 3,600 seconds on each run.
+
+| Language | Recording | Readers | Audio |
+| --- | --- | --- | ---: |
+| English | [Constance Garnett’s translation](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/) | Jennifer Anne Shivel and Bill Boerst | [2.49 MB](web/example-en.opus) |
+| Russian | [Original Russian text](https://librivox.org/557) | Valery Yakovlev | [2.43 MB](web/example.opus) |
+
+The hosted app fetches only the sample you select. The standalone HTML contains both recordings, which share one model package. Download that package once to try both samples offline. The sample control is hidden for other languages.
+
+## Languages and model downloads
+
+The [catalog](native/tinyasr_cuda/checkpoint.json) maps **94 language, dialect and script options** to **37 model packages**. Each compressed download is 30.1–39.7 MB.
+
+- Building the app or changing languages downloads no weights. A download starts when you click **Download now** or after the engine reads the first valid audio segment. The model request sends no recording, filename or transcript.
+- English, Russian and Ukrainian share `en-ru-uk.tzf`. French and German share `fr-de.tzf`. Japanese also supports hiragana and katakana output.
+- Each language has one package assignment. English uses `en-ru-uk`, Persian uses `fa` and Bengali uses `bn`. The older `en-fa` package adds no unique languages.
+- All downloads use a pinned upstream revision. The loader checks the byte length and SHA-256 of both the archive and the decompressed weights. Rust validates the language before parsing tensors.
+- The browser keeps up to four recently used compressed packages in IndexedDB. If persistent storage is unavailable or full, the latest package remains available for the life of the tab. Clearing site data removes the cache. Removing a package under **Models and sample audio** affects every language that shares it.
+
+## Browser execution
+
+The runtime requires WebAssembly SIMD, [JavaScript Promise Integration](https://developer.mozilla.org/en-US/docs/WebAssembly/Reference/JavaScript_interface/Suspending), Web Workers, Web Crypto, `Intl.Segmenter` and `DecompressionStream`. The browser selects a WebGPU adapter. The page cannot select a specific graphics card or invoke CUDA or Core ML directly.
+
+Pass the entire recording to `transcribe(file)`. The SDK reads up to 512 KiB per request and keeps the audio decoder and resampler state between reads. It splits the recording at quiet points within 16-second windows. On large files, workers can prepare the next batch while the GPU processes the current one.
+
+**WebGPU** returns the first segment separately for recordings of at least two minutes. It then batches up to 12 independent windows for encoding and up to 96 for token search. The SDK adjusts batch sizes to memory, core count and adapter limits. Each window retains its boundaries and context. Text, audio levels and word timings arrive in recording order.
+
+**Auto** uses the CPU if the browser cannot acquire an adapter or create a device. If the GPU is lost mid-file, the engine resumes on the CPU, replaying only windows it has not yet returned. **CPU only** skips the GPU request. The SDK’s explicit `backend: 'webgpu'` setting reports a device error if WebGPU fails.
+
+For recordings of at least a minute, the CPU path uses up to six workers. Set `cpuWorkers: 1` to reduce memory use. The example app keeps the engine ready for another file for one minute, then releases model memory. You can continue to review, play and export the recording. In your own application, call `asr.close()` when you are done.
+
+### Publishing the demo
+
+[GitHub Actions](https://github.com/pfrankov/tinyasr-gpu/actions/workflows/pages.yml) builds and tests the [hosted demo](https://pfrankov.github.io/tinyasr-gpu/) on pushes to `main`, manual runs from `main` and when the repository becomes public. While the repository is private, the workflow runs a dry push and leaves `gh-pages` unchanged.
+
+For a public repository, the [workflow](.github/workflows/pages.yml) publishes the tested contents of `dist/` to the root of `gh-pages`, then checks that [the live revision](https://pfrankov.github.io/tinyasr-gpu/revision.txt) matches the source commit. Model weights and the README video stay out of the deployment. Only the publish job uses the repository’s dedicated `PAGES_DEPLOY_KEY` secret. If you revoke the key, remove its entry from **Deploy keys** as well.
+
+## Native builds
+
+| Hardware | Build | Runtime option | Languages |
+| --- | --- | --- | --- |
+| Apple Silicon | Rust CLI | `--backend metal` | Full catalog |
+| AMD Radeon on Linux or Windows | Rust CLI | `--backend amd` requires an AMD Vulkan adapter | Full catalog |
+| Other GPUs on Linux or Windows | Rust CLI | `--backend vulkan` or, on Windows, `--backend dx12` | Full catalog |
+| CPU | Rust CLI or `make cpu` | `--backend cpu` | Full catalog |
+| NVIDIA CUDA on Linux x86-64 | `make cuda` | `--device cuda` | Russian |
+| Apple Silicon with MLX | `make metal` | `--device metal` | Russian |
+| Apple Silicon with MLX and Core ML | `make coreml` | `--device metal-ane` | Russian |
+
+### Portable Rust CLI
+
+```sh
+cargo build --locked --release --features cli --bin tinyasr
+./target/release/tinyasr --list-languages
+./target/release/tinyasr --lang en --fetch
+./target/release/tinyasr --lang en web/example-en.opus > english.txt
+./target/release/tinyasr --lang ru web/example.opus > example.txt
+```
+
+For your own recordings, select the language and, optionally, a backend or JSON Lines output.
+
+```sh
+./target/release/tinyasr --lang uk --backend amd meeting.m4a > meeting.txt
+./target/release/tinyasr --lang de --jsonl talk.wav interview.mp3 > recordings.jsonl
+```
+
+The defaults are `--lang ru` and `--backend auto`. The CLI downloads missing packages to `.cache/` in the current directory. Use `--fetch` to download or verify the selected package in advance, or `--model PATH` to use a local file exclusively. The Windows executable is `tinyasr.exe`. The Rust CLI runs without Node.js, Python or a system FFmpeg installation.
+
+Only `auto` can fall back to the CPU. An unavailable explicit backend returns an error. The `amd` backend prefers a discrete AMD adapter. The CLI writes text or JSON Lines to stdout and sends device and download information to stderr.
+
+With `--jsonl`, each file produces one record. `compute_s` measures encoder and decoder time in seconds. Model speed is `duration_s / compute_s`. The `segments` count includes windows with no speech. `elapsed_s` includes subsequent audio preparation and starts after the CLI opens the file, reads the first window and initializes the model.
+
+Use `make cli` to build only, `make model LANGUAGE=ja` to prepare the Japanese package or `make amd` to test an AMD adapter with a short recording. For a CPU build without GPU dependencies, add `--no-default-features` to the Cargo command or run `make cpu`.
+
+<a id="cross"></a>
+### Cross-compile for Linux and Windows on Apple Silicon
+
+Install Rust with rustup, Make and [uv](https://docs.astral.sh/uv/). The first build installs Zig and cargo-zigbuild locally under `target/cross/`.
+
+```sh
+rustup target add x86_64-unknown-linux-gnu x86_64-pc-windows-gnu
+make linux windows
+```
+
+| Target | Command | Executable |
+| --- | --- | --- |
+| Linux x86-64, glibc 2.31+ | `make linux` | `target/x86_64-unknown-linux-gnu/release/tinyasr` |
+| Windows x64 | `make windows` | `target/x86_64-pc-windows-gnu/release/tinyasr.exe` |
+
+Both builds include Vulkan support for AMD Radeon. Windows also supports Direct3D 12. The binaries exclude model weights, Python and GPU drivers. You can also build directly on the target system with the Cargo command above. To verify an AMD card and its Vulkan driver, run the executable on that machine with `--backend amd tests/fixtures/ru.wav` and check the adapter reported on stderr.
+
+### CUDA, Metal and Core ML for Russian speech
+
+The [native package](native/) provides batch and streaming recognition for Russian. Version 0.3.1 uses Python 3.12 with PyTorch and Triton on NVIDIA, or MLX and Core ML on Apple Silicon.
+
+Install [uv](https://docs.astral.sh/uv/) and Make. Choose `make cuda`, `make metal` or `make coreml`. Each target creates `native/.venv`, verifies the pinned dependencies and model, installs the package and transcribes a short test recording on the selected device. Use `make wheel` to build the wheel without running inference.
+
+```sh
+make coreml
+native/.venv/bin/tinyasr-ru transcribe meeting.wav result.txt --model .cache/en-ru-uk.tzf --device metal-ane
+```
+
+CUDA requires Linux x86-64 with glibc, a C compiler, Python headers and a driver compatible with CUDA 12.8. The Apple backends require macOS 15 or later on arm64. Hybrid mode checks the Core ML compute plan for preferred convolution placement. The system decides where each operation runs. The Python package requires FFmpeg for M4A files.
+
+See [device setup in Russian](native/docs/ru.md), [Core ML profiles](native/docs/performance.md) and [streaming recognition](native/README.md).
+
+## Tests and licensing
+
+```sh
+make test test-cli
+npx playwright install chromium
+make test-web
+```
+
+To require hardware WebGPU in an installed Chrome browser, run `CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web`. For batch tests, [prepare the verified model archive](docs/verification.md#repeat) and run `make test-gpu`. The tests process recordings without playing audio. The [test scenarios](docs/scenarios.md) and [verification report](docs/verification.md) cover long files and timestamped exports.
+
+The [TinyASR code and models](https://github.com/dkaraush/tinyasr/tree/fe093cb214523821999dc66caca0a5ba0d87c07e) are licensed under [GPL-3.0-or-later](LICENSE). See [NOTICE.md](NOTICE.md) for recording credits, sources and redistribution terms.

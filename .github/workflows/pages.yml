@@ -1,0 +1,86 @@
+name: TinyASR Pages
+
+on:
+  push:
+    branches: [main]
+  public:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialize releases. The publisher also verifies that the revision is still current.
+concurrency:
+  group: tinyasr-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test the browser app
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build Rust and WebAssembly
+        run: |
+          rustup target add wasm32-unknown-unknown
+          npm ci --no-audit --no-fund
+          npm run build
+      - name: Check the build at the project URL without downloading models
+        env:
+          CHROME_CHANNEL: chrome
+        run: |
+          node --test tests/*.test.mjs
+          node tests/pages.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tinyasr-site
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish gh-pages when public
+    needs: build
+    if: github.repository == 'pfrankov/tinyasr-gpu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Only this job uses the repository deploy key. A push authenticated
+      # with GITHUB_TOKEN would not trigger the Pages branch build.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ssh-key: ${{ secrets.PAGES_DEPLOY_KEY }}
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tinyasr-site
+          path: ${{ runner.temp }}/site
+      - name: Check visibility and publish the current revision
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$(git remote get-url origin)" == git@github.com:* ]] || { echo "::error::PAGES_DEPLOY_KEY is required"; exit 1; }
+          visibility=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)
+          bash scripts/publish-pages.sh "$RUNNER_TEMP/site" "$visibility"
+      - name: Confirm the published version
+        if: steps.publish.outputs.published == 'true'
+        run: |
+          url="https://pfrankov.github.io/tinyasr-gpu/"
+          for attempt in {1..40}; do
+            if revision=$(curl -fsS --max-time 5 "${url}revision.txt?sha=$GITHUB_SHA&try=$attempt") && [[ "$revision" == "$GITHUB_SHA" ]]; then
+              echo "[TinyASR]($url) · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The gh-pages branch was updated but Pages did not serve $GITHUB_SHA within ten minutes."
+          exit 1

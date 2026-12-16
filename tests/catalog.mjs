@@ -1,0 +1,74 @@
+// Full local regression suite. Supply the 37 pinned .tzf.gz archives and a
+// folder with one 16 kHz speech recording per language code, e.g. ru.wav.
+// No weights or speech samples are downloaded or published by this test.
+import { chromium } from 'playwright';
+import { resolve } from 'node:path';
+import { access } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { serve } from '../scripts/serve.mjs';
+import { catalog, spec, stubModel } from './pinned.mjs';
+
+const [samples, ...only] = process.argv.slice(2);
+if (!samples || !process.env.TINYASR_MODELS_DIR) {
+  throw Error('TINYASR_MODELS_DIR=archives node tests/catalog.mjs samples [CODE...]');
+}
+for (const code of only) spec(code);
+const models = catalog.models.flatMap(m => {
+  const codes = m.languages.filter(c => only.length === 0 || only.includes(c));
+  return codes.length ? [{ model: spec(codes[0]), codes }] : [];
+});
+assert.ok(models.length);
+const {server,url} = await serve();
+const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
+try {
+  const page = await browser.newPage();
+  const requests = [];
+  const faults = [];
+  page.setDefaultTimeout(90000);
+  page.on('pageerror',error=>faults.push(error.message));
+  page.on('request',r=>{
+    if (r.method() !== 'GET') faults.push(r.method());
+    if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) requests.push(r.url());
+  });
+  for (const {model} of models) await stubModel(page, model);
+  await page.goto(url);
+  assert.equal(await page.locator('#language option').count(),94);
+  assert.deepEqual(requests,[]);
+  async function transcribe(tag,backend) {
+    const file = resolve(samples,tag+'.wav');
+    await access(file);
+    await page.locator('#backend').selectOption(backend);
+    await page.locator('#audio').setInputFiles(file);
+    await page.locator('#again').waitFor();
+    assert.equal(await page.locator('#notice').isVisible(),false,tag+' '+await page.locator('#notice').textContent());
+    const device = await page.locator('#engine').textContent();
+    if (backend === 'auto') assert.equal(device,'WebGPU',tag);
+    else assert.equal(device,'CPU · WASM',tag);
+    const text = (await page.locator('#text p span').allTextContents()).join(' ');
+    await page.locator('#again').click();
+    return text;
+  }
+  for (const {model,codes} of models) {
+    const before = requests.length;
+    for (const tag of codes) {
+      await page.locator('#language').selectOption(tag);
+      const text = await transcribe(tag,'auto');
+      const cpu = await transcribe(tag,'cpu');
+      console.log(JSON.stringify({tag,text,cpu}));
+      assert.equal(cpu,text,tag);
+      assert.deepEqual(requests.slice(before),[model.url],tag);
+      assert.deepEqual(faults,[]);
+    }
+  }
+  const stored = await page.evaluate(async () => {
+    const {modelState,languages,modelFor} = await import('./transcriber.js');
+    const names = new Set();
+    for (const code of languages) if (await modelState(code)==='saved') names.add(modelFor(code).name);
+    return [...names].sort();
+  });
+  assert.deepEqual(stored,models.slice(-4).map(m=>m.model.name).sort());
+  console.error(requests.length,'verified model downloads. CPU/WebGPU parity and retention OK.');
+} finally {
+  await browser.close();
+  server.close();
+}

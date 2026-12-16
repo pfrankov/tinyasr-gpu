@@ -1,0 +1,123 @@
+// Exercise the window-level drag target with actual local files, including
+// nested elements, attempts during processing and reuse after recognition.
+import { chromium, webkit, firefox } from 'playwright';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import { serve } from '../scripts/serve.mjs';
+import { spec, reply, archive } from './pinned.mjs';
+import { silentMedia } from './silent.mjs';
+
+const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
+const browser = await kind.launch(kind===chromium ? {channel:process.env.CHROME_CHANNEL,args:['--mute-audio']} : {});
+const {server,url} = await serve();
+const failures = [];
+try {
+  const model = spec('ru');
+  const page = await browser.newPage({ locale:'ru-RU', reducedMotion:'no-preference' });
+  const payload = await readFile('tests/fixtures/ru.wav');
+  const wav = name => ({ name, mimeType:'audio/wav', buffer:payload });
+  await page.clock.install();
+  await page.addInitScript(silentMedia);
+  page.on('pageerror', e=>failures.push(e.message));
+  let requests = 0;
+  const permit = Promise.withResolvers();
+  await page.route(model.url, async route => {
+    requests++;
+    await permit.promise;
+    await reply(route, await archive(model));
+  });
+  await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
+  const at = s => page.locator(s);
+  const drop = (s, files) => at(s).drop({ files });
+  const cue = at('.drag-cue');
+  await at('#prepare').waitFor();
+  assert.match(await at('#hint').innerText(),/Перетащите аудиофайл в любое место страницы/);
+  const dt = await page.evaluateHandle(()=>{
+    const data = new DataTransfer();
+    data.items.add(new File(['local'], 'voice.wav', { type:'audio/wav' }));
+    return data;
+  });
+  await at('.brand').dispatchEvent('dragenter',{dataTransfer:dt});
+  await at('#language').dispatchEvent('dragenter',{dataTransfer:dt});
+  await at('.brand').dispatchEvent('dragleave',{dataTransfer:dt});
+  assert.ok(await cue.isVisible());
+  await at('#language').dispatchEvent('dragleave',{dataTransfer:dt});
+  assert.ok(await cue.isHidden());
+  await dt.dispose();
+  await drop('#title', [wav('one.wav'),wav('two.wav')]);
+  assert.ok(await at('#problem').isVisible());
+  assert.equal(requests,0);
+  await drop('.brand', wav('окно.wav'));
+  await at('#stop').waitFor();
+  await drop('#filename', wav('занято.wav'));
+  assert.equal(await at('#filename').textContent(),'окно.wav');
+  permit.resolve();
+  await at('#again').waitFor({ timeout:120000 });
+  const text = await at('#text p span').textContent();
+  assert.match(text,/необычной деревне/);
+  const src = await at('#player').getAttribute('src');
+  const next = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(['new'], 'another.wav', {type:'audio/wav'}));
+    return data;
+  });
+  await at('#text').dispatchEvent('dragenter',{dataTransfer:next});
+  assert.match(await at('#dropMessage').textContent(), /заменит.+русский/);
+  await at('#text').dispatchEvent('dragleave',{dataTransfer:next});
+  await next.dispose();
+  await drop('#text', wav('на текст.wav'));
+  await at('#again').waitFor();
+  assert.equal(await at('#filename').textContent(),'на текст.wav');
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.ok(await page.evaluate(url=>previewOnly.revoked.includes(url),src));
+  const keep = await at('#player').getAttribute('src');
+  const previousRate = await at('#factor').textContent();
+  assert.match(previousRate,/×$/);
+  await drop('#text', {name:'bad.wav',mimeType:'audio/wav',buffer:Buffer.from('broken wave')});
+  await at('#again').waitFor();
+  assert.match(await at('#notice').textContent(), /Предыдущая расшифровка сохранена/);
+  assert.equal(await at('#filename').textContent(),'на текст.wav');
+  assert.equal(await at('#player').getAttribute('src'),keep);
+  assert.equal(await at('#factor').textContent(),previousRate);
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.ok(await at('#save').isEnabled());
+  await drop('#timeline', { name:'empty.wav', mimeType:'audio/wav', buffer:Buffer.alloc(0) });
+  assert.ok(await at('#notice').isVisible());
+  assert.equal(await at('#text p span').textContent(),text);
+  await at('#again').click();
+  await drop('footer', wav('подвал.wav'));
+  await at('#again').waitFor();
+  assert.equal(await at('#filename').textContent(),'подвал.wav');
+  assert.equal(await at('#text p span').textContent(),text);
+  // Reusing a warm engine resets the idle deadline. Releasing it later
+  // must preserve the player, text, model cache and offline restart.
+  const [worker] = page.workers();
+  assert.ok(worker);
+  await page.clock.fastForward(31000);
+  await drop('#text', wav('повтор.wav'));
+  await at('#again').waitFor();
+  const retained = await at('#player').getAttribute('src');
+  await page.clock.fastForward(31000);
+  assert.equal(page.workers()[0],worker);
+  await Promise.all([worker.waitForEvent('close',{timeout:5000}),page.clock.fastForward(31000)]);
+  assert.equal(page.workers().length,0);
+  assert.equal(await at('#player').getAttribute('src'),retained);
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.ok(await at('#save').isEnabled());
+  await page.unroute(model.url);
+  await page.context().setOffline(true);
+  await drop('#text', wav('офлайн.wav'));
+  await at('#again').waitFor();
+  assert.equal(await at('#filename').textContent(),'офлайн.wav');
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.equal(page.workers().length,1);
+  assert.equal(requests,1);
+  assert.equal(await page.evaluate(()=>previewOnly.starts),0);
+  assert.deepEqual(failures,[]);
+  console.log(browser.version(),'Nested drag, multiple files, header, busy protection, replacement, empty file, footer, idle release and offline restart passed.');
+} finally {
+  await browser.close();
+  server.close();
+}

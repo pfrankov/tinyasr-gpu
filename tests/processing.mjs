@@ -1,0 +1,100 @@
+// Real model and WASM. Hold back weights, then delay each *later* file read.
+// A serial CPU run makes those waits unambiguously idle model time.
+import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
+import { serve } from '../scripts/serve.mjs';
+import { archive, reply, spec } from './pinned.mjs';
+import { silentMedia } from './silent.mjs';
+import { processingRate } from '../web/export.js';
+
+const {server,url} = await serve();
+const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
+try {
+  const page = await browser.newPage({locale:'ru-RU',reducedMotion:'reduce'});
+  const model = spec('ru');
+  const body = await archive(model);
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(silentMedia);
+  const hold = 900;
+  let downloads = 0;
+  await page.route(model.url,async route=>{
+    downloads++;
+    await delay(hold);
+    await reply(route,body);
+  });
+  await page.goto(url);
+  await page.locator('#backend').selectOption('cpu');
+  await page.evaluate(async()=>{
+    const {Transcriber} = await import('./transcriber.js');
+    const run = Transcriber.prototype.transcribe;
+    Transcriber.prototype.transcribe = async function(file, options) {
+      const log = window.measurement = {idle:0, events:[]};
+      const slice = file.slice.bind(file);
+      file.slice = (start,end) => {
+        const block = slice(start,end);
+        const read = block.arrayBuffer.bind(block);
+        block.arrayBuffer = async () => {
+          if (log.events.length) {
+            const before = performance.now();
+            await new Promise(ok=>setTimeout(ok,220));
+            log.idle += performance.now() - before;
+          }
+          return read();
+        };
+        return block;
+      };
+      const result = await run.call(this,file,{...options,onProgress(e) {
+        options.onProgress(e);
+        if (e.type==='segment') {
+          log.events.push({time:e.computeMs, end:e.end, processed:e.processedSeconds,
+            speed:document.getElementById('factor').textContent});
+        }
+      }});
+      const {duration,computeMs,elapsedMs,totalMs,cpuWorkers} = result;
+      Object.assign(log,{duration,computeMs,elapsedMs,totalMs,cpuWorkers});
+      return result;
+    };
+  });
+
+  const wav = await readFile('tests/fixtures/ru.wav');
+  const audio = Buffer.concat([wav.subarray(0,44), ...Array(9).fill(wav.subarray(44))]);
+  audio.writeUInt32LE(audio.length-8,4);
+  audio.writeUInt32LE(audio.length-44,40);
+  await Promise.all([
+    page.waitForRequest(model.url),
+    page.locator('#audio').setInputFiles({name:'recording.wav',mimeType:'audio/wav',buffer:audio})
+  ]);
+  assert.ok(await page.locator('#multiplier').isHidden());
+  await page.locator('#again').waitFor({timeout:120000});
+  assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
+  const log = await page.evaluate(()=>window.measurement);
+  assert.equal(downloads,1);
+  assert.equal(log.cpuWorkers,1);
+  assert.ok(log.events.length>=3);
+  assert.ok(log.idle>=200);
+  assert.ok(log.totalMs-log.elapsedMs>=hold-5);
+  assert.ok(log.elapsedMs-log.computeMs>=log.idle-5);
+  let previous = 0, lastSpeed = '';
+  for (const e of log.events) {
+    assert.ok(e.time>previous);
+    assert.equal(e.processed,e.end);
+    if (e.speed!==lastSpeed) assert.equal(e.speed,processingRate(e.end,e.time,'ru'));
+    previous=e.time;
+    lastSpeed=e.speed;
+  }
+  assert.ok(log.events[0].speed);
+  assert.equal(previous,log.computeMs);
+  assert.equal(await page.locator('#factor').textContent(),processingRate(log.duration,log.computeMs,'ru'));
+  const text = await page.locator('#status').textContent();
+  const [,amount,unit] = text.match(/([\d,\s]+) (мс|с) на распознавание$/);
+  const displayedMs = Number(amount.trim().replace(',','.')) * (unit==='с'?1000:1);
+  assert.ok(Math.abs(log.computeMs-displayedMs)<=5);
+  assert.deepEqual(errors,[]);
+  console.log('Delayed model and audio reads excluded from live and final speed',log);
+} finally {
+  await browser.close();
+  server.close();
+}

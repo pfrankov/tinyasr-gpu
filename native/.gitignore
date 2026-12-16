@@ -1,0 +1,17 @@
+.venv/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+*.tzf
+*.wav
+*.m4a
+*.flac
+*.tar
+*.tar.gz
+*.jsonl
+data/
+runs/
+models/

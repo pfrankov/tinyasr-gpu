@@ -1,0 +1,253 @@
+// End-to-end checks against the actual WASM artifact. Audio is only read.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { serve } from '../scripts/serve.mjs';
+import { spec, stubModel, offlineAfterDownload } from './pinned.mjs';
+const model = spec('ru');
+
+const EXPECTED = 'Стоит уделить полчаса и прогуляться по необычной деревне.';
+const { server, url } = await serve();
+const browser = await chromium.launch({channel: process.env.CHROME_CHANNEL, args:['--mute-audio']});
+const faults = [];
+const workerSource = await readFile('dist/worker.js','utf8');
+const hardware = process.env.REQUIRE_WEBGPU === '1';
+
+async function open({standalone=false, patch='', locale='ru-RU'}={}) {
+  const page = await browser.newPage({ locale, acceptDownloads: true });
+  page.setDefaultTimeout(45000);
+  page.on('pageerror', e => faults.push(e.message));
+  page.on('request', req => {
+    const uri = req.url();
+    if (!(uri === model.url || uri.startsWith('file:') || uri.startsWith('blob:') || (!standalone && uri.startsWith(url))) || req.method() !== 'GET') {
+      faults.push(`Unexpected request: ${req.method()} ${uri.slice(0, 100)}`);
+    }
+  });
+  if (patch) {
+    // Only our fixture worker gets a modified environment. The binary, real
+    // model, decoder, automatic backend selection and UI are unchanged.
+    await page.route(url+'worker.js', route => route.fulfill({
+      contentType:'text/javascript', body: patch+'\n'+workerSource
+    }));
+  }
+  await stubModel(page, model);
+  await page.goto(standalone ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
+  if (standalone) await offlineAfterDownload(page, model);
+  return page;
+}
+
+async function done(page) {
+  await page.locator('#again').waitFor();
+  assert.equal(await page.locator('#notice').isVisible(), false,
+    await page.locator('#notice').textContent());
+  assert.match(await page.locator('#status').textContent(),/^Готово/);
+  return page.locator('#engine').textContent();
+}
+
+async function save(page, name, text) {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]);
+  assert.equal(file.suggestedFilename(), name);
+  assert.equal(await readFile(await file.path(),'utf8'),text+'\n');
+}
+
+async function example(options, expectedDevice) {
+  const page=await open(options);
+  try {
+    await page.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
+    const engine=await done(page);
+    if (expectedDevice) assert.match(engine,expectedDevice);
+    assert.deepEqual(await page.locator('#text p span').allTextContents(),[EXPECTED]);
+    assert.equal(await page.locator('.actions [role=switch]').count(),0);
+    assert.ok(await page.locator('#text .stamp').isVisible());
+    await save(page,'ru.txt','[00:00] '+EXPECTED);
+    console.log(options.standalone?'Offline HTML':'Web app',engine);
+    return engine;
+  } finally {await page.close();}
+}
+
+async function repeated(page, backend, count) {
+  await page.evaluate(() => {
+    if (document.getElementById('fixture')) return;
+    const fixture = document.createElement('input');
+    fixture.type='file'; fixture.id='fixture'; fixture.hidden=true; document.body.append(fixture);
+  });
+  await page.locator('#fixture').setInputFiles('tests/fixtures/ru.wav');
+  return page.evaluate(async ({backend,count})=>{
+    const {Transcriber}=await import('./transcriber.js');
+    const model=new Transcriber({backend});
+    try {
+      // Repeat the repository's mono PCM16 fixture without changing its rate.
+      const wave = new Uint8Array(await document.getElementById('fixture').files[0].arrayBuffer());
+      const header = wave.slice(0,44);
+      const view = new DataView(header.buffer);
+      const size = count*(wave.length-44);
+      view.setUint32(4,36+size,true);
+      view.setUint32(40,size,true);
+      const file = new Blob([header,...Array(count).fill(wave.subarray(44))],{type:'audio/wav'});
+      const result = await model.transcribe(file);
+      return result;
+    } finally {model.close();}
+  },{backend,count});
+}
+
+async function lossTest(inBatch=false) {
+  const count=inBatch ? 25 : 7;
+  const page=await open({patch:`
+    const request = GPUAdapter.prototype.requestDevice;
+    let device;
+    GPUAdapter.prototype.requestDevice = async function (...args) {
+      device = await request.apply(this, args);
+      return device;
+    };
+    let segment = null;
+    const send = self.postMessage.bind(self);
+    self.postMessage = (data, ...rest) => {
+      send(data, ...rest);
+      if (data.type === 'ready') segment = 0;
+    };
+    const pipeline=GPUComputePassEncoder.prototype.setPipeline;
+    let searching=false;
+    GPUComputePassEncoder.prototype.setPipeline=function(p) {
+      if (p.label==='search') searching=true;
+      return pipeline.call(this,p);
+    };
+    const submit = GPUQueue.prototype.submit;
+    GPUQueue.prototype.submit = function (...args) {
+      submit.apply(this, args);
+      // Lose the device before either a single readback or the token
+      // readback for a whole batch. No output may be committed twice.
+      if (segment !== null && (${inBatch} ? searching : ++segment === 2) && device) {
+        device.destroy();
+        device = null;
+      }
+    };
+  `});
+  try {
+    const result = await repeated(page,'auto',count);
+    const [first,...rest]=result.segments;
+    assert.equal(first.backend,'WebGPU');
+    assert.ok(rest.length && rest.every(s=>s.backend==='CPU'));
+    assert.ok(result.fallback);
+    assert.equal(Math.round(result.duration*16000),count*86400);
+    let end=0;
+    for (const s of result.segments) {
+      assert.equal(s.start,end);
+      end=s.end;
+    }
+    assert.equal(end,result.duration);
+    // Punctuation depends on the surrounding speech. Compare identical audio
+    // with an uninterrupted run, and independently count every spoken word.
+    const uninterrupted = await repeated(page,'cpu',count);
+    const withoutBackend = ({ start, end, text }) => ({ start, end, text });
+    assert.deepEqual(result.segments.map(withoutBackend),uninterrupted.segments.map(withoutBackend));
+    const words = text => text.toLowerCase().match(/\p{L}+/gu);
+    assert.deepEqual(words(result.text),Array(count).fill(words(EXPECTED)).flat());
+    if (inBatch) {
+      assert.deepEqual(result.segments.map(s=>s.words),uninterrupted.segments.map(s=>s.words));
+      await assert.rejects(repeated(page,'webgpu',count),/GPU|[Dd]evice|[Bb]uffer|[Mm]ap/);
+    }
+    console.log('Lost GPU and resumed on CPU',result.duration,'seconds');
+  } finally {await page.close();}
+}
+
+async function savePartial(page, name, rows) {
+  const times = await page.locator('#text time:visible').allTextContents();
+  assert.equal(times.length,rows.length);
+  assert.equal(times[0],'00:00');
+  await save(page,name,rows.map((line,i)=>`[${times[i]}] ${line}`).join('\n'));
+}
+
+async function partialExport() {
+  const page = await open();
+  try {
+    const wav = await readFile('tests/fixtures/ru.wav');
+    const data = Buffer.concat([wav.subarray(0,44), ...Array(9).fill(wav.subarray(44))]);
+    data.writeUInt32LE(data.length-8,4);
+    data.writeUInt32LE(data.length-44,40);
+    await page.locator('#backend').selectOption('cpu');
+    await page.locator('#audio').setInputFiles({name:'Встреча.wav',mimeType:'audio/wav',buffer:data});
+    await page.locator('#text p').first().waitFor();
+    await page.locator('#stop').click();
+    await page.locator('#again').waitFor();
+    assert.equal(await page.locator('#status').textContent(),'Остановлено');
+    assert.ok(await page.locator('#multiplier').isHidden());
+    const rows = await page.locator('#text p span').allTextContents();
+    assert.ok(rows.length && rows[0].startsWith('Стоит уделить полчаса'));
+    await savePartial(page, 'Встреча-часть.txt', rows);
+    console.log('Partial TXT after cancellation passed');
+  } finally {await page.close();}
+}
+
+// A browser outside the two UI locales should also select the English
+// recognizer for a user's own recording, even when the demo is never opened.
+async function englishDrop() {
+  const page = await open({locale:'de-DE'});
+  try {
+    const clips = [];
+    page.on('request',req => { if (req.url().endsWith('.opus')) clips.push(req.url()); });
+    await page.locator('#backend').selectOption('cpu');
+    await page.locator('#audio').setInputFiles({name:'empty.opus',mimeType:'audio/ogg',buffer:Buffer.alloc(0)});
+    assert.match(await page.locator('#problem').textContent(),/non-empty audio file/);
+    const audio = await readFile('web/example-en.opus');
+    await page.locator('header').drop({files:{name:'Book.opus',mimeType:'audio/ogg',buffer:audio}});
+    await page.locator('#text p').first().waitFor();
+    await page.locator('#stop').click();
+    await page.locator('#again').waitFor();
+    assert.equal(await page.locator('#status').textContent(),'Stopped');
+    assert.equal(await page.locator('#text').getAttribute('lang'),'en');
+    assert.match(await page.locator('#statistics').textContent(),/You can save/);
+    const rows = await page.locator('#text p span').allTextContents();
+    assert.match(rows[0],/It was a wonderful night/i);
+    await savePartial(page,'Book-partial.txt',rows);
+    assert.deepEqual(clips,[]);
+    console.log('English local drop, empty input and partial export without sample download passed');
+  } finally {await page.close();}
+}
+
+async function invalidAndCancel() {
+  const page=await open();
+  try {
+    await page.locator('#audio').setInputFiles({name:'bad.wav',mimeType:'audio/wav',buffer:Buffer.alloc(48)});
+    await page.locator('#notice').waitFor();
+    assert.equal(await page.locator('#save').isDisabled(),true);
+    await page.locator('#again').click();
+    await page.locator('#backend').selectOption('cpu');
+    await page.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
+    await page.locator('#stop').click();
+    await page.locator('#again').waitFor();
+    assert.equal(await page.locator('#status').textContent(),'Остановлено');
+    assert.ok(await page.locator('#multiplier').isHidden());
+    await page.locator('#again').click();
+    await page.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
+    assert.match(await done(page),/^CPU · WASM/);
+    assert.equal(await page.locator('#text p span').textContent(),EXPECTED);
+    console.log('Invalid audio, cancellation, restart and explicit CPU passed');
+  } finally {await page.close();}
+}
+
+try {
+  const engine=await example({},hardware?/^WebGPU$/:null);
+  await example({patch:"Object.defineProperty(navigator,'gpu',{value:undefined});"},/^CPU · WebGPU/);
+  await example({patch:"Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>null}});"},/^CPU · WebGPU/);
+  // A stuck request has a 30s deadline. Advance that timer in this fixture.
+  await example({patch:`
+    const schedule = self.setTimeout.bind(self);
+    self.setTimeout = (callback, ms, ...rest) => schedule(callback,ms === 30000 ? 25 : ms,...rest);
+    Object.defineProperty(navigator,'gpu',{value:{requestAdapter:()=>new Promise(()=>{})}});
+  `},/^CPU · WebGPU/);
+  if (engine==='WebGPU') {
+    await example({patch:"GPUAdapter.prototype.requestDevice = async () => { throw Error('device denied'); };"},/^CPU · WebGPU/);
+    await lossTest();
+    await lossTest(true);
+  }
+  await invalidAndCancel();
+  await partialExport();
+  await englishDrop();
+  if(process.argv.includes('--standalone')) await example({standalone:true},hardware?/^WebGPU$/:null);
+  assert.deepEqual(faults,[]);
+} finally {
+  await browser.close();
+  server.close();
+}

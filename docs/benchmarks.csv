@@ -1,0 +1,489 @@
+runtime,machine,experiment,backend,configuration,input,language,timer,run,audio_s,measured_s,speed_x,full_call_s,segments,empty_segments,wer_pct,status,series
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,1,3600,3.359300293,1071.6517,3.6222,273,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,2,3600,3.2917001953,1093.6597,3.5488,273,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,3,3600,3.2932001953,1093.1616,3.5475,273,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,4,3600,3.359,1071.7475,3.6287,273,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,5,3600,3.2909001465,1093.9256,3.5455,273,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,6,3600,3.2905,1094.0587,3.5489,273,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,1,3600,3.5189001465,1023.0469,3.7695,277,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,2,3600,3.456,1041.6667,3.694,277,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,3,3600,3.455699707,1041.7572,3.6941,277,,,measured,new-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,4,3600,3.5222998047,1022.0595,3.7724,277,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,5,3600,3.4548999023,1041.9984,3.6962,277,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,6,3600,3.4716003418,1036.9857,3.7229,277,,,measured,new-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,1,3600,5.2171999512,690.0253,5.2296,273,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,2,3600,5.2144003906,690.3958,5.2219,273,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,3,3600,5.2120007324,690.7136,5.2193,273,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,4,3600,5.230699707,688.2444,5.2433,273,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,5,3600,5.2150998535,690.3032,5.2229,273,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,6,3600,5.2196999512,689.6948,5.2273,273,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,1,3600,5.4598994141,659.3528,5.4718,277,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,2,3600,5.4115998535,665.2377,5.4188,277,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,3,3600,5.4120993652,665.1763,5.4195,277,,,measured,old-mac-a
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,4,3600,5.4692998047,658.2195,5.4809,277,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,5,3600,5.4218000488,663.9861,5.4293,277,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,6,3600,5.5673996582,646.6214,5.5763,277,,,measured,old-mac-b
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,en,model,1,3600,4.771,754.5588,4.891,273,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,en,model,2,3600,4.748,758.2140,4.865,273,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,en,model,3,3600,4.766,755.3504,4.877,273,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,ru,model,1,3600,4.932,729.9270,5.044,277,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,ru,model,2,3600,4.928,730.5195,5.038,277,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Batched,White Nights Opus,ru,model,3,3600,4.945,728.0081,5.049,277,,,measured,new-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,en,model,1,3600,7.508,479.4885,7.522,273,,,measured,old-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,en,model,2,3600,7.515,479.0419,7.527,273,,,measured,old-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,en,model,3,3600,7.508,479.4885,7.516,273,,,measured,old-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,ru,model,1,3600,7.572,475.4358,7.584,277,,,measured,old-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,ru,model,2,3600,7.555,476.5056,7.561,277,,,measured,old-apple
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Browser SDK,WebKit WebGPU,Before batching,White Nights Opus,ru,model,3,3600,7.553,476.6318,7.561,277,,,measured,old-apple
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,1,3600,0.6355998535,5663.9409,1.4357,273,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,2,3600,0.5492998047,6553.7981,1.2033,273,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,3,3600,0.5474001465,6576.5419,1.1991000001,273,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,4,3600,0.6601999512,5452.8935,1.4438999999,273,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,5,3600,0.5626003418,6398.8585,1.2095,273,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,en,model,6,3600,0.5599997559,6428.5742,1.2078000002,273,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,1,3600,0.6932998047,5192.5588,1.4547,277,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,2,3600,0.6085996094,5915.2190,1.2247,277,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,3,3600,0.5996999512,6003.0020,1.205,277,,,measured,ship-new-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,4,3600,0.6943000488,5185.0781,1.4558,277,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,5,3600,0.5992998047,6007.0101,1.2182,277,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Batched,White Nights Opus,ru,model,6,3600,0.5980996094,6019.0643,1.2183999999,277,,,measured,ship-new-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,1,3600,7.0207995605,512.7621,7.0711000001,273,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,2,3600,6.8657993164,524.3381,6.9108,273,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,3,3600,6.8833005371,523.0049,6.9273,273,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,4,3600,6.9746999512,516.1512,7.025,273,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,5,3600,6.7563991699,532.8282,6.8012,273,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,en,model,6,3600,6.7209006348,535.6425,6.7647,273,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,1,3600,10.0256999512,359.0772,10.0733999999,277,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,2,3600,9.771,368.4372,9.8147,277,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,3,3600,9.6896994629,371.5286,9.7323,277,,,measured,ship-old-chrome-a
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,4,3600,9.6755998535,372.0700,9.7242,277,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,5,3600,9.4518999023,380.8758,9.4939000001,277,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Chrome WebGPU,Before batching,White Nights Opus,ru,model,6,3600,9.4775996094,379.8430,9.5195,277,,,measured,ship-old-chrome-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,1,3600,0.6493999023,5543.5795,1.4739000001,273,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,2,3600,0.5635998535,6387.5105,1.2114000001,273,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,3,3600,0.5617001953,6409.1130,1.2088,273,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,4,3600,0.6356999512,5663.0490,1.4933999999,273,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,5,3600,0.5493000488,6553.7952,1.2153,273,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,en,model,6,3600,0.5488996582,6558.5758,1.2023999999,273,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,1,3600,0.6793999023,5298.7938,1.4882,277,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,2,3600,0.5955,6045.3401,1.2273,277,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,3,3600,0.5904001465,6097.5595,1.2068999999,277,,,measured,ship-new-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,4,3600,0.6944001465,5184.3307,1.5018,277,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,5,3600,0.6018999023,5981.0609,1.2178,277,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Batched,White Nights Opus,ru,model,6,3600,0.6004001465,5996.0012,1.225,277,,,measured,ship-new-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,1,3600,7.0226005859,512.6306,7.0749000001,273,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,2,3600,6.7856000977,530.5352,6.8307,273,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,3,3600,6.7865998535,530.4571,6.8314000001,273,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,4,3600,6.9379001465,518.8890,6.989,273,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,5,3600,6.7291000977,534.9898,6.7737,273,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,en,model,6,3600,6.7025009766,537.1129,6.7468999999,273,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,1,3600,9.6799997559,371.9008,9.7304000001,277,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,2,3600,9.3482995605,385.0968,9.3921000001,277,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,3,3600,9.4124997559,382.4701,9.4555,277,,,measured,ship-old-edge-a
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,4,3600,9.700199707,371.1264,9.7504000001,277,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,5,3600,9.5458996582,377.1253,9.5899000001,277,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser SDK,Edge WebGPU,Before batching,White Nights Opus,ru,model,6,3600,9.4134995117,382.4295,9.4598,277,,,measured,ship-old-edge-b
+Browser,Windows with RTX 4090,Browser CPU,Chrome WASM,Core i7-11700KF (6 workers),White Nights Opus,en,model,1,3600,60.7965998535,59.2138,61.0453,273,,,measured,ship-cpu
+Browser,Windows with RTX 4090,Browser CPU,Chrome WASM,Core i7-11700KF (6 workers),White Nights Opus,ru,model,1,3600,62.3784990234,57.7122,62.5840999999,277,,,measured,ship-cpu
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,en,model,1,3600,0.5507001953,6537.1322,,273,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,en,model,2,3600,0.5520002441,6521.7362,,273,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,en,model,3,3600,0.550800293,6535.9442,,273,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,ru,model,1,3600,0.5948000488,6052.4541,,277,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,ru,model,2,3600,0.5906000977,6095.4951,,277,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Batched,White Nights Opus,ru,model,3,3600,0.5971000977,6029.1399,,277,,,measured,ship-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,en,model,1,3600,7.369699707,488.4867,,273,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,en,model,2,3600,7.4359995117,484.1313,,273,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,en,model,3,3600,7.4316994629,484.4114,,273,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,ru,model,1,3600,10.6343999023,338.5240,,277,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,ru,model,2,3600,10.6915998535,336.7129,,277,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Before batching,White Nights Opus,ru,model,3,3600,10.6222993164,338.9097,,277,,,measured,demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,en,model,1,3600,0.5544003906,6493.5019,,273,,,measured,ci-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,en,model,2,3600,0.549300293,6553.7922,,273,,,measured,ci-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,en,model,3,3600,0.5504001465,6540.6959,,273,,,measured,ci-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,ru,model,1,3600,0.594300293,6057.5437,,277,,,measured,ci-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,ru,model,2,3600,0.5958996582,6041.2856,,277,,,measured,ci-demo
+Browser,Windows with RTX 4090,Example app,Chrome WebGPU,Actions,White Nights Opus,ru,model,3,3600,0.5942001953,6058.5641,,277,,,measured,ci-demo
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,1,3600,3.775,953.6424,3.9632,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,2,3600,3.7356,963.7006,3.9204,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,3,3600,3.7716,954.5021,3.9584,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,4,3600,3.7674,955.5662,3.9487,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,1,3600,3.6212,994.1456,3.8896,273,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,2,3600,3.6894,975.7684,3.9739,273,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,3,3600,3.711601,969.9318,3.9906,273,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,1,3600,3.7625,956.8106,4.0064,277,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,2,3600,3.7509,959.7697,3.9925,277,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,3,3600,3.7688,955.2112,4.0101,277,,,measured,ci
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,1,3600,3.7164,968.6794,3.9843,273,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,2,3600,3.7266,966.0280,3.992,273,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,3,3600,3.7894,950.0185,4.0686,273,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,1,3600,3.8622,932.1112,4.1128,277,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,2,3600,3.8504,934.9678,4.0963,277,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,3,3600,3.857,933.3679,4.1132,277,,,measured,base
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,1,3600,3.7461,960.9994,4.0019,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,2,3600,3.7644,956.3277,4.0147,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,3,3600,3.7786,952.7338,4.0242,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,4,3600,3.7571,958.1858,4.0051,277,,,measured,format
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,1,3600,3.7462,960.9738,4.0256,273,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,2,3600,3.7089,970.6382,3.9922,273,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,3,3600,3.7395,962.6955,4.0293,273,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,1,3600,3.8914,925.1169,4.1381,277,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,2,3600,3.8858,926.4502,4.131,277,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,3,3600,3.8701,930.2085,4.1171,277,,,measured,trace
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,en,model,1,3600,3.6868999023,976.4301,3.9625,273,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,en,model,2,3600,3.5922004395,1002.1712,3.8684,273,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,en,model,3,3600,3.5778000488,1006.2049,3.8434,273,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,ru,model,1,3600,3.9529997559,910.7008,4.2156,277,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,ru,model,2,3600,3.9930996094,901.5553,4.2583,277,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Independent repeat,White Nights Opus,ru,model,3,3600,3.9594997559,909.2058,4.206,277,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,1,3600,3.9988,900.2701,4.276,273,,,measured,detail
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,2,3600,3.9862,903.1157,4.27,273,,,measured,detail
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,3,3600,3.9992,900.1800,4.2633,273,,,measured,detail
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,1,3600,3.9639,908.1965,4.2295,277,,,measured,detail
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,2,3600,3.9673,907.4181,4.2336,277,,,measured,detail
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,3,3600,3.9593,909.2516,4.2271,277,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,1,3600,0.5957,6043.3104,1.1369,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,2,3600,0.5952,6048.3871,1.1309,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,3,3600,0.5926,6074.9241,1.1309,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Float32 WAV,ru,model,4,3600,0.5935,6065.7119,1.1407,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,1,3600,0.5655,6366.0477,1.231,273,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,2,3600,0.5633,6390.9107,1.201,273,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,3,3600,0.5599,6429.7196,1.2334,273,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,4,3600,0.5572,6460.8758,1.2144,273,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,en,model,5,3600,0.5609,6418.2564,1.2068,273,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,1,3600,0.597,6030.1508,1.2266,277,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,2,3600,0.5949,6051.4372,1.2273,277,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,3,3600,0.5913,6088.2801,1.228,277,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,4,3600,0.5909,6092.4014,1.2225,277,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Actions,White Nights Opus,ru,model,5,3600,0.5922,6079.0274,1.216,277,,,measured,ci
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,1,3600,0.5487,6560.9623,1.2176,273,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,2,3600,0.5509,6534.7613,1.2037,273,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,3,3600,0.5552,6484.1499,1.2161,273,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,4,3600,0.5497,6549.0267,1.2119,273,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,en,model,5,3600,0.5492,6554.9891,1.2288,273,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,1,3600,0.5914,6087.2506,1.2203,277,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,2,3600,0.588,6122.4490,1.2174,277,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,3,3600,0.5885,6117.2472,1.2165,277,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,4,3600,0.5909,6092.4014,1.2209,277,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Control,White Nights Opus,ru,model,5,3600,0.5923,6078.0010,1.2134,277,,,measured,base
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,1,3600,0.5909,6092.4014,1.2218,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,2,3600,0.593,6070.8263,1.2746,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,3,3600,0.5892,6109.9796,1.2176,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Format control,White Nights Opus,ru,model,4,3600,0.5867,6136.0150,1.2289,277,,,measured,format
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,1,3600,0.5538,6500.5417,1.2137,273,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,2,3600,0.5518,6524.1029,1.2092,273,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,3,3600,0.5482,6566.9464,1.221,273,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,4,3600,0.5517,6525.2855,1.2139,273,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,en,model,5,3600,0.555,6486.4865,1.2208,273,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,1,3600,0.5928,6072.8745,1.2214,277,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,2,3600,0.597,6030.1508,1.2186,277,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,3,3600,0.595,6050.4202,1.2346,277,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,4,3600,0.593,6070.8263,1.2203,277,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,GPU timestamps,White Nights Opus,ru,model,5,3600,0.5974,6026.1132,1.2256,277,,,measured,trace
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,1,3600,0.5606,6421.6910,1.2291,273,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,2,3600,0.5593,6436.6172,1.2172,273,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,3,3600,0.5599,6429.7196,1.2254,273,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,4,3600,0.5568,6465.5172,1.2162,273,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,en,model,5,3600,0.5578,6453.9261,1.2078,273,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,1,3600,0.5995,6005.0042,1.2257,277,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,2,3600,0.5995,6005.0042,1.2197,277,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,3,3600,0.6033,5967.1805,1.2375,277,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,4,3600,0.5975,6025.1046,1.2251,277,,,measured,detail
+Browser,Windows with RTX 4090,Chrome diagnostics,Chrome WebGPU,Linear operations,White Nights Opus,ru,model,5,3600,0.5973,6027.1220,1.2197,277,,,measured,detail
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,Balalaika WAV,ru,model,1,32645.5470625,5.0402999997,6476.9056,,2600,0,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,Balalaika WAV,ru,model,2,32645.5470625,5.0506999996,6463.5688,,2600,0,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,Balalaika WAV,ru,model,3,32645.5470625,5.0544999995,6458.7095,,2600,0,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,"Per file, batched",Balalaika WAV,ru,model,1,32645.5470625,13.6944987793,2383.8439,23.5184999995,2600,0,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,"Per file, before batching",Balalaika WAV,ru,model,1,32645.5470625,69.2269035645,471.5731,79.7382000029,2600,0,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS dev,ru,model,1,3883.56,0.6532000005,5945.4378,,389,6,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS dev,ru,model,2,3883.56,0.6541000001,5937.2573,,389,6,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS dev,ru,model,3,3883.56,0.6526000001,5950.9041,,389,6,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS test,ru,model,1,8993.82,1.4156999996,6352.9138,,861,10,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS test,ru,model,2,8993.82,1.4277,6299.5167,,861,10,,measured,
+Browser,Windows with RTX 4090,Multi-file WebGPU,Chrome WebGPU,Batches of 96,FLEURS test,ru,model,3,8993.82,1.4194000001,6336.3534,,861,10,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Optimized,White Nights Opus,ru,full call,1,3600,37.1137,96.9992,37.1137,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Original,White Nights Opus,ru,full call,1,3600,209.0414,17.2215,209.0414,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Optimized,White Nights Opus,ru,full call,1,3600,6.0087,599.1313,6.0087,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Optimized,White Nights Opus,ru,full call,2,3600,5.9735,602.6618,5.9735,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Optimized,White Nights Opus,ru,full call,3,3600,6.0021,599.7901,6.0021,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Original,White Nights Opus,ru,full call,1,3600,6.9386,518.8367,6.9386,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Original,White Nights Opus,ru,full call,2,3600,6.7294,534.9660,6.7294,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WebGPU,Original,White Nights Opus,ru,full call,3,3600,6.7214,535.6027,6.7214,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Optimized,White Nights Opus,ru,full call,1,3600,8.502,423.4298,8.502,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Optimized,White Nights Opus,ru,full call,2,3600,8.466,425.2303,8.466,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Optimized,White Nights Opus,ru,full call,3,3600,8.462,425.4313,8.462,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Original,White Nights Opus,ru,full call,1,3600,9.724,370.2180,9.724,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Original,White Nights Opus,ru,full call,2,3600,10.026,359.0664,10.026,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,WebKit WebGPU,Original,White Nights Opus,ru,full call,3,3600,9.954,361.6637,9.954,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Optimized,White Nights WAV excerpt,ru,full call,1,120,1.5352,78.1657,1.5352,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Optimized,White Nights WAV excerpt,ru,full call,2,120,1.3589,88.3067,1.3589,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Optimized,White Nights WAV excerpt,ru,full call,3,120,1.3564,88.4695,1.3564,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Original,White Nights WAV excerpt,ru,full call,1,120,7.2896,16.4618,7.2896,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Original,White Nights WAV excerpt,ru,full call,2,120,7.2684,16.5098,7.2684,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Chrome WASM,Original,White Nights WAV excerpt,ru,full call,3,120,7.2529,16.5451,7.2529,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Optimized,White Nights WAV excerpt,ru,full call,1,120,3.366,35.6506,3.366,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Optimized,White Nights WAV excerpt,ru,full call,2,120,3.28,36.5854,3.28,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Optimized,White Nights WAV excerpt,ru,full call,3,120,3.282,36.5631,3.282,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Original,White Nights WAV excerpt,ru,full call,1,120,7.315,16.4046,7.315,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Original,White Nights WAV excerpt,ru,full call,2,120,7.286,16.4699,7.286,,,,measured,
+Browser,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Early SDK builds,Firefox WASM,Original,White Nights WAV excerpt,ru,full call,3,120,7.361,16.3021,7.361,,,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,1,3600,0.703695083,5115.8521,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,2,3600,0.704995584,5106.4150,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,3,3600,0.707257166,5090.0863,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,4,3600,0.70689825,5092.6707,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,5,3600,0.706086667,5098.5243,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,6,3600,0.706360625,5096.5468,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Fast, 9 s",White Nights PCM16,ru,model,7,3600,0.705426541,5103.2954,,488,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,1,3600,1.275015958,2823.4941,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,2,3600,1.273497791,2826.8600,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,3,3600,1.266854792,2841.6832,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,4,3600,1.275465958,2822.4979,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,5,3600,1.292604042,2785.0756,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,6,3600,1.279431791,2813.7491,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,"Full-rate, 16 s",White Nights PCM16,ru,model,7,3600,1.264141708,2847.7820,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,1,3600,1.764039959,2040.7701,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,2,3600,1.765092417,2039.5533,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,3,3600,1.771033459,2032.7115,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,4,3600,1.765675751,2038.8794,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,5,3600,1.75914825,2046.4449,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,6,3600,1.759118166,2046.4799,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,Metal + Core ML,Standard hybrid,White Nights PCM16,ru,model,7,3600,1.764194001,2040.5919,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,1,3600,2.160749459,1666.0886,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,2,3600,2.160429751,1666.3351,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,3,3600,2.157262042,1668.7820,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,4,3600,2.167688,1660.7556,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,5,3600,2.169845374,1659.1044,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,6,3600,2.178232667,1652.7160,,276,0,,measured,benchmark-model.py
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple model,MLX Metal,Standard Metal,White Nights PCM16,ru,model,7,3600,2.175231375,1654.9964,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,1,3600,0.154201886,23346.0180,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,2,3600,0.154162805,23351.9363,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,3,3600,0.176980306,20341.2463,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,4,3600,0.234940649,15323.0189,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,5,3600,0.20428533,17622.4108,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,6,3600,0.222212668,16200.6965,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Batch,White Nights PCM16,ru,model,7,3600,0.242257561,14860.2173,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,1,3600,0.158544234,22706.5968,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,2,3600,0.157732734,22823.4172,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,3,3600,0.160138197,22480.5828,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,4,3600,0.165434764,21760.8434,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,5,3600,0.157469325,22861.5954,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,6,3600,0.158720138,22681.4319,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,7,3600,0.161867131,22240.4634,,276,,,measured,cuda-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,8,3600,0.28146325,12790.3021,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,9,3600,0.162147476,22202.0107,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,10,3600,0.180899104,19900.5961,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,11,3600,0.208011535,17306.7325,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,12,3600,0.442313351,8139.0263,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,13,3600,0.166380853,21637.1051,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original batch,White Nights PCM16,ru,model,14,3600,0.17508179,20561.8186,,276,,,measured,restart-batch
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Serial,White Nights PCM16,ru,model,1,3600,7.131703896,504.7882,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Serial,White Nights PCM16,ru,model,2,3600,7.082534856,508.2926,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Serial,White Nights PCM16,ru,model,3,3600,7.497155019,480.1821,,276,0,,measured,benchmark-model.py
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,1,3600,7.658332326,470.0762,,276,,,measured,cuda-single
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,2,3600,7.440509919,483.8378,,276,,,measured,cuda-single
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,3,3600,7.742699629,464.9541,,276,,,measured,cuda-single
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,4,3600,7.484157495,481.0161,,276,,,measured,restart-single
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,5,3600,7.316196877,492.0589,,276,,,measured,restart-single
+Native,Windows with RTX 4090,CUDA on one hour,CUDA,Original serial,White Nights PCM16,ru,model,6,3600,7.696820309,467.7256,,276,,,measured,restart-single
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,CPU,Rust,White Nights Opus,en,model,1,3600,148.336469758,24.2691,,273,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,CPU,Rust,White Nights Opus,ru,model,1,3600,149.4961637,24.0809,,277,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,en,model,1,3600,12.593211249,285.8683,,273,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,en,model,2,3600,12.498919287,288.0249,,273,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,en,model,3,3600,12.528667,287.3410,,273,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,ru,model,1,3600,14.117920079,254.9951,,277,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,ru,model,2,3600,13.956472384,257.9448,,277,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rust CLI,Metal,Rust,White Nights Opus,ru,model,3,3600,13.804782378,260.7792,,277,0,,measured,
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,en,model,1,3600,7.7721114,463.1946,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,en,model,2,3600,7.5092174,479.4108,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,en,model,3,3600,7.4951219,480.3124,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,ru,model,1,3600,10.5891678,339.9701,,277,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,ru,model,2,3600,10.2905635,349.8351,,277,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,DirectX 12,Rust,White Nights Opus,ru,model,3,3600,10.3310255,348.4649,,277,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,en,model,1,3600,8.3348941,431.9191,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,en,model,2,3600,8.0446928,447.5000,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,en,model,3,3600,8.0045924,449.7418,,273,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,ru,model,1,3600,11.016494,326.7827,,277,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,ru,model,2,3600,10.7450014,335.0395,,277,,,measured,release-native
+Native,Windows with RTX 4090,Rust CLI,Vulkan,Rust,White Nights Opus,ru,model,3,3600,10.7608876,334.5449,,277,,,measured,release-native
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Fast, 9 s",White Nights PCM16,ru,queue,1,3600,0.726247292,4956.9892,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Fast, 9 s",White Nights PCM16,ru,queue,2,3600,0.728322833,4942.8630,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Fast, 9 s",White Nights PCM16,ru,queue,3,3600,0.718690375,5009.1112,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Fast, 9 s",White Nights PCM16,ru,queue,4,3600,0.731161209,4923.6748,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Fast, 9 s",White Nights PCM16,ru,queue,5,3600,0.723576792,4975.2840,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Full-rate, 16 s",White Nights PCM16,ru,queue,1,3600,1.29699425,2775.6484,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Full-rate, 16 s",White Nights PCM16,ru,queue,2,3600,1.293628125,2782.8709,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Full-rate, 16 s",White Nights PCM16,ru,queue,3,3600,1.304887833,2758.8578,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Full-rate, 16 s",White Nights PCM16,ru,queue,4,3600,1.312862708,2742.0994,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,"Full-rate, 16 s",White Nights PCM16,ru,queue,5,3600,1.287796375,2795.4730,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard hybrid,White Nights PCM16,ru,queue,1,3600,1.768864083,2035.2044,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard hybrid,White Nights PCM16,ru,queue,2,3600,1.771652584,2032.0011,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard hybrid,White Nights PCM16,ru,queue,3,3600,1.776884916,2026.0175,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard hybrid,White Nights PCM16,ru,queue,4,3600,1.77801775,2024.7267,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard hybrid,White Nights PCM16,ru,queue,5,3600,1.77575625,2027.3053,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard Metal,White Nights PCM16,ru,queue,1,3600,2.094273208,1718.9734,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard Metal,White Nights PCM16,ru,queue,2,3600,2.007719167,1793.0795,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard Metal,White Nights PCM16,ru,queue,3,3600,2.016801834,1785.0043,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard Metal,White Nights PCM16,ru,queue,4,3600,2.017753,1784.1629,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,Resident PCM,Standard Metal,White Nights PCM16,ru,queue,5,3600,2.032091333,1771.5739,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Fast, 9 s",White Nights PCM16,ru,queue,1,3600,0.743334375,4843.0425,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Fast, 9 s",White Nights PCM16,ru,queue,2,3600,0.7401425,4863.9282,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Fast, 9 s",White Nights PCM16,ru,queue,3,3600,0.74760475,4815.3787,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Fast, 9 s",White Nights PCM16,ru,queue,4,3600,0.741326708,4856.1585,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Fast, 9 s",White Nights PCM16,ru,queue,5,3600,0.742987792,4845.3017,,488,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Full-rate, 16 s",White Nights PCM16,ru,queue,1,3600,1.322337708,2722.4513,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Full-rate, 16 s",White Nights PCM16,ru,queue,2,3600,1.296202333,2777.3442,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Full-rate, 16 s",White Nights PCM16,ru,queue,3,3600,1.297491291,2774.5851,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Full-rate, 16 s",White Nights PCM16,ru,queue,4,3600,1.3205038341,2726.2321,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,"Full-rate, 16 s",White Nights PCM16,ru,queue,5,3600,1.304465625,2759.7508,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard hybrid,White Nights PCM16,ru,queue,1,3600,1.800524958,1999.4169,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard hybrid,White Nights PCM16,ru,queue,2,3600,1.797564958,2002.7093,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard hybrid,White Nights PCM16,ru,queue,3,3600,1.803257333,1996.3873,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard hybrid,White Nights PCM16,ru,queue,4,3600,1.804072917,1995.4848,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard hybrid,White Nights PCM16,ru,queue,5,3600,1.792704708,2008.1389,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard Metal,White Nights PCM16,ru,queue,1,3600,2.116199709,1701.1627,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard Metal,White Nights PCM16,ru,queue,2,3600,2.117654667,1699.9939,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard Metal,White Nights PCM16,ru,queue,3,3600,2.110305416,1705.9142,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard Metal,White Nights PCM16,ru,queue,4,3600,2.250039541,1599.9719,,276,0,,measured,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Apple queue,WAV files,Standard Metal,White Nights PCM16,ru,queue,5,3600,2.156249542,1669.5656,,276,0,,measured,
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,1,3600,0.169727221,21210.5046,,276,0,,measured,repeat-stock
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,2,3600,0.187980668,19150.9055,,276,0,,measured,repeat-stock
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,3,3600,0.194584603,18500.9499,,276,0,,measured,repeat-stock
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,4,3600,0.203025617,17731.7525,,276,0,,measured,stock
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,5,3600,0.18706115,19245.0437,,276,0,,measured,stock
+Native,Windows with RTX 4090,CUDA queue,CUDA,Resident PCM,White Nights PCM16,ru,queue,6,3600,0.161194734,22333.2358,,276,0,,measured,stock
+Native,Windows with RTX 4090,CUDA corpus model,CUDA,Six passes,Balalaika WAV,ru,model,1,195873.282375,10.678917271,18342.0545,,15600,0,,measured,
+Native,Windows with RTX 4090,CUDA corpus model,CUDA,Six passes,Balalaika WAV,ru,model,2,195873.282375,11.156080807,17557.5353,,15600,0,,measured,
+Native,Windows with RTX 4090,CUDA corpus model,CUDA,Six passes,Balalaika WAV,ru,model,3,195873.282375,11.012244707,17786.8625,,15600,0,,measured,
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,1,195873.2823749997,15.6277765121,12533.6629,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,2,195873.2823749997,15.668759697,12500.8799,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,3,195873.2823749997,15.694974917,12479.9997,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,1,195873.2823749997,16.2521014661,12052.1819,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,2,195873.2823749997,16.102042895,12164.4989,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,3,195873.2823749997,16.1467959241,12130.7833,,15600,0,,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS dev,ru,queue,1,3883.56,0.400752817,9690.6618,,389,6,5.87602,measured,archive
+Native,Linux with RTX 3090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS test,ru,queue,1,8993.82,0.9312593511,9657.6963,,861,10,6.28931,measured,archive
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,1,195873.2823749997,12.209813223,16042.2833,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,2,195873.2823749997,12.894790339,15190.1099,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,3,195873.2823749997,13.22719533,14808.3760,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,4,195873.2823749997,11.689067845,16756.9634,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,5,195873.2823749997,13.661037071,14338.0976,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,Resident PCM,Balalaika WAV,ru,queue,6,195873.2823749997,14.035797505,13955.2656,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,1,195873.2823749997,11.911045589,16444.6757,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,2,195873.2823749997,11.822146563,16568.3348,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,3,195873.2823749997,13.677933483,14320.3857,,15600,0,,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,4,195873.2823749997,13.68540579,14312.5666,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,5,195873.2823749997,14.843905709,13195.5353,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,Balalaika WAV,ru,queue,6,195873.2823749997,14.634004051,13384.8044,,15600,0,,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS dev,ru,queue,1,3883.56,0.49795664,7798.9923,,389,6,5.84525,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS dev,ru,queue,2,3883.56,0.679342743,5716.6431,,389,6,5.84525,measured,reverse
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS test,ru,queue,1,8993.82,1.153380425,7797.7914,,861,10,6.30917,measured,forward
+Native,Windows with RTX 4090,NVIDIA corpus comparison,CUDA,WAV files,FLEURS test,ru,queue,2,8993.82,1.235833341,7277.5347,,861,10,6.30917,measured,reverse
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS dev,ru,queue,1,3883.56,0.232128673,16730.2038,,389,6,5.84525,measured,short-dev-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS dev,ru,queue,2,3883.56,0.272318146,14261.1135,,389,6,5.84525,measured,short-dev-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS dev,ru,queue,3,3883.56,0.32069098,12109.9758,,389,6,5.84525,measured,short-dev-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS dev,ru,queue,4,3883.56,0.300126128,12939.7598,,389,6,5.84525,measured,short-dev-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS dev,ru,queue,5,3883.56,0.27687721,14026.2898,,389,6,5.84525,measured,short-dev-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS dev,ru,queue,1,3883.56,0.502980785,7721.0902,,389,6,5.84525,measured,short-dev-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS dev,ru,queue,2,3883.56,0.51047379,7607.7559,,389,6,5.84525,measured,short-dev-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS dev,ru,queue,3,3883.56,0.642260631,6046.7041,,389,6,5.84525,measured,short-dev-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS dev,ru,queue,4,3883.56,0.516190273,7523.5048,,389,6,5.84525,measured,short-dev-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS dev,ru,queue,5,3883.56,0.535207968,7256.1700,,389,6,5.84525,measured,short-dev-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS test,ru,queue,1,8993.82,0.653391283,13764.8301,,861,10,6.30917,measured,short-test-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS test,ru,queue,2,8993.82,0.520286997,17286.2671,,861,10,6.30917,measured,short-test-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS test,ru,queue,3,8993.82,0.620836615,14486.6134,,861,10,6.30917,measured,short-test-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS test,ru,queue,4,8993.82,0.521013636,17262.1586,,861,10,6.30917,measured,short-test-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,Resident PCM,FLEURS test,ru,queue,5,8993.82,0.507430392,17724.2438,,861,10,6.30917,measured,short-test-resident
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS test,ru,queue,1,8993.82,1.13065252,7954.5394,,861,10,6.30917,measured,short-test-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS test,ru,queue,2,8993.82,1.398732432,6429.9789,,861,10,6.30917,measured,short-test-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS test,ru,queue,3,8993.82,1.317565348,6826.0903,,861,10,6.30917,measured,short-test-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS test,ru,queue,4,8993.82,1.10927034,8107.8703,,861,10,6.30917,measured,short-test-wav
+Native,Windows with RTX 4090,Additional FLEURS runs,CUDA,WAV files,FLEURS test,ru,queue,5,8993.82,1.092962554,8228.8455,,861,10,6.30917,measured,short-test-wav
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard hybrid,Balalaika WAV,ru,queue,1,32645.5470625,18.234804917,1790.2877,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard hybrid,Balalaika WAV,ru,queue,2,32645.5470625,18.09246925,1804.3721,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard hybrid,Balalaika WAV,ru,queue,3,32645.5470625,19.423756875,1680.7020,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard Metal,Balalaika WAV,ru,queue,1,32645.5470625,21.218332708,1538.5538,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard Metal,Balalaika WAV,ru,queue,2,32645.5470625,19.0377825,1714.7768,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Standard Metal,Balalaika WAV,ru,queue,3,32645.5470625,18.099319458,1803.6892,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Fast,Balalaika WAV,ru,queue,1,32645.5470625,5.235264209,6235.7019,,2600,0,,measured,0.3.1
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Fast,Balalaika WAV,ru,queue,2,32645.5470625,5.214852959,6260.1088,,2600,0,,measured,0.3.1
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Fast,Balalaika WAV,ru,queue,3,32645.5470625,5.224787375,6248.2059,,2600,0,,measured,0.3.1
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Full-rate,Balalaika WAV,ru,queue,1,32645.5470625,13.433195084,2430.2146,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Full-rate,Balalaika WAV,ru,queue,2,32645.5470625,13.310462375,2452.6231,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,Resident PCM,Full-rate,Balalaika WAV,ru,queue,3,32645.5470625,13.513633625,2415.7490,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard hybrid,Balalaika WAV,ru,queue,1,32645.5470625,15.532986375,2101.6916,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard hybrid,Balalaika WAV,ru,queue,2,32645.5470625,15.397986375,2120.1179,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard hybrid,Balalaika WAV,ru,queue,3,32645.5470625,14.98465025,2178.5992,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard Metal,Balalaika WAV,ru,queue,1,32645.5470625,17.366538292,1879.7959,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard Metal,Balalaika WAV,ru,queue,2,32645.5470625,16.263003083,2007.3505,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard Metal,Balalaika WAV,ru,queue,3,32645.5470625,16.641454958,1961.7003,,2600,0,,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,1,32645.5470625,5.486244458,5950.4361,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,2,32645.5470625,5.472777334,5965.0786,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,3,32645.5470625,5.467224708,5971.1369,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,4,32645.5470625,5.461981042,5976.8693,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,5,32645.5470625,5.52626825,5907.3403,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,6,32645.5470625,5.506154292,5928.9198,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,7,32645.5470625,5.472147708,5965.7650,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,8,32645.5470625,5.5208695,5913.1170,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,9,32645.5470625,5.525404958,5908.2633,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,10,32645.5470625,5.518616709,5915.5308,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,Balalaika WAV,ru,queue,11,32645.5470625,5.472199209,5965.7088,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 1024 clips,Balalaika WAV,ru,queue,1,32645.5470625,5.381178917,6066.6162,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 1024 clips,Balalaika WAV,ru,queue,2,32645.5470625,5.440203417,6000.7953,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 1024 clips,Balalaika WAV,ru,queue,3,32645.5470625,5.463106292,5975.6383,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 384 clips,Balalaika WAV,ru,queue,1,32645.5470625,5.662836083,5764.8759,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 384 clips,Balalaika WAV,ru,queue,2,32645.5470625,5.661899333,5765.8297,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 384 clips,Balalaika WAV,ru,queue,3,32645.5470625,5.699055125,5728.2385,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · under load,Balalaika WAV,ru,queue,1,32645.5470625,43.215589625,755.4114,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · under load,Balalaika WAV,ru,queue,2,32645.5470625,45.237963875,721.6405,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · under load,Balalaika WAV,ru,queue,3,32645.5470625,45.65094275,715.1122,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Full-rate,Balalaika WAV,ru,queue,1,32645.5470625,13.590190667,2402.1405,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Full-rate,Balalaika WAV,ru,queue,2,32645.5470625,13.675381792,2387.1763,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Full-rate,Balalaika WAV,ru,queue,3,32645.5470625,15.014069208,2174.3304,,2600,0,,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard hybrid,FLEURS dev,ru,queue,1,3883.56,1.784426791,2176.3628,,389,6,5.87602,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard Metal,FLEURS dev,ru,queue,1,3883.56,2.153993292,1802.9583,,389,6,5.82987,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,FLEURS dev,ru,queue,1,3883.56,0.788653417,4924.2924,,389,5,7.29119,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Full-rate,FLEURS dev,ru,queue,1,3883.56,1.614038084,2406.1142,,389,6,5.82987,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard hybrid,FLEURS test,ru,queue,1,8993.82,4.6814765,1921.1503,,861,10,6.28931,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Standard Metal,FLEURS test,ru,queue,1,8993.82,5.289702417,1700.2507,,861,10,6.28931,measured,0.2.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast,FLEURS test,ru,queue,1,8993.82,1.742416,5161.6950,,861,9,8.04369,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Fast · 1024 clips,FLEURS test,ru,queue,1,8993.82,1.696668041,5300.8719,,861,9,8.05031,measured,0.3.0
+Native,"M4 Pro (20 GPU cores, 48 GiB)",Apple archive,WAV files,Full-rate,FLEURS test,ru,queue,1,8993.82,3.99247975,2252.6902,,861,10,6.27607,measured,0.3.0
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 10 s",White Nights PCM16,ru,queue,1,3600,0.704289625,,,447,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 10 s",White Nights PCM16,ru,queue,2,3600,0.708282667,,,447,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 10 s",White Nights PCM16,ru,queue,3,3600,0.703730667,,,447,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 10 s",White Nights PCM16,ru,queue,4,3600,0.705248084,,,447,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 10 s",White Nights PCM16,ru,queue,5,3600,0.705092917,,,447,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 11 s",White Nights PCM16,ru,queue,1,3600,0.75973075,,,398,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 11 s",White Nights PCM16,ru,queue,2,3600,0.756470917,,,398,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 11 s",White Nights PCM16,ru,queue,3,3600,0.74621075,,,398,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 11 s",White Nights PCM16,ru,queue,4,3600,0.75514525,,,398,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 11 s",White Nights PCM16,ru,queue,5,3600,0.755743083,,,398,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 12 s",White Nights PCM16,ru,queue,1,3600,0.728022458,,,364,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 12 s",White Nights PCM16,ru,queue,2,3600,0.722935291,,,364,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 12 s",White Nights PCM16,ru,queue,3,3600,0.718854916,,,364,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 12 s",White Nights PCM16,ru,queue,4,3600,0.7234979999,,,364,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 12 s",White Nights PCM16,ru,queue,5,3600,0.731020292,,,364,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 13 s",White Nights PCM16,ru,queue,1,3600,0.721338584,,,342,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 13 s",White Nights PCM16,ru,queue,2,3600,0.735033209,,,342,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 13 s",White Nights PCM16,ru,queue,3,3600,0.721984875,,,342,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 13 s",White Nights PCM16,ru,queue,4,3600,0.723368792,,,342,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 13 s",White Nights PCM16,ru,queue,5,3600,0.730660292,,,342,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 14 s",White Nights PCM16,ru,queue,1,3600,0.717333167,,,317,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 14 s",White Nights PCM16,ru,queue,2,3600,0.699684833,,,317,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 14 s",White Nights PCM16,ru,queue,3,3600,0.697363583,,,317,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 14 s",White Nights PCM16,ru,queue,4,3600,0.701647583,,,317,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 14 s",White Nights PCM16,ru,queue,5,3600,0.6980045,,,317,2,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 15 s",White Nights PCM16,ru,queue,1,3600,0.723754,,,297,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 15 s",White Nights PCM16,ru,queue,2,3600,0.725990208,,,297,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 15 s",White Nights PCM16,ru,queue,3,3600,0.719248959,,,297,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 15 s",White Nights PCM16,ru,queue,4,3600,0.71059325,,,297,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 15 s",White Nights PCM16,ru,queue,5,3600,0.732503875,,,297,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 16 s",White Nights PCM16,ru,queue,1,3600,0.679242584,,,276,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 16 s",White Nights PCM16,ru,queue,2,3600,0.681763083,,,276,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 16 s",White Nights PCM16,ru,queue,3,3600,0.674537083,,,276,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 16 s",White Nights PCM16,ru,queue,4,3600,0.681224834,,,276,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 16 s",White Nights PCM16,ru,queue,5,3600,0.688732917,,,276,1,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 8 s",White Nights PCM16,ru,queue,1,3600,0.831052125,,,551,5,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 8 s",White Nights PCM16,ru,queue,2,3600,0.826925625,,,551,5,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 8 s",White Nights PCM16,ru,queue,3,3600,0.82991025,,,551,5,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 8 s",White Nights PCM16,ru,queue,4,3600,0.832969709,,,551,5,,rejected,
+Native,"MacBook Pro M4 Pro (16 GPU cores, 24 GB)",Rejected Apple windows,WAV files,"Fast, 8 s",White Nights PCM16,ru,queue,5,3600,0.825468709,,,551,5,,rejected,

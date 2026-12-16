@@ -1,0 +1,25 @@
+{
+  "name": "tinyasr-gpu",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "sdk": "node scripts/build.mjs --sdk",
+    "start": "node scripts/serve.mjs",
+    "start:sdk": "node scripts/serve.mjs --sdk",
+    "test": "cargo test --locked && node --test tests/*.test.mjs",
+    "test:browser": "node tests/cache.mjs && node tests/browser.mjs",
+    "standalone": "npm run build && node scripts/standalone.mjs",
+    "model": "cargo run --locked --release --features cli --bin tinyasr -- --fetch"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.66.0",
+    "wasm-pack": "0.15.1"
+  }
+}

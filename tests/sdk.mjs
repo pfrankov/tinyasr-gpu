@@ -1,0 +1,99 @@
+// Serve *only* the distribution for third-party apps. No TinyASR UI,
+// stylesheet, separate WASM resource, worker file or embedded demo is present.
+import { chromium, webkit, firefox } from 'playwright';
+import assert from 'node:assert/strict';
+import { serve } from '../scripts/serve.mjs';
+import { spec, stubModel } from './pinned.mjs';
+
+const { server,url } = await serve(0,{sdk:true});
+const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
+const browser = await kind.launch(kind===chromium ? { channel:process.env.CHROME_CHANNEL,args:['--mute-audio'] } : {});
+try {
+  const page=await browser.newPage();
+  const model=spec('ru');
+  const traffic=[], faults=[];
+  page.on('pageerror', e=>faults.push(e.message));
+  page.on('request', r=>{
+    if (r.method()!=='GET') faults.push(r.method());
+    if (!r.url().startsWith('blob:')) traffic.push(r.url());
+  });
+  await stubModel(page,model);
+  await page.goto(url);
+  await page.waitForFunction(()=>document.querySelectorAll('#lang option').length===94);
+  assert.deepEqual(traffic,[url,url+'tinyasr.mjs']);
+  await page.locator('body').drop({files:'tests/fixtures/ru.wav'});
+  await page.locator('#status').filter({hasText:/Готово/}).waitFor({timeout:90000});
+  const first=(await page.locator('#text').textContent()).trim();
+  assert.match(first,/Стоит уделить полчаса и прогуляться по необычной деревне/);
+  if(process.env.REQUIRE_WEBGPU==='1') assert.match(await page.locator('#status').textContent(),/WebGPU/);
+  assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
+  await page.unroute(model.url);
+  await page.context().setOffline(true);
+  await page.evaluate(()=>{
+    const raw=document.createElement('input');
+    raw.id='sample';raw.type='file';document.body.append(raw);
+  });
+  await page.locator('#sample').setInputFiles('tests/fixtures/ru.wav');
+  // This forces at least two windows. The next asynchronous GPU encode
+  // must not borrow the first encoder's getters during token decoding.
+  const multi = await page.evaluate(async()=>{
+    const {Transcriber}=await import('./tinyasr.mjs');
+    const file=document.getElementById('sample').files[0];
+    const pcm=new Uint8Array(await file.arrayBuffer());
+    const header=pcm.slice(0,44);
+    const view=new DataView(header.buffer);
+    const size=(pcm.length-44)*4;
+    view.setUint32(4,36+size,true);
+    view.setUint32(40,size,true);
+    const asr=new Transcriber();
+    try {
+      const recording=new Blob([header,...Array(4).fill(pcm.subarray(44))],{type:'audio/wav'});
+      const ticks = [];
+      const result = await asr.transcribe(recording, {onProgress(event) {
+        if (event.type==='segment') ticks.push(event.computeMs);
+      }});
+      return {...result, ticks};
+    } finally { asr.close(); }
+  });
+  assert.equal(multi.duration,21.6);
+  assert.equal(multi.ticks.length,multi.segments.length);
+  assert.ok(multi.ticks.every((ms,i)=>ms>0 && (!i || ms>=multi.ticks[i-1])));
+  assert.equal(multi.ticks.at(-1),multi.computeMs);
+  assert.ok(multi.computeMs<=multi.elapsedMs+1 && multi.elapsedMs<=multi.totalMs+1);
+  assert.ok(multi.segments.length>=2);
+  assert.equal(multi.segments.at(-1).end,multi.duration);
+  if(process.env.REQUIRE_WEBGPU==='1') assert.equal(multi.backend,'WebGPU');
+  const data=await page.evaluate(async()=>{
+    const {Transcriber,languages,modelFor,modelState}=await import('./tinyasr.mjs');
+    const file=document.getElementById('sample').files[0];
+    const asr=new Transcriber({language:'ru',backend:'cpu'});
+    const steps=[];
+    const r=await asr.transcribe(file,{onProgress:e=>steps.push(e.type)});
+    const next=await asr.transcribe(file);
+    const controller=new AbortController();
+    const pending=asr.transcribe(file,{signal:controller.signal});
+    controller.abort();
+    const abort=await pending.then(()=>'',e=>e.name);
+    const restart=await asr.transcribe(file);
+    asr.close();
+    return {r,steps,repeat:next.text,abort,restart:restart.text,
+      n:languages.length,same:modelFor('ru').name===modelFor('uk').name,uk:await modelState('uk')};
+  });
+  assert.equal(data.n,94);
+  assert.equal(data.same,true);
+  assert.equal(data.uk,'saved');
+  assert.equal(data.r.backend,'CPU');
+  assert.equal(data.r.text,first);
+  assert.equal(data.repeat,first);
+  assert.equal(data.abort,'AbortError');
+  assert.equal(data.restart,first);
+  assert.ok(data.steps.includes('segment')&&!data.steps.includes('download'));
+  const s=data.r.segments[0];
+  assert.deepEqual(s.words.map(w=>s.text.slice(w.from,w.to)),first.match(/\p{L}+/gu));
+  assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
+  assert.deepEqual(faults,[]);
+  console.log(browser.version(),'One-file module, example embed, lazy weights, offline CPU, word offsets and cancellation passed.');
+} finally {
+  await browser.close();
+  server.close();
+}

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Пример подключения TinyASR</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.55 system-ui,sans-serif; }
+  body { max-width: 46rem; margin: 8vh auto; padding-inline: 1.5rem; }
+  h1 { font-size: 1.45rem; }
+  label, button { margin-right: .7rem; }
+  input, button, select { font: inherit; }
+  input { max-width: 100%; }
+  output { display: block; margin-block: 1rem; }
+  pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+<h1>TinyASR в своём проекте</h1>
+<label>Язык <select id="lang"></select></label>
+<input type="file" id="input" accept="audio/*,.opus,.m4a,.flac,.ogg,.wav,.mp3">
+<button id="stop" disabled>Остановить</button>
+<output id="status">Выберите файл или перетащите его на страницу.</output>
+<pre id="text" dir="auto"></pre>
+<script type="module">
+  import { Transcriber, languages } from './tinyasr.mjs';
+
+  const lang = document.getElementById('lang');
+  const file = document.getElementById('input');
+  const stop = document.getElementById('stop');
+  const status = document.getElementById('status');
+  const text = document.getElementById('text');
+  for (const code of languages) lang.add(new Option(code,code,false,code==='ru'));
+
+  let asr;
+  lang.onchange = () => { asr?.close(); asr = null; };
+  stop.onclick = () => asr.close();
+  async function run(audio) {
+    if (!audio || file.disabled) return;
+    asr ??= new Transcriber({ language:lang.value });
+    file.disabled = lang.disabled = true;
+    stop.disabled = false;
+    text.textContent = '';
+    status.textContent = 'Подготовка…';
+    try {
+      const result = await asr.transcribe(audio, {
+        onProgress(event) {
+          if (event.type === 'download') status.textContent = 'Модель ' + Math.floor(event.loaded / event.total * 100) + '%';
+          if (event.type === 'segment') {
+            status.textContent = event.backend + ' · ' + event.end.toFixed(1) + ' с аудио';
+            if (event.text) text.append(event.text + '\n');
+          }
+        }
+      });
+      status.textContent = 'Готово · ' + result.backend + ' · ' + result.computeMs.toFixed() + ' мс';
+    } catch (error) {
+      status.textContent = error.name === 'AbortError' ? 'Остановлено' : error.message;
+    } finally {
+      file.disabled = lang.disabled = false;
+      stop.disabled = true;
+      file.value = '';
+    }
+  }
+  file.onchange = () => run(file.files[0]);
+  window.ondragover = event => event.preventDefault();
+  window.ondrop = event => { event.preventDefault(); run(event.dataTransfer.files[0]); };
+  window.addEventListener('pagehide', () => asr?.close());
+</script>
+</html>

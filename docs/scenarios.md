@@ -1,0 +1,98 @@
+# TinyASR GPU test scenarios
+
+These are the expected results for the app, SDK, CLI and deployment workflow. See [verification](verification.md) for the machines and paths actually tested, and [benchmarks](benchmarks.md) for commands and timing boundaries.
+
+## Interface and languages
+
+| Action | Expected result |
+| --- | --- |
+| Open the website or the standalone `instant-voice-to-text.html`. | The tab and header say Instant Voice to Text. The source link points to `pfrankov/tinyasr-gpu`. |
+| Open either build with `en-US`, `en-GB` or `fr-FR` first in the browser language list. | The interface is in English. **Audio language** is set to English. The sample shows *White Nights*, 1 hour · 2.49 MB. |
+| Open the page with `ru` or `ru-RU` first. | The interface, selected language and *White Nights* title are in Russian. The sample shows one hour and 2.43 MB in Russian notation. |
+| On a first visit, change the system appearance. | The default system setting tracks the change immediately, including the background, waveform and controls. |
+| Choose light or dark mode, then reload. | If browser storage is available, the choice persists. Returning to system mode clears the override. |
+| Change the theme during transcription. | Processing continues. The existing text and playback position remain intact. |
+| Move the pointer over the background, then enable reduced motion. | The light follows the pointer until reduced motion is enabled. The player has a pause button. The background has no separate pause control. |
+| Select the sample on desktop or mobile. | The entire row is clickable and spans the width of the language and file controls. Only the requested hour of audio downloads. |
+| Transcribe the one-hour sample. | The model speed appears with the first result. The final multiplier equals `3,600,000 / computeMs` with rounding only for display. The filename and speed indicator use the same model timer. |
+| Delay the model download and the next file read. | The multiplier stays hidden during the download. Neither delay counts toward the displayed model time or speed. |
+| Compare SDK `segment` events and the final result during parallel inference. | `computeMs` never decreases. Overlaps count once. Speed is `processedSeconds * 1000 / computeMs`. Events in a completed batch share the time and processed duration even though `end` advances. The last processed duration equals the recording length. |
+| Run `make test-gpu` with a local model archive. | Device setup time stays out of the multiplier. The first transcript segment appears before the first full batch finishes. The displayed rate matches the SDK. |
+| Change playback speed, then stop transcription or open another file. | Playback speed leaves the model rate unchanged. The previous rate disappears when processing stops or a new recording opens. |
+| In the English interface, select Russian, Japanese and then English. | The model label and sample change. Japanese has no sample. The UI stays in English. Changing the language alone fetches no audio or weights. |
+| Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one download. The other two show the package as saved. |
+| Prepare French, then select German. | Only the `fr-de` package downloads. German uses its own vocabulary slot. |
+| Switch between simplified and traditional Chinese, then switch between Japanese scripts. | Each language shares one package across its scripts. The selected script reaches the engine. |
+| Download a fifth package, then remove one under **Models and sample audio**. | The least recently used package is evicted. Removing a package affects every language that shares it. |
+| Cancel a download, disconnect or change one archive byte in a test fixture. | Incomplete or altered data stays out of the cache. Retrying works. |
+| Change a byte in a previously cached package. | Verification rejects and removes the corrupted entry before loading the model. |
+| Block IndexedDB, then prepare a model. | The app reports that the package is available for the current tab only. You can select a file and change the backend without downloading the model again. |
+
+## Recordings, playback and export
+
+| Action | Expected result |
+| --- | --- |
+| Open the standalone HTML, download English weights, disconnect and reopen the file. | The English hour works offline. It opens with *First Night* and changes readers partway through. **Save as TXT** produces `White Nights.txt`. |
+| After the English sample, select Russian and open a Russian recording. | The transcript is Russian. The player, search and controls stay in English. **New file** retains the audio language. The weights are reused. |
+| Run the Russian sample offline with that cached package. | The app processes exactly one hour. Both samples stay silent until the user presses Play. |
+| Drop WAV, FLAC, MP3, M4A or Ogg Opus on the title, header or footer. | A full-page drop hint appears. Dropping a file starts transcription. Reads are at most 512 KiB each. |
+| Drag a file out, drop two files or drop a file while the app is busy. | The hint disappears on drag exit. Multiple files are rejected. An active job continues undisturbed. |
+| Drop a new recording on a completed transcript. | The hint names the language and warns about replacement. A valid file starts a new job. An empty file or unreadable first window preserves the previous text and player. |
+| Leave playback paused during a long transcription. | New paragraphs appear below without scrolling the reader away from the start. The word count and progress increase. |
+| Press Play, change speed, skip 10 seconds and pause. | The playhead, waveform and highlighted words track the same position. Seeking while paused keeps the player paused. |
+| Select a word or paragraph timestamp and hover over the waveform. | A word seeks to its approximate start. A timestamp seeks to the paragraph start. Hovering previews the time and nearby text without seeking. |
+| Focus the timeline and use the arrows, Home and End. | The arrows move between segments. Home and End go to the first and last segments. |
+| Seek halfway through an hour, rotate the phone, scroll the text and press **Follow playback**. | Only the transcript scrolls. Manual scrolling suspends tracking. The button returns to the current phrase without covering it. |
+| Focus the transcript and press Space. | The reader scrolls. Outside the reader and interactive controls, Space toggles playback. |
+| Enable reduced motion, use Space or Page Down in the transcript, immediately resume tracking, resize and seek. | Page turns are immediate. The current phrase stays in view. Shift+Space and Page Up move back. |
+| Click the time to the left of the waveform and enter `12:34` or `754`. | The playhead and highlight move to 12:34 without starting playback. The control also accepts hours. |
+| On a one-hour sample, enter `1:99` and then `1:00:01`. Press Esc. | The app explains the invalid format and the recording limit. Playback position stays unchanged. |
+| Search the English sample for `night`. Press Enter and Shift+Enter, then enter `[.*?]`. | The match number and highlight update in both directions. Search treats the query literally and leaves audio in place. |
+| Open search with `/` or its button, find a word and close search on mobile. | The query, count and highlight clear. Esc returns focus to the search button. Reopening shows an empty input. |
+| Wait for the first and subsequent paragraphs, open search and resize the window. | Every paragraph shows a clickable timestamp immediately. On phones it appears above the text. There is no timestamp switch. |
+| Press **Copy** and **Save as TXT** during a search. | Both include all available paragraphs without search markup. Each line starts with the timestamp shown in the reader, in brackets. After one hour it includes hours, for example `[01:06:25]`. |
+| Stop after the first results, save a TXT and open another recording. | The file includes the completed paragraphs and their timestamps. Its name has the localized partial suffix (`-partial.txt` in English). The old player stops and its object URL is revoked. |
+| Open a damaged file or a codec the browser cannot play. | A failed first read does not trigger a model download. If only the recognizer can decode the file, the app explains the playback limitation and keeps transcription and export available. |
+| Process another recording after 30 seconds. Wait a minute after completion, then repeat offline. | The first two jobs reuse the engine. After a minute of inactivity the workers exit. Playback, text and export stay available. The next recording uses cached weights. |
+
+## Standalone SDK
+
+| Action | Expected result |
+| --- | --- |
+| Run `npm run sdk` and serve `target/sdk` with `npm run start:sdk`. | The page requests only the HTML and `tinyasr.mjs` before file selection. It lists 94 language options. |
+| Transcribe one file twice, then cancel a third request using `AbortController`. | The first two outputs match. No second download occurs. Cancellation raises `AbortError`. The next call succeeds. |
+| Transcribe a long WAV on the CPU with `cpuWorkers: 1` and `cpuWorkers: 2`. | The extra worker receives verified weights without a server request. Text, word timing and segment order agree. A short file uses one worker. |
+| On a machine with enough memory, run `TINYASR_TEST_LARGE=1 node tests/parallel.mjs`. | One instance handles jobs with 4, 6, 4 and 1 active workers in sequence. Text and word timing match single-worker results. |
+| Run `node scripts/benchmark.mjs webgpu web/example.opus`. | The SDK warms up on an otherwise empty page and reports median model and full-call times. Text and timed segment hashes agree across repeats. |
+| Run `node tests/gpu-batch.mjs samples` with local weights and an input for every language. | Across all 94 codes, batched and sequential runs agree on text, token frames, lengths and audio levels, including silence and window boundaries. |
+| Run `scripts/benchmark-batches.mjs` on a prepared corpus. | Each input WAV has a separate output line. The script checks durations, file order and transcript stability after warm-up. |
+| Run the hour with four logical cores, 4 GB of memory, a 128 MiB buffer limit and no `timestamp-query`. | The GPU completes the recording in groups of at most 16 windows without requesting unavailable features. |
+
+## Backends and native builds
+
+| Action | Expected result |
+| --- | --- |
+| Select **Auto** with an available hardware adapter. | The app reports WebGPU. |
+| Simulate missing WebGPU, a null adapter, a timeout or a denied device request. | **Auto** uses the CPU. An explicit `webgpu` request from the SDK returns an error. |
+| Lose the GPU during the second window of a short file or a batch of a long file. | **Auto** preserves delivered text and processes remaining windows on the CPU without gaps or duplicates. Boundaries and text match the uninterrupted CPU run. Strict WebGPU mode returns an error. |
+| Select **CPU only**. | WASM handles the file without an adapter request. |
+| Pass several recordings, including silence, to the CLI with `--jsonl`. | Each row reports its own `segments` count and `compute_s`. Model time is positive and at most `elapsed_s`. Silence yields no words. |
+| Run the CLI with `--lang ja --fetch`, then pass a file with `--lang ja-Hira`. | One Japanese package downloads. The second run uses hiragana. |
+| Use an unknown language or pass a different package with `--model`. | The CLI rejects the request before parsing model tensors. |
+| Follow the Mac cross-compilation instructions and run `make linux windows`. | The build produces x86-64 ELF and x64 PE32+ executables without downloading model weights. |
+| Use identical local weights and the fixture WAV on a machine without an available GPU. Run each binary with `cpu` and `auto`. | Each command succeeds, reports CPU and produces the same UTF-8 text. |
+| Request `--backend amd`. | Only an AMD Vulkan adapter qualifies. The command fails when one is unavailable. |
+| Run `make cuda`, `make metal` or `make coreml` on supported hardware. | The target installs pinned dependencies and transcribes a short Russian recording on the accelerator. Core ML also checks the convolution plan. |
+| Run the [native model benchmark](benchmarks.md#model-only) on the same WAV twice. | The report includes the audio and model hashes, individual times, best speed and median speed. Each timed pass must reproduce the full reference transcript segment by segment. |
+| Pass a wrong sample rate, an empty WAV or an unsupported profile to the model benchmark. | The command rejects the input. It does not report a speed for an invalid run. |
+| Run the native queue benchmark with `--strict`. | An empty segment or a change in output fails the check. Inspect `summary.json` before comparing any throughput figures. |
+
+## GitHub Pages
+
+| Action | Expected result |
+| --- | --- |
+| Push to `main` while the repository is private. | Actions tests the app under `/tinyasr-gpu/` and rehearses publication. The remote `gh-pages` branch stays unchanged. |
+| Change visibility from private to public. | The `public` event triggers a build without a new source commit. The deployment branch contains only the site, `revision.txt` and `.nojekyll`. |
+| Update `main` after publication. | The deployment extends the history of `gh-pages`. The availability check waits until the site linked in the README serves the new SHA in `revision.txt`. |
+| Repeat an identical build or retry a superseded revision. | An identical site adds no commit. An obsolete build cannot overwrite a newer one. |
+| Open the public site without signing in. | The app loads from its project path. Each one-hour sample produces a timestamped TXT. The source link and the embedded README video are publicly accessible. |

@@ -1,0 +1,402 @@
+import { initDisplay } from './display.js';
+import { initReader, addWindow, resetReader, openReader, setTotal, finishReader } from './reader.js';
+import { bytes } from './resource.js';
+import { Transcriber, languages, modelFor, modelState, prepareModel, forgetModel } from './transcriber.js';
+import { languageNames, locale } from './languages.js';
+import { localizePage, ui, strings } from './i18n.js';
+import { examples } from './examples.js';
+import { clock, transcript, filename, processingRate } from './export.js';
+
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+const backend = $('backend');
+const language = $('language');
+const cue = document.querySelector('.drag-cue');
+const progress = $('progress');
+let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
+
+localizePage();
+initDisplay(initReader());
+
+const languageName = languageNames(ui);
+
+const labels = languages.map(code => [code, languageName(code)])
+  .sort((a, b) => a[1].localeCompare(b[1], ui));
+for (const [value, label] of labels) {
+  language.add(new Option(label, value, value === ui, value === ui));
+}
+
+const mb = (bytes, maximumFractionDigits = 1) =>
+  (bytes / 1e6).toLocaleString(ui, { maximumFractionDigits }) + strings.mb;
+const progressText = ({ loaded, total }) => strings.progressText(loaded / total, mb(total));
+
+function showExample(code) {
+  const sample = examples[code];
+  $('example').hidden = $('credits').hidden = !sample;
+  $('about').textContent = sample ? strings.about : strings.models;
+  if (!sample) return;
+  const size = mb(sample.bytes, 2);
+  $('bookTitle').lang = $('bookLink').lang = code;
+  $('bookTitle').textContent = $('bookLink').textContent = sample.title;
+  document.querySelector('.metadata').textContent = strings.hour + ' · ' + size;
+  $('example').setAttribute('aria-label', [strings.example, sample.title, strings.hour, size].join(', '));
+  $('bookLink').href = sample.source;
+  $('readers').textContent = strings.credits[code];
+}
+
+function resetEngine() {
+  clearTimeout(idleTimer);
+  engine?.close();
+  engine = null;
+}
+
+async function refreshModel() {
+  const code = language.value;
+  const spec = modelFor(code);
+  language.title = languageName(code);
+  language.classList.toggle('long', language.title.length > 10);
+  showExample(code);
+  $('package').textContent = [spec.name, mb(spec.gzipSize), spec.languages.map(languageName).join(', ')].join(' · ');
+  const state = await modelState(code);
+  if (code !== language.value || preparing) return;
+  $('modelStatus').textContent = {
+    saved: strings.saved,
+    session: strings.session,
+    missing: strings.model + ' · ' + mb(spec.gzipSize)
+  }[state];
+  $('prepare').hidden = state !== 'missing';
+  $('forget').hidden = Boolean(current) || state === 'missing';
+}
+
+language.onchange = () => {
+  resetEngine();
+  $('problem').hidden = true;
+  refreshModel();
+};
+backend.onchange = resetEngine;
+
+$('prepare').onclick = async () => {
+  if (preparing) return preparing.abort();
+  preparing = new AbortController();
+  $('problem').hidden = true;
+  $('browse').disabled = $('example').disabled = language.disabled = true;
+  $('prepare').textContent = strings.cancel;
+  $('modelStatus').textContent = strings.connecting;
+  try {
+    await prepareModel(language.value, { signal: preparing.signal, onProgress: data => {
+      $('modelStatus').textContent = data.type === 'download' ? progressText(data) : strings.verifying;
+    } });
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      $('problem').textContent = message(error);
+      $('problem').hidden = false;
+    }
+  } finally {
+    preparing = null;
+    $('browse').disabled = $('example').disabled = language.disabled = false;
+    $('prepare').textContent = strings.prepare;
+    await refreshModel();
+  }
+};
+
+$('forget').onclick = async () => {
+  if (current || preparing) return;
+  resetEngine();
+  $('forget').disabled = true;
+  try {
+    await forgetModel(language.value);
+    await refreshModel();
+  } catch {
+    $('problem').hidden = false;
+    $('problem').textContent = strings.forgetError;
+  } finally {
+    $('forget').disabled = false;
+  }
+};
+refreshModel();
+
+function showEngine({ backend, fallback, cpuWorkers }) {
+  $('engine').hidden = false;
+  $('engine').textContent = backend === 'CPU'
+    ? (fallback ? strings.gpuUnavailable : 'CPU · WASM')
+    : backend;
+  $('engine').title = [fallback, cpuWorkers > 1 ? strings.cpuThreads + cpuWorkers : ''].filter(Boolean).join(' · ');
+}
+
+function append(part) {
+  segments.push(part);
+  wordCount += part.words.length;
+  addWindow(part);
+  if (!part.text) return;
+  $('copy').disabled = $('save').disabled = false;
+  $('waiting').hidden = true;
+}
+
+function showRate(audioSeconds, computeMs) {
+  const value = processingRate(audioSeconds, computeMs, ui);
+  const box = $('multiplier');
+  box.hidden = !value;
+  $('factor').textContent = value;
+}
+
+function handleProgress(data) {
+  if (data.type === 'download') {
+    progress.value = data.loaded / data.total;
+    $('status').textContent = progressText(data);
+    return;
+  }
+  if (data.type === 'verifying' || data.type === 'loading') {
+    progress.removeAttribute('value');
+    $('status').textContent = data.type === 'loading' ? strings.loading :
+      data.cached ? strings.cached : strings.downloaded;
+    return;
+  }
+  if (data.type === 'ready') {
+    showEngine(data);
+    setTotal(data.total);
+  }
+  if (data.type === 'segment') {
+    if (segments.at(-1)?.backend !== data.backend) showEngine(data);
+    append(data);
+    if (data.end < data.processedSeconds) return;
+  }
+  if (data.total > 0) progress.value = Math.min(1, (data.end || 0) / data.total);
+  if (data.type === 'segment') {
+    if (segments.length > 1 && data.computeMs - lastComputeMs < 100) return;
+    lastComputeMs = data.computeMs;
+    showRate(data.processedSeconds, data.computeMs);
+  }
+  const position = clock(data.end || 0);
+  if (wordCount) $('statistics').textContent = statistics();
+  $('status').textContent = strings.transcribing + ' · ' + position + (data.total ? strings.of + clock(data.total) : '');
+}
+
+function statistics() {
+  return languageName(language.value) + ' · ' + strings.wordCount(wordCount);
+}
+
+function message(error) {
+  const reason = error.message || String(error);
+  if (/160 ms/.test(reason)) return strings.tooShort;
+  if (/format|codec|audio track/i.test(reason)) return strings.format;
+  if (/mono|stereo/i.test(reason)) return strings.channels;
+  if (/SHA-256|model response/i.test(reason)) return strings.damaged;
+  if (/JSPI/.test(reason)) return strings.jspi;
+  if (/HTTPS.*localhost/i.test(reason)) return strings.insecure;
+  if (/example(-en)?\.opus|worker\.js|tinyasr_bg\.wasm/.test(reason)) return strings.asset;
+  if (/model download|fetch|network|load failed|timed out|timeout|internet/i.test(reason)) return strings.network;
+  if (/worker/i.test(reason)) return strings.worker;
+  return strings.general;
+}
+
+function showRecording(file) {
+  complete = false;
+  segments = [];
+  wordCount = 0;
+  lastComputeMs = 0;
+  showRate(0, 0);
+  resetReader();
+  resetCopy();
+  $('text').lang = locale(language.value);
+  language.disabled = $('forget').hidden = true;
+  $('choose').hidden = $('notice').hidden = $('problem').hidden = $('engine').hidden = true;
+  $('again').hidden = $('copy').disabled = $('save').disabled = backend.disabled = true;
+  $('result').hidden = $('stop').hidden = $('waiting').hidden = progress.hidden = false;
+  $('waiting').textContent = strings.waiting;
+  $('status').textContent = file ? strings.readAudio : strings.readExample;
+  $('statistics').textContent = '';
+  $('filename').textContent = file?.name ?? examples[language.value].title + '.opus';
+  $('filename').title = $('filename').textContent;
+  $('result').classList.toggle('demo', !file);
+  $('result').classList.add('processing');
+  $('filename').focus({ preventScroll: true });
+  progress.removeAttribute('value');
+  window.scrollTo(0, 0);
+}
+
+async function transcribe(file) {
+  if (current || preparing) return;
+  if (file?.size === 0) {
+    const alert = $($('result').hidden ? 'problem' : 'notice');
+    alert.textContent = strings.emptyFile;
+    alert.hidden = false;
+    return;
+  }
+  clearTimeout(idleTimer);
+  current = new AbortController();
+  let replacing = !$('result').hidden;
+  if (replacing) {
+    // The previous result stays intact until the worker reads a valid window.
+    $('player').pause();
+    $('again').hidden = $('notice').hidden = true;
+    $('stop').hidden = false;
+  } else {
+    showRecording(file);
+  }
+  try {
+    if (!file) {
+      const source = await bytes(examples[language.value].file, current.signal);
+      file = new File([source], $('filename').textContent, {type: 'audio/ogg'});
+      current.signal.throwIfAborted();
+      setTotal(3600);
+    }
+    engine ??= new Transcriber({ backend:backend.value, language:language.value });
+    let opened = false;
+    const result = await engine.transcribe(file, {
+      signal:current.signal,
+      onProgress(data) {
+        if (!opened) {
+          if (replacing) showRecording(file);
+          replacing = false;
+          openReader(file);
+          opened = true;
+        }
+        handleProgress(data);
+      }
+    });
+    complete = true;
+    showEngine(result);
+    showRate(result.duration, result.computeMs);
+    progress.value = 1;
+    const length = document.createElement('span');
+    length.className = 'full-length';
+    length.textContent = ' · ' + clock(result.duration);
+    $('status').replaceChildren(strings.done, length, ...strings.computeTime(result.computeMs));
+    const empty = segments.filter(s => !s.text).length;
+    if (result.text) {
+      $('statistics').textContent = statistics() +
+        (empty ? strings.empty + empty : '');
+    } else {
+      $('waiting').textContent = strings.noSpeech;
+    }
+  } catch (error) {
+    const stopped = error.name === 'AbortError';
+    if (replacing) {
+      if (!stopped) {
+        $('notice').textContent = message(error) + strings.kept;
+        $('notice').hidden = false;
+      }
+      return;
+    }
+    showRate(0, 0);
+    progress.hidden = true;
+    $('status').textContent = stopped ? strings.stopped : strings.failed;
+    $('waiting').textContent = strings.retry;
+    if (!stopped) {
+      $('notice').hidden = false;
+      $('notice').textContent = message(error);
+    }
+    if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
+  } finally {
+    if (!replacing) finishReader(complete ? segments.at(-1)?.end : undefined);
+    $('result').classList.remove('processing');
+    current = null;
+    // Keep consecutive files fast, then free the model and WASM heaps.
+    // The reader, waveform and audio URL are independent of the engine.
+    if (engine) idleTimer = setTimeout(resetEngine, 60000);
+    $('stop').hidden = true;
+    $('again').hidden = false;
+  }
+}
+
+$('browse').onclick = () => audio.click();
+audio.onchange = () => {
+  const file = audio.files[0];
+  audio.value = '';
+  if (file) transcribe(file);
+};
+$('example').onclick = () => transcribe();
+let entered = 0;
+function endDrag() {
+  entered = 0;
+  cue.hidden = true;
+}
+function showDrag(event) {
+  const transfer = event.dataTransfer;
+  if (!transfer?.types.includes('Files')) return;
+  event.preventDefault();
+  if (event.type === 'dragenter') entered++;
+  const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
+  const busy = current || preparing;
+  transfer.dropEffect = busy || multiple ? 'none' : 'copy';
+  const title = busy ? strings.wait : multiple ? strings.chooseOne : strings.drop;
+  if (cue.hidden || $('dropTitle').textContent !== title) {
+    $('dropTitle').textContent = title;
+    $('dropMessage').textContent = busy
+      ? strings.canStop
+      : multiple ? strings.oneAtATime : strings.onDrop(languageName(language.value), !$('result').hidden);
+    cue.hidden = false;
+  }
+}
+window.addEventListener('dragenter', showDrag);
+window.addEventListener('dragover', showDrag);
+window.addEventListener('dragleave', () => { if (--entered <= 0) endDrag(); });
+window.addEventListener('dragend', endDrag);
+window.addEventListener('blur', endDrag);
+window.addEventListener('keydown', event => { if (event.key === 'Escape') endDrag(); });
+window.addEventListener('drop', event => {
+  endDrag();
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  if (current || preparing) return;
+  const {files} = event.dataTransfer;
+  if (files.length === 1) transcribe(files[0]);
+  else {
+    const alert = $($('result').hidden ? 'problem' : 'notice');
+    alert.textContent = strings.dropOne;
+    alert.hidden = false;
+  }
+});
+$('stop').onclick = () => current?.abort();
+$('again').onclick = () => {
+  $('result').hidden = true;
+  showRate(0, 0);
+  resetReader();
+  resetCopy();
+  segments = [];
+  window.scrollTo(0, 0);
+  $('choose').hidden = backend.disabled = language.disabled = false;
+  refreshModel();
+  $('browse').focus({ preventScroll: true });
+};
+
+// A pending clipboard request may finish after another recording opens.
+let copyVersion = 0;
+function resetCopy() {
+  copyVersion++;
+  clearTimeout(copyTimer);
+  const button = $('copy');
+  button.classList.remove('copied');
+  button.setAttribute('aria-label', strings.copyText);
+  button.querySelector('span').textContent = strings.copy;
+  $('copyStatus').textContent = '';
+  if ($('notice').textContent === strings.clipboard) $('notice').hidden = true;
+}
+
+$('copy').onclick = async () => {
+  resetCopy();
+  const version = copyVersion;
+  try {
+    await navigator.clipboard.writeText(transcript(segments));
+    if (version !== copyVersion) return;
+    $('copy').classList.add('copied');
+    $('copy').setAttribute('aria-label', strings.copied);
+    $('copy').querySelector('span').textContent = strings.copied;
+    $('copyStatus').textContent = strings.copied;
+    copyTimer = setTimeout(resetCopy, 2000);
+  } catch {
+    if (version !== copyVersion) return;
+    $('notice').hidden = false;
+    $('notice').textContent = strings.clipboard;
+  }
+};
+
+$('save').onclick = () => {
+  const text = transcript(segments);
+  const blob = new Blob([text, '\n'], { type: 'text/plain;charset=utf-8' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = filename($('filename').textContent, !complete, ui);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+};

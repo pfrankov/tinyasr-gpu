@@ -1,0 +1,232 @@
+# Running the benchmarks
+
+[Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
+
+Run commands from the repository root. Shell examples use Bash. On Windows, use PowerShell for the browser and Rust CLI, and a Linux shell in WSL2 for CUDA. Keep other GPU jobs idle. Record the commit, the actual backend, driver, model, input SHA-256 and repeat count.
+
+## Choose the timing boundary
+
+| Question | Measurement | Rate |
+| --- | --- | --- |
+| How fast is the browser model? | `computeMs`, the union of active model intervals | `duration * 1000 / computeMs` |
+| How long until the web caller gets the transcript? | `totalMs`, including preparation and delivery | `duration * 1000 / totalMs` |
+| How fast is the Rust model on this device? | `compute_s` from one CLI JSON row | `duration_s / compute_s` |
+| How fast are the specialized encoder and decoder? | `compute_s` array from the [model-only runner](../scripts/benchmark-model.py) | `duration_s / median(compute_s)` |
+| How much audio can a native queue finish? | `elapsed_s` from `tinyasr-ru bench` | `nonempty_audio_s / elapsed_s` across all measured passes |
+
+For repeated runs on the **same input**, report the best speed as audio duration divided by the shortest valid time. Report the median time, the rate at that median and the number of runs alongside it. For queues, divide the sum of nonempty audio durations by the sum of measured wall times. Never average rounded multipliers. Keep cold starts, profiles, input formats and devices separate.
+
+A fast run with missing speech is a failed check. Inspect empty ranges, text hashes and word error rate (WER) before comparing results. An identical hash checks repeatability. It cannot establish transcription accuracy.
+
+## Browser SDK
+
+Install stable Rust, rustup and Node.js 22 or newer. Use an installed Chrome or Edge when checking hardware acceleration.
+
+```sh
+rustup target add wasm32-unknown-unknown
+npm ci
+npm run sdk
+export CHROME_CHANNEL=chrome
+node scripts/benchmark.mjs webgpu web/example-en.opus en 6
+node scripts/benchmark.mjs webgpu web/example.opus ru 6
+```
+
+For Windows PowerShell, use `$env:CHROME_CHANNEL = 'chrome'` or `$env:CHROME_CHANNEL = 'msedge'` before the Node commands. For Playwright Chromium, leave `CHROME_CHANNEL` unset and run `npx playwright install chromium`. To test other engines on macOS, install them first.
+
+```sh
+npx playwright install webkit firefox
+BROWSER=webkit node scripts/benchmark.mjs webgpu web/example.opus ru 3
+BROWSER=firefox node scripts/benchmark.mjs cpu web/example-en.opus en 1
+CPU_WORKERS=1 node scripts/benchmark.mjs cpu web/example.opus ru 1
+```
+
+The [runner](../scripts/benchmark.mjs) imports only the SDK in an empty page and warms it with a 5.4-second WAV. Pass `webgpu`, `cpu` or `auto`, a path, a language code and 1–10 repeats. Strict modes require that backend. Check `backend` and `cpuWorkers` in the run records. The final JSON line reports `medianComputeMs`, `medianTotalMs`, `realtimeX`, `sha256` and `timingSha256`. Only the model time contributes to the app's speed indicator.
+
+The [paired comparison](verification.md#browser) used two series of three passes in Chrome and Edge, reversing version and language order for the second series. WebKit used three passes per version and language. To repeat the new-build half, restart the command for each series. Do not discard the first long call after the short warm-up.
+
+### Use local weights
+
+The browser expects the compressed `.tzf.gz` archive. The native tools expect an unpacked `.tzf`. To prepare the English, Russian and Ukrainian browser package once, leave `TINYASR_MODELS_DIR` unset for the first download.
+
+```sh
+mkdir -p .cache
+node --input-type=module <<'JS'
+import { writeFile } from 'node:fs/promises';
+import { archive, spec } from './tests/pinned.mjs';
+const pack = spec('ru');
+await writeFile('.cache/' + pack.name + '.gz', await archive(pack), { flag: 'wx' });
+JS
+export TINYASR_MODELS_DIR="$PWD/.cache"
+```
+
+Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
+
+## Native Rust CLI
+
+Build with `make cli` or use Cargo directly. The CLI caches missing weights in `.cache/`. These examples keep the warm-up and three measured calls in the same process.
+
+```sh
+cargo build --locked --release --features cli --bin tinyasr
+./target/release/tinyasr --lang ru --fetch
+./target/release/tinyasr --backend metal --lang ru --jsonl tests/fixtures/ru.wav web/example.opus web/example.opus web/example.opus
+```
+
+On Windows, use the native executable.
+
+```powershell
+.\target\release\tinyasr.exe --backend dx12 --lang ru --jsonl tests/fixtures/ru.wav web/example.opus web/example.opus web/example.opus
+.\target\release\tinyasr.exe --backend vulkan --lang en --jsonl tests/fixtures/ru.wav web/example-en.opus web/example-en.opus web/example-en.opus
+```
+
+Choose `cpu` for a CPU run or `amd` to require an AMD Vulkan adapter. Discard the 5.4-second row. Verify each remaining `duration_s` is 3600 and compare `text`, `empty_ranges_s` and `segments`. Use `compute_s` for model time. The CLI starts `elapsed_s` after opening the file, reading the first window and loading the engine. Diagnostic messages go to stderr. Redirect stdout to keep the JSON Lines locally.
+
+## Specialized native backends
+
+The Russian package requires Python 3.12 and [uv](https://docs.astral.sh/uv/). Choose one of `make cuda` on Linux x86-64 with NVIDIA, `make metal` on Apple Silicon or `make coreml` for Metal plus Core ML. These targets install the pinned package, prepare `.cache/en-ru-uk.tzf` and check a short fixture. See the [platform requirements](../README.md#cuda-metal-and-core-ml-for-russian-speech).
+
+Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
+
+```sh
+mkdir -p .cache
+ffmpeg -nostdin -n -v error -i web/example.opus -ac 1 -ar 16000 -c:a pcm_s16le -bitexact .cache/ru-1h.wav
+native/.venv/bin/python - <<'PY'
+from hashlib import file_digest
+from pathlib import Path
+import wave
+p = Path('.cache/ru-1h.wav')
+with wave.open(str(p)) as w:
+    assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()) == (1, 2, 16000, 57600000)
+for path in (p, Path('.cache/en-ru-uk.tzf')):
+    with path.open('rb') as f:
+        print(path.name, file_digest(f, 'sha256').hexdigest())
+PY
+```
+
+Check the printed SHA-256 values before comparing machines.
+
+| Input | SHA-256 |
+| --- | --- |
+| WAV used on both machines in the [published native comparison](verification.md#model-only) | `09efba3430145dd3c13257f54a16019085c9c33ca6685e0a995e841fa1c44c1a` |
+| Same Opus converted by the command above with FFmpeg 9.0.2 on Apple Silicon | `ca65a539f59b0d90125bd039cff5de1d71c9d8c606d091753b1aaa45dd91d23a` |
+| Unpacked model | `78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69` |
+
+Decoder builds can round samples differently. In the two WAVs above, 29,752 of 57,600,000 samples differ by one PCM unit. This can change the transcript hash. For a new comparison, convert once, copy the resulting WAV to each host and verify that the hashes match across hosts.
+
+### Model only
+
+The [native model runner](../scripts/benchmark-model.py) takes a single nonempty mono PCM16 WAV at 16 kHz, up to one hour long. It runs a full reference pass, materializes acoustic features, warms up the encoder and decoder, then measures 1–11 complete passes. Each decoder group is synchronized at both boundaries. Input decoding, feature extraction, loading, warm-up, output checks and report writing are outside the timer.
+
+**NVIDIA CUDA** on Linux or in WSL2
+
+```sh
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device cuda --repeat 7
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device cuda --serial --repeat 3
+```
+
+**MacBook Pro** with Metal, MLX and Core ML
+
+```sh
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device metal --repeat 7
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device metal-ane --repeat 7
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device metal-ane --profile full-rate --repeat 7
+native/.venv/bin/python scripts/benchmark-model.py .cache/ru-1h.wav --device metal-ane --profile fast --chunk 9 --repeat 7
+```
+
+The JSON record contains the individual model times in `compute_s`, `best_s`, `median_s`, `best_x` and `median_x`, the actual card and configuration, sample and segment counts, and three SHA-256 digests. The benchmark fails on gaps, missing segments, an empty reference segment or any mismatch against the reference for that configuration.
+
+The `fast` profile uses adaptive frame spacing. On the reference hour, only a 9-second limit passed all the strict checks in a sweep from 8 through 16 seconds. This is specific to that input. For comparisons at the original frame rate, use `full-rate`. An empty segment can also be silence. Inspect the reported interval before treating it as an accuracy failure.
+
+### File and resident PCM
+
+Use a fresh output directory for each command. Each run includes feature extraction, recognition, ordering and JSONL output. File mode also includes reading, splitting and uploading the audio. `--preload-pcm` puts waveform preparation outside the timed interval. Both modes exclude a full initial warm-up pass.
+
+```sh
+asr=native/.venv/bin/tinyasr-ru
+"$asr" bench .cache/ru-1h.wav .cache/metal-file --model .cache/en-ru-uk.tzf --device metal --repeat 5 --strict
+"$asr" bench .cache/ru-1h.wav .cache/full-rate --model .cache/en-ru-uk.tzf --profile full-rate --repeat 5 --strict
+"$asr" bench .cache/ru-1h.wav .cache/fast-pcm --model .cache/en-ru-uk.tzf --profile fast --chunk 9 --preload-pcm --repeat 5 --strict
+```
+
+On NVIDIA, use `--device cuda` without an Apple profile. To reproduce the original one-hour resident CUDA series, use `--repeat 3 --preload-pcm --strict` twice in separate processes. For the standard hybrid on Apple Silicon, use `--device metal-ane` with no profile. For the file counterpart of a resident test, omit `--preload-pcm` and change the output directory.
+
+Read `summary.json` in each result directory. `measured[].sec` contains per-run wall times. `per_hour` is combined throughput. Check `initial_matches_measured` when applicable, `identical_measured_outputs`, `all_files_nonempty` and `all_parts_nonempty`. A strict failure leaves the report on disk for diagnosis. Check `empty_ranges_s` in the JSONL output.
+
+## Corpora and accuracy
+
+The native package prepares and verifies the pinned datasets. Start in a fresh directory for each dataset. To test the browser, build the website and prepare the [local compressed weights](#use-local-weights) first.
+
+```sh
+npm run build
+export TINYASR_MODELS_DIR="$PWD/.cache"
+asr=native/.venv/bin/tinyasr-ru
+"$asr" corpus fleurs-test .cache/test
+node scripts/corpus.mjs webgpu .cache/test/audio > .cache/webgpu-test.jsonl
+node scripts/corpus.mjs cpu .cache/test/audio > .cache/cpu-test.jsonl
+node scripts/benchmark-batches.mjs .cache/test 3 ru > .cache/batch-test.jsonl
+"$asr" score .cache/test/references.tsv .cache/batch-test.jsonl
+"$asr" score .cache/test/references.tsv .cache/webgpu-test.jsonl
+"$asr" score .cache/test/references.tsv .cache/cpu-test.jsonl
+"$asr" compare .cache/webgpu-test.jsonl .cache/batch-test.jsonl
+"$asr" compare .cache/webgpu-test.jsonl .cache/cpu-test.jsonl
+```
+
+Replace `test` with `dev` for FLEURS development data. The [per-file runner](../scripts/corpus.mjs) makes one SDK call per WAV. The [batch runner](../scripts/benchmark-batches.mjs) packs windows across files and checks input hashes, output order, lengths and repeatability. It writes one prediction per file to stdout and timing records to stderr. Exclude the record with `warmup: true`. The duration numerator for the batch rate is `nonempty_s`.
+
+For Balalaika, use the original WAV set. Its reference transcripts are machine-generated. Use FLEURS to measure word error rate against human references.
+
+```sh
+"$asr" corpus balalaika-wav .cache/balalaika
+node scripts/benchmark-batches.mjs .cache/balalaika 3 ru > .cache/batch-bal.jsonl
+```
+
+The archived WAV set has `inputSha256` equal to `523b1ba8e1ed83b1db5350442d06df995e976091dc201b37016a442e282b7714`. A different set of files is a separate experiment.
+
+### Compare RTX 3090 and RTX 4090
+
+Use the [NVIDIA protocol](../native/docs/benchmark.md#nvidia-cuda). The reference setup uses local tmpfs for inputs and outputs. Each long-form measurement runs six passes over 193 WAV files. Each FLEURS split uses one pass after warm-up. Score all utterances, including those with empty segments.
+
+```sh
+asr=native/.venv/bin/tinyasr-ru
+"$asr" corpus fleurs-dev .cache/dev
+"$asr" bench .cache/balalaika .cache/cuda-wav --model .cache/en-ru-uk.tzf --device cuda --repeat 3 --cycles 6 --strict
+"$asr" bench .cache/balalaika .cache/cuda-pcm --model .cache/en-ru-uk.tzf --device cuda --repeat 3 --cycles 6 --preload-pcm --strict
+"$asr" bench .cache/test .cache/cuda-test --model .cache/en-ru-uk.tzf --device cuda --repeat 1
+"$asr" bench .cache/dev .cache/cuda-dev --model .cache/en-ru-uk.tzf --device cuda --repeat 1
+```
+
+The RTX 4090 comparison repeated this series in the order PCM, WAV, dev, test with fresh result directories. The RTX 3090 numbers come from the [archived reports](../native/benchmarks/). Check the model digest, corpus digest, versions and batch settings when comparing. To match the archived Apple Silicon tests, follow the [Metal and Core ML protocol](../native/docs/apple.md) and [profile-specific settings](../native/docs/performance.md). Those tests used a different M4 Pro configuration.
+
+## Recalculate the results
+
+The [CSV](benchmarks.csv) contains 448 timed measurements and 40 rejected runs. The first eight columns identify a comparison group. Warm-ups and the first cold call in each app series are excluded. Each per-file SDK row for Balalaika sums 193 separate calls. The CUDA corpus rows count all passes in the measured batch.
+
+- `timer` identifies the measurement in `measured_s`. Use `model` for inference, `queue` for native throughput and `full call` for the early SDK measurements. Where recorded, `full_call_s` gives the whole browser call separately.
+- `audio_s` is the amount of audio counted by that protocol. `speed_x` is a rounded display value. Use the seconds columns for calculations.
+- `status=rejected` identifies failed strict checks on the one-hour recording. These rows keep the times and empty segment counts for diagnosis and have no speed value. The FLEURS accuracy tests retain every utterance, including empty segments, when calculating `wer_pct`. Blank fields indicate missing or inapplicable data.
+
+This example uses only the Python standard library. It prints the paired browser results for the current SDK. Change the filter to select another experiment. Keep different hardware, configurations, inputs and timers in separate groups.
+
+```sh
+python3 - <<'PY'
+import csv
+from collections import defaultdict
+from statistics import median
+
+groups = defaultdict(list)
+with open('docs/benchmarks.csv', encoding='utf-8', newline='') as f:
+    for row in csv.DictReader(f):
+        if row['status'] != 'measured':
+            continue
+        if row['experiment'] != 'Browser SDK' or row['configuration'] != 'Batched':
+            continue
+        key = tuple(row[k] for k in ('runtime', 'machine', 'experiment', 'backend',
+                                     'configuration', 'input', 'language', 'timer'))
+        groups[key].append((float(row['audio_s']), float(row['measured_s'])))
+
+for key, runs in groups.items():
+    audio, times = zip(*runs)
+    assert max(audio) - min(audio) < 0.001
+    print(' / '.join(key), f'n={len(times)}', f'best={audio[0]/min(times):,.0f}×',
+          f'median={audio[0]/median(times):,.0f}×', f'combined={sum(audio)/sum(times):,.0f}×')
+PY
+```

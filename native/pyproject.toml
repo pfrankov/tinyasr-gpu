@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinyasr-cuda-ru"
+version = "0.3.1"
+description = "Russian TinyASR on NVIDIA CUDA and Apple Silicon with Metal and Core ML"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = [
+  "numpy==2.3.4",
+  "soundfile==0.13.1",
+  "soxr==1.0.0",
+  "torch==2.9.1; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "triton==3.5.1; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "mlx==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "mlx-metal==0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "coremltools==9.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[project.scripts]
+tinyasr-ru = "tinyasr_cuda.cli:main"
+tinyasr-cuda = "tinyasr_cuda.cli:main"
+
+[tool.setuptools]
+packages = ["tinyasr_cuda", "tinyasr_cuda.apple"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.setuptools.package-data]
+tinyasr_cuda = ["checkpoint.json"]

@@ -1,0 +1,5 @@
+include README.md LICENSE NOTICE.md requirements.lock requirements-macos.lock reproduce.py
+recursive-include benchmarks *.json
+recursive-include docs *.md
+recursive-include tests *.py
+recursive-include examples *.py
