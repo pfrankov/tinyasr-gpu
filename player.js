@@ -1,6 +1,5 @@
 import { strings } from './i18n.js';
 import { clock, parseTime } from './export.js';
-import { atTime } from './timing.js';
 
 const $ = id => document.getElementById(id);
 const clamp = (n, max) => Math.max(0, Math.min(n, max));
@@ -75,11 +74,10 @@ export function initPlayer(onPosition, adjacent, excerpt) {
   const jumpError = $('jumpError');
   const error = $('playError');
   const timeline = $('timeline');
-  const meter = Array.from(document.querySelectorAll('.meter i'));
   const controls = [play, $('back'), $('forward'), $('speed')];
   let url, duration = 0, total = 0, position = 0, lastLabel;
   let pendingSeek;
-  let beat, playing = false, frame = 0, previous = 0, paintTimer, dragging = false;
+  let playing = false, frame = 0, previous = 0, paintTimer, dragging = false;
   let windows = [];
 
   let bins, growing = false;
@@ -97,19 +95,6 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     }
     seek.value = position;
     rail.style.setProperty('--played', (duration ? 100 * position / duration : 0) + '%');
-    if (playing) {
-      const part = atTime(windows, position);
-      const index = part ? Math.floor((position - part.start) * 10) : 0;
-      const sample = Math.floor(t * 10);
-      if (sample !== beat) {
-        beat = sample;
-        for (let i = 0; i < meter.length; i++) {
-          const amplitude = part?.levels[Math.max(0, index - i)] ?? 0;
-          const level = Math.min(1, .12 + amplitude / 176);
-          meter[i].style.setProperty('--level', level);
-        }
-      }
-    }
     onPosition(position, action);
   }
 
@@ -193,7 +178,6 @@ export function initPlayer(onPosition, adjacent, excerpt) {
 
   function setPlaying(value) {
     playing = value;
-    beat = null;
     timeline.classList.toggle('playing', playing);
     play.title = playing ? strings.pause : strings.play;
     play.setAttribute('aria-label', play.title);

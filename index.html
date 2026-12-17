@@ -72,7 +72,6 @@
     <symbol id="icon-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m4 4h3m-3 6h3M9 19v3m6-3v3M2 9h3m-3 6h3"/></symbol>
     <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
     <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 15v2"/></symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12.5" height="13" rx="2.5"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3H5a2 2 0 0 0-2 2v8.5A1.5 1.5 0 0 0 4.5 15H5"/></symbol>
@@ -93,6 +92,10 @@
         </select>
         <svg aria-hidden="true"><use href="#icon-down"/></svg>
       </label>
+      <div class="above">
+        <button id="again" class="outline" data-title="again"><svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="again"></span></button>
+        <button id="stop" class="outline" data-title="stop"><svg aria-hidden="true"><use href="#icon-stop"/></svg><span data-text="stop"></span></button>
+      </div>
       <fieldset class="themes">
         <legend class="sr" data-text="theme"></legend>
         <label data-title="system"><input type="radio" name="theme" value="auto" data-label="auto" checked><svg aria-hidden="true"><use href="#icon-auto"/></svg></label>
@@ -142,45 +145,41 @@
       </button>
     </section>
     <section id="result" hidden aria-labelledby="filename">
-      <div class="summary">
+      <div id="timeline" role="group" data-label="player">
+        <audio id="player" preload="metadata" hidden></audio>
         <div class="description">
           <h1 id="filename" tabindex="-1" dir="auto"></h1>
           <div class="state">
             <span id="status"><span id="phase" role="status"></span><span id="detail"></span></span>
-            <span id="windowTime"></span>
+            <span id="windowTime" class="sr"></span>
             <span id="engine" hidden></span>
           </div>
         </div>
-        <output id="multiplier" data-title="rateHint" aria-live="off" hidden>
+        <output id="multiplier" class="measure" data-title="rateHint" aria-live="off" hidden>
+          <span data-text="processing"></span>
           <strong id="factor"></strong>
-          <span class="measure">
-            <span data-text="processing"></span>
-            <span class="comparison">
-              <span id="audioAmount"></span>
-              <svg aria-hidden="true"><use href="#icon-arrow"/></svg>
-              <span class="sr" data-text="modelTimeCaption"></span>
-              <span id="modelTime"></span>
-            </span>
+          <span class="comparison">
+            <span class="sr" data-text="audio"></span>
+            <span id="audioAmount"></span>
+            <svg aria-hidden="true"><use href="#icon-arrow"/></svg>
+            <span class="sr" data-text="modelTimeCaption"></span>
+            <span id="modelTime"></span>
           </span>
         </output>
-        <div class="above">
-          <button id="again" class="outline"><svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="again"></span></button>
-          <button id="stop" class="outline"><svg aria-hidden="true"><use href="#icon-stop"/></svg><span data-text="stop"></span></button>
-        </div>
-        <progress id="progress" data-label="progress"></progress>
-      </div>
-      <div id="timeline" role="group" data-label="player">
-        <audio id="player" preload="metadata" hidden></audio>
-        <div class="transport">
-          <button id="back" data-title="back" data-label="back" disabled><svg aria-hidden="true"><use href="#icon-ten"/></svg></button>
-          <button id="play" data-title="play" data-label="play" aria-keyshortcuts="Space" disabled>
-            <svg class="start" aria-hidden="true"><use href="#icon-play"/></svg>
-            <svg class="pause" aria-hidden="true"><use href="#icon-pause"/></svg>
-          </button>
-          <button id="forward" data-title="forward" data-label="forward" disabled><svg aria-hidden="true"><use href="#icon-forward"/></svg></button>
-        </div>
+        <output id="transfer" class="measure" aria-live="off" hidden>
+          <span data-text="speechModel"></span>
+          <strong id="received"></strong>
+          <span id="transferSize"></span>
+        </output>
+        <progress id="progress" aria-labelledby="phase"></progress>
+        <button id="back" data-title="back" data-label="back" disabled><svg aria-hidden="true"><use href="#icon-ten"/></svg></button>
+        <button id="play" data-title="play" data-label="play" aria-keyshortcuts="Space" disabled>
+          <svg class="start" aria-hidden="true"><use href="#icon-play"/></svg>
+          <svg class="pause" aria-hidden="true"><use href="#icon-pause"/></svg>
+        </button>
+        <button id="forward" data-title="forward" data-label="forward" disabled><svg aria-hidden="true"><use href="#icon-forward"/></svg></button>
         <div class="track">
-          <button id="position" type="button" popovertarget="jump" aria-haspopup="dialog" data-title="goTo" disabled><svg aria-hidden="true"><use href="#icon-clock"/></svg><span id="timeLabel">00:00</span></button>
+          <button id="position" type="button" popovertarget="jump" aria-haspopup="dialog" data-title="goTo" disabled><span id="timeLabel">00:00</span></button>
           <form id="jump" popover role="dialog" aria-labelledby="jumpTitle">
             <label id="jumpTitle" for="jumpAt" data-text="goTo"></label>
             <button type="button" id="closeJump" popovertarget="jump" popovertargetaction="hide" data-label="close"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
@@ -203,7 +202,6 @@
           </div>
           <span id="length"></span>
         </div>
-        <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <label class="rate">
           <select id="speed" data-label="speed" disabled>
             <option value="0.5"></option>
@@ -249,7 +247,7 @@
           </div>
           <button id="searchAction" data-label="search" aria-controls="query" aria-expanded="false" hidden><svg aria-hidden="true"><use href="#icon-search"/></svg><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
           <div class="actions">
-            <button id="copy" class="outline" data-title="copyText" data-label="copyText"><svg aria-hidden="true"><use href="#icon-copy"/></svg><span data-text="copy"></span></button>
+            <button id="copy" data-title="copyText" data-label="copyText"><svg aria-hidden="true"><use href="#icon-copy"/></svg><span data-text="copy"></span></button>
             <button id="save" class="primary" data-title="saveText" data-label="saveText"><svg aria-hidden="true"><use href="#icon-save"/></svg><span data-text="save"></span></button>
             <span id="copyStatus" class="sr" role="status"></span>
           </div>

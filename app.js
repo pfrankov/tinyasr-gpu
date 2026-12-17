@@ -18,6 +18,7 @@ const backend = $('backend');
 const language = $('language');
 const cue = document.querySelector('.drag-cue');
 const progress = $('progress');
+const transfer = $('transfer');
 const voiceWork = $('voiceWork');
 let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
 
@@ -176,11 +177,15 @@ function setStatus(phase, detail = '') {
 
 function handleProgress(data) {
   if (data.type === 'download') {
+    if (transfer.hidden) transfer.hidden = false;
     progress.value = data.loaded / data.total;
-    setStatus(strings.downloading, ' · ' + downloadSize(data));
+    setStatus(strings.downloading);
+    $('received').textContent = strings.percent(progress.value);
+    $('transferSize').textContent = mb(data.loaded) + ' / ' + mb(data.total);
     return;
   }
   if (data.type === 'verifying' || data.type === 'loading') {
+    transfer.hidden = true;
     progress.removeAttribute('value');
     setStatus(data.type === 'loading' ? strings.loading : data.cached ? strings.cached : strings.downloaded);
     return;
@@ -395,7 +400,7 @@ async function recognize(file, signal) {
       return;
     }
     showRate(0, 0);
-    progress.hidden = true;
+    progress.hidden = transfer.hidden = true;
     setStatus(stopped ? strings.stopped : strings.failed);
     $('waiting').textContent = strings.retry;
     if (!stopped) {
