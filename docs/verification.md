@@ -22,6 +22,14 @@ Measurements from December 16–17, 2026 and the separately identified reference
 - **Windows with RTX 4090** running Windows 11 Pro build 22631, Intel Core i7-11700KF, 32 GB RAM, NVIDIA GeForce RTX 4090 and driver 581.29. Chrome 158.0.8127.36 and Edge 158.0.4370.33 reported a hardware NVIDIA Lovelace WebGPU adapter. CUDA ran in Ubuntu 24.04.5 on WSL2.
 - **Reference hardware** includes a Linux RTX 3090 and a separate Apple M4 Pro with 20 GPU cores and 48 GiB. The [archived reports](../native/benchmarks/) describe those machines. Their results are kept separate from the MacBook measurements.
 
+## Upstream TinyASR benchmarks
+
+The TinyASR author reports **120×** real-time speed on an M5 Pro (native CPU, four SIMD threads), **about 60×** in Chrome on the same machine (four threads), and **38.7×** on a Galaxy Z Fold7 (6,233 clips). These runs use the full-context second pass with beam width 4. The upstream report also lists **1,317×** on an RTX PRO 6000 Blackwell using a compiled CUDA build of the shipped `en-ru-uk.tzf` model (INT4 weights converted to BF16, beam width 4).
+
+These are results from the upstream project, not independent replications of TinyASR GPU. The devices, inputs, and decoding settings differ from ours. Do not use these numbers to fill missing cells in the README or to calculate a speedup.
+
+[Upstream README](https://github.com/dkaraush/tinyasr/blob/fcb04d3b46fde69a6f73461a75567f94d613f0f9/README.md) · [Benchmark data](https://github.com/dkaraush/tinyasr/blob/fcb04d3b46fde69a6f73461a75567f94d613f0f9/benchmark.html)
+
 <a id="browser"></a>
 ## Browser SDK on one-hour recordings
 
