@@ -45,10 +45,12 @@ export async function download(spec, signal, progress) {
   const timeout = AbortSignal.timeout(180000);
   const response = await fetch(spec.url, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error'
+    credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+    // Pinned Hugging Face files resolve to signed, short-lived CDN URLs.
+    redirect: spec.url.startsWith('https://huggingface.co/') ? 'follow' : 'error'
   });
   if (response.status !== 200 || !response.body) throw Error(`Model download failed (HTTP ${response.status})`);
-  return readExact(response.body, spec.gzipSize, signal, progress);
+  return readExact(response.body, spec.gzipSize ?? spec.size, signal, progress);
 }
 
 export async function unpack(spec, compressed, signal) {

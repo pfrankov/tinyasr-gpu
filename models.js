@@ -5,7 +5,7 @@ export const languages = Object.freeze(catalog.models.flatMap(m => m.languages))
 export const modelFor = language => selectModel(catalog, language);
 export const cacheLimit = 4;
 let database;
-let session; // Only when the browser refuses persistent storage.
+const sessions = new Map(); // Only when the browser refuses persistent storage.
 
 function open() {
   return database ??= new Promise((resolve, reject) => {
@@ -42,13 +42,13 @@ async function read(key, onlyKey) {
 // Store compressed bytes and update the LRU in one transaction. A cache hit
 // updates only the small usage record. Reads and writes are keyed by digest,
 // so a change of language or model revision cannot return another checkpoint.
-async function update(key, operation, bytes) {
+async function update(key, operation, bytes, group) {
   const db = await open();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['weights', 'usage'], 'readwrite');
     const weights = tx.objectStore('weights');
     const usage = tx.objectStore('usage');
-    const order = usage.get('recent');
+    const order = usage.get(group);
     order.onsuccess = () => {
       const recent = (order.result ?? []).filter(id => id !== key);
       if (operation === 'remove') weights.delete(key);
@@ -57,8 +57,8 @@ async function update(key, operation, bytes) {
         else if (!order.result?.includes(key)) return; // deleted in another tab
         recent.unshift(key);
       }
-      for (const id of recent.splice(cacheLimit)) weights.delete(id);
-      usage.put(recent, 'recent');
+      for (const id of recent.splice(group === 'recent' ? cacheLimit : 1)) weights.delete(id);
+      usage.put(recent, group);
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
@@ -66,52 +66,63 @@ async function update(key, operation, bytes) {
 }
 
 export async function modelState(language) {
-  const key = modelFor(language).gzipSha256;
-  if (session?.key === key) return 'session';
+  return cacheState(modelFor(language).gzipSha256);
+}
+
+export async function cacheState(key) {
+  if (sessions.has(key)) return 'session';
   return await read(key, true).catch(() => null) ? 'saved' : 'missing';
 }
 
 export async function forgetModel(language) {
-  const key = modelFor(language).gzipSha256;
-  if (session?.key === key) session = null;
-  else await update(key, 'remove');
+  return forgetWeights(modelFor(language).gzipSha256, 'recent');
+}
+
+export async function forgetWeights(key, group) {
+  if (!sessions.delete(key)) await update(key, 'remove', undefined, group);
 }
 
 // Called only after the first valid audio window, or by explicit prefetch.
 // No audio, path, or file name participates in the request.
-export async function loadModel(language, { signal, onProgress } = {}) {
-  const spec = modelFor(language);
-  const key = spec.gzipSha256;
+export async function loadModel(language, options = {}) {
+  return loadWeights(modelFor(language), 'recent', unpack, options);
+}
+
+export async function loadWeights(spec, group, verify, { signal, onProgress }) {
+  const key = spec.gzipSha256 ?? spec.sha256;
   signal?.throwIfAborted();
-  const local = session?.key === key;
-  const cached = local ? session.bytes : await read(key, false).catch(() => null);
+  const local = sessions.has(key);
+  const cached = local ? sessions.get(key) : await read(key, false).catch(() => null);
   signal?.throwIfAborted();
   if (cached) {
     onProgress?.({ type: 'verifying', cached: true });
     try {
-      const raw = await unpack(spec, cached, signal);
-      if (!local) await update(key, 'touch').catch(() => {});
+      const raw = await verify(spec, cached, signal);
+      if (!local) await update(key, 'touch', undefined, group).catch(() => {});
       return raw;
     } catch (error) {
       signal?.throwIfAborted();
-      await forgetModel(language).catch(() => {});
+      await forgetWeights(key, group).catch(() => {});
       throw error;
     }
   }
   let percent = -1;
-  const compressed = await download(spec, signal, (loaded, total) => {
+  const bytes = await download(spec, signal, (loaded, total) => {
     const now = Math.floor(100 * loaded / total);
     if (now !== percent) onProgress?.({ type: 'download', loaded, total });
     percent = now;
   });
   onProgress?.({ type: 'verifying', cached: false });
-  const raw = await unpack(spec, compressed, signal);
+  const raw = await verify(spec, bytes, signal);
+  signal?.throwIfAborted();
+  if (group === 'recent') {
+    for (const item of catalog.models) sessions.delete(item.gzipSha256);
+  }
   try {
-    await update(key, 'save', compressed);
-    session = null;
+    await update(key, 'save', bytes, group);
   } catch {
     // IndexedDB may be unavailable e.g. in private or file:// contexts.
-    session = { key, bytes: compressed };
+    sessions.set(key, bytes);
   }
   return raw;
 }

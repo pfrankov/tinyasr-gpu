@@ -1,4 +1,5 @@
 import { initDisplay } from './display.js';
+import { initSpeakers } from './speakers.js';
 import { initReader, addWindow, resetReader, openReader, setTotal, finishReader } from './reader.js';
 import { bytes } from './resource.js';
 import { Transcriber, languages, modelFor, modelState, prepareModel, forgetModel } from './transcriber.js';
@@ -17,6 +18,10 @@ let engine, current, segments, complete, copyTimer, preparing, wordCount, lastCo
 
 localizePage();
 initDisplay(initReader());
+const speakers = initSpeakers(resetEngine, parts => {
+  segments = parts;
+  resetCopy();
+});
 
 const languageName = languageNames(ui);
 
@@ -190,6 +195,7 @@ function message(error) {
 }
 
 function showRecording(file) {
+  speakers.reset();
   complete = false;
   segments = [];
   wordCount = 0;
@@ -205,6 +211,7 @@ function showRecording(file) {
   $('waiting').textContent = strings.waiting;
   $('status').textContent = file ? strings.readAudio : strings.readExample;
   $('statistics').textContent = '';
+  $('statistics').removeAttribute('title');
   $('filename').textContent = file?.name ?? examples[language.value].title + '.opus';
   $('filename').title = $('filename').textContent;
   $('result').classList.toggle('demo', !file);
@@ -227,6 +234,7 @@ async function transcribe(file) {
   let replacing = !$('result').hidden;
   if (replacing) {
     // The previous result stays intact until the worker reads a valid window.
+    speakers.suspend();
     $('player').pause();
     $('again').hidden = $('notice').hidden = true;
     $('stop').hidden = false;
@@ -264,8 +272,10 @@ async function transcribe(file) {
     $('status').replaceChildren(strings.done, length, ...strings.computeTime(result.computeMs));
     const empty = segments.filter(s => !s.text).length;
     if (result.text) {
+      speakers.ready(file, segments);
       $('statistics').textContent = statistics() +
         (empty ? strings.empty + empty : '');
+      $('statistics').title = $('statistics').textContent;
     } else {
       $('waiting').textContent = strings.noSpeech;
     }
@@ -288,7 +298,8 @@ async function transcribe(file) {
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
   } finally {
-    if (!replacing) finishReader(complete ? segments.at(-1)?.end : undefined);
+    if (replacing) speakers.resume();
+    else finishReader(complete ? segments.at(-1)?.end : undefined);
     $('result').classList.remove('processing');
     current = null;
     // Keep consecutive files fast, then free the model and WASM heaps.
@@ -349,6 +360,7 @@ window.addEventListener('drop', event => {
 });
 $('stop').onclick = () => current?.abort();
 $('again').onclick = () => {
+  speakers.reset();
   $('result').hidden = true;
   showRate(0, 0);
   resetReader();
@@ -357,6 +369,7 @@ $('again').onclick = () => {
   window.scrollTo(0, 0);
   $('choose').hidden = backend.disabled = language.disabled = false;
   refreshModel();
+  speakers.refreshCache();
   $('browse').focus({ preventScroll: true });
 };
 

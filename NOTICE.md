@@ -27,10 +27,29 @@ The original notices in the source file `native/NOTICE.md` include Apple's MIT n
 the MLX lane mapping. The pinned checkpoint metadata was consolidated in
 `native/tinyasr_cuda/checkpoint.json` on 2026-12-16.
 
-Neither Git nor the builds include model weights. A runtime download retrieves
-one immutable upstream package. Preserve notices, the license and access to
+Neither Git nor the builds include model weights. Transcription downloads
+one immutable language package. Preserve notices, the license and access to
 corresponding source when redistributing builds. The source for this project is
 [pfrankov/tinyasr-gpu](https://github.com/pfrankov/tinyasr-gpu).
+
+## Optional speaker models
+
+The browser downloads the following files only when speaker labeling is requested.
+The [manifest](https://github.com/pfrankov/tinyasr-gpu/blob/main/web/voice-models.js)
+pins the revisions, sizes and SHA-256 digests. The Rust and WGSL code implements
+the inference graphs directly. The web build contains neither ONNX Runtime nor
+the two checkpoints.
+
+- Voice activity and local speaker tracks use the MIT-licensed
+  [ONNX Community export](https://huggingface.co/onnx-community/pyannote-segmentation-3.0/tree/733a93b6473d019a773298e08cefa686894b1854/onnx)
+  of [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0)
+  by Hervé Bredin and contributors. The file is `onnx/model.onnx`, 5,986,908 bytes.
+- Speaker embeddings use [TitaNet-S Optimized and Tuned](https://huggingface.co/notaneimu/titanet-s-optimized-onnx/tree/283246c06875a204ea6cc47d39576a4c090bbe75),
+  `titanet-s-tuned.onnx`, 23,844,247 bytes. ONNX rewrites and fine-tuning
+  copyright 2026 notaneimu. Derived from [NVIDIA NeMo TitaNet-S 1.19.0](https://catalog.ngc.nvidia.com/orgs/nvidia/nemo/models/titanet_small),
+  copyright NVIDIA Corporation and contributors. See the export's
+  [NOTICE](https://huggingface.co/notaneimu/titanet-s-optimized-onnx/blob/283246c06875a204ea6cc47d39576a4c090bbe75/NOTICE)
+  and [Apache License 2.0](https://huggingface.co/notaneimu/titanet-s-optimized-onnx/blob/283246c06875a204ea6cc47d39576a4c090bbe75/LICENSE).
 
 ## One-hour recordings
 
