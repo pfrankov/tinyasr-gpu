@@ -12,9 +12,9 @@ https://github.com/user-attachments/assets/d0a3ee67-6fd8-4e18-8587-6766ebb54e7e
 
 Check **Audio language**, then **drop audio or video anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
 
-**Speaker detection runs automatically** alongside transcription. One voice gives you plain text with timestamps. For a conversation, names appear after the app has compared voices across the recording. Select a name to rename a speaker, correct a line, add a participant, jump to a first turn or revise the total. Copy and TXT include timestamps and any visible names.
+**Speaker detection runs automatically** alongside transcription. A single voice gives you plain text with timestamps. When the app finds several voices, select the speaker count above the transcript to rename participants, jump to their first lines or adjust the count. Select a name in the text to correct an individual line or add a participant. Copy and TXT include timestamps and any visible names.
 
-The English sample changes readers near `28:18`. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
+In the English sample, select **2 speakers** and then **28:18** to hear the second reader. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
 
 If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
 

@@ -5,7 +5,7 @@ import { strings, ui } from './i18n.js';
 import { maxSpeakers as speakerLimit } from './speaker-groups.js';
 
 const $ = id => document.getElementById(id);
-const restore = $('restoreNames'),
+const manage = $('manageSpeakers'),
   panel = $('speakers'),
   count = $('speakerCount');
 const list = $('speakerList'),
@@ -20,13 +20,14 @@ export function initSpeakers(updateText, refreshModel) {
   const names = new Map();
   const corrections = new Map();
   const label = id => names.get(count.value)?.get(id) || strings.speaker(id);
+  const showNames = () => visible.checked && roster.length > 1;
 
   function suspend() {
     if (panel.matches(':popover-open')) panel.hidePopover();
-    locked = restore.disabled = true;
+    locked = manage.disabled = true;
   }
   function resume() {
-    locked = restore.disabled = false;
+    locked = manage.disabled = false;
   }
   function reset() {
     suspend();
@@ -38,25 +39,24 @@ export function initSpeakers(updateText, refreshModel) {
     count.replaceChildren();
     list.replaceChildren();
     visible.checked = true;
-    restore.hidden = true;
+    manage.hidden = true;
+    manage.querySelector('span').textContent = '';
     $('speakerStatus').textContent = $('speakerTiming').textContent = '';
   }
 
   function render() {
-    const show = visible.checked && roster.length > 1;
-    const parts = show ? labeled : original;
-    restore.hidden = show;
+    const parts = showNames() ? labeled : original;
     replaceTranscript(parts, edit);
     updateText(parts);
   }
   visible.onchange = render;
-  restore.onclick = () => {
-    anchor = restore.getBoundingClientRect();
+  manage.onclick = () => {
+    anchor = null;
   };
 
   function position() {
     if (!panel.matches(':popover-open')) return;
-    const box = anchor || restore.getBoundingClientRect();
+    const box = anchor || manage.getBoundingClientRect();
     panel.style.maxHeight = Math.max(0, innerHeight - 20) + 'px';
     const left = box.left + (box.width - panel.offsetWidth) / 2;
     const top =
@@ -138,7 +138,7 @@ export function initSpeakers(updateText, refreshModel) {
       const option = turn.querySelector('[value="' + id + '"]');
       if (option) option.text = name;
       for (const row of labeled) if (row.speaker === id) row.speakerName = name;
-      if (visible.checked) {
+      if (showNames()) {
         renameSpeaker(id, name);
         updateText(labeled);
       }
@@ -147,8 +147,8 @@ export function initSpeakers(updateText, refreshModel) {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         panel.hidePopover();
-        const button = restore.hidden ? document.querySelector('#text [data-speaker="' + id + '"]') : restore;
-        button?.focus({ preventScroll: true });
+        const button = anchor && document.querySelector('#text [data-speaker="' + id + '"]');
+        (button || manage).focus({ preventScroll: true });
       }
     };
     row.append(input, seek);
@@ -170,9 +170,12 @@ export function initSpeakers(updateText, refreshModel) {
     roster = [...first.keys()].sort((a, b) => a - b);
     list.replaceChildren(...roster.map(id => field(id, first.get(id))));
     list.scrollTop = 0;
-    const summary = strings.detected(roster.length);
+    // The recording has multiple voices. Keep access to Auto even after
+    // manually merging them into a single document or hiding their names.
+    const summary = roster.length > 1 ? strings.detected(roster.length) : strings.speakers;
     $('speakerTitle').textContent = strings.participants + ' · ' + roster.length;
-    restore.title = summary + ' · ' + strings.editSpeakers;
+    manage.querySelector('span').textContent = summary;
+    manage.hidden = false;
     $('speakerStatus').textContent = summary;
     render();
     position();

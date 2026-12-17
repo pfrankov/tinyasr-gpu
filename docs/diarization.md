@@ -4,7 +4,9 @@
 
 The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. No weights load on page open. After the first valid window or an explicit offline download, the browser verifies the language model and two [speaker models](../web/voice-models.js). The speaker models total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
 
-Text appears as it is recognized. Once all voices have been compared, a conversation gets speaker labels. A monologue keeps its original paragraphs and timestamps. Select a name to rename a participant, jump to their first line, revise the count or correct a single line. **New speaker** adds a participant. Returning to **Auto** restores that grouping’s edits. Hide names to recover the original paragraphs, then select **Speakers** to bring them back. Copy and TXT include visible names and always include timestamps.
+Text appears as it is recognized. A monologue keeps its original paragraphs and timestamps without speaker labels or controls. When the app finds multiple voices, a button above the transcript shows the count. Select **2 speakers** in the English sample to see both readers. The timestamps in the list take you to each reader’s first line.
+
+Use the list to edit names or adjust the count. Select a name in the transcript to correct one line or add a **New speaker**. Hiding names restores the original paragraphs and leaves the count button available. If you manually merge the voices into one, select **Speakers** to return to **Auto** with your previous edits. Copy and TXT include visible names and always include timestamps.
 
 ## Combined processing
 

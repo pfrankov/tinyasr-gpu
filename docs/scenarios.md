@@ -71,11 +71,11 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Hold the rest of a 135 s WAV after the first MiB. Run on WebGPU and CPU. | A first ASR paragraph and a speaker analysis result arrive before the remaining bytes are available. Each path reads the WAV once. |
 | Delay speaker downloads until a 351 s recording has been transcribed. | Text and timed export are available while the speaker models are still pending. Releasing the downloads completes the same recording without repeating ASR. |
 | Stop after all words have arrived, or return a damaged speaker checkpoint. | A complete transcript, player, copy and TXT remain usable. The filename has no partial suffix. A subsequent valid recording can label speakers. |
-| Click a name and select a timestamp next to another participant. | The player seeks to that participant’s first line. A paused player stays paused. |
+| Open the English sample on a phone or desktop. Select **2 speakers** above the transcript, then **28:18**. | The list shows both participants and **Auto (2)**. Selecting the second reader’s timestamp moves playback to their first line. A paused player stays paused. |
 | Enter a name, then click a name in the transcript and reassign that one line. | All uses of the edited name update. Only the selected line changes speaker. The same names and timestamps appear in the copy and the downloaded TXT. |
-| Choose **New speaker** for a line and type a name. | A new participant receives just that line. Assigning their last line to another speaker removes the unused manual entry. |
-| Change the expected speaker count and return to Auto. | Regrouping reads no audio, fetches no weights and starts no inference worker. The original grouping and its manual corrections return. |
-| Hide names, then open **Speakers** and show them again. | Original paragraphs and timestamps return while hidden. Names and corrections return when shown. |
+| Choose **New speaker** for a line and type a name. | The count increases by one. Assigning their last line to someone else removes the unused manual entry and updates the count. |
+| Manually select one speaker, edit the name, then use **Speakers** to return to **Auto**. | Merging keeps names out of the transcript, clipboard and TXT. Auto restores the original grouping and corrections without reading audio or rerunning inference. |
+| Hide names, then reopen the speaker count and show them again. | The count remains visible. Original paragraphs and timestamps return while names are hidden. Names and corrections return when shown. |
 | Open another recording. | The previous speaker names, corrections, active analysis and transcript are cleared. No late result can overwrite the new file. |
 | Prepare the standalone app, disconnect and reopen the HTML in the same browser profile. | With both sets of weights saved, transcription and speaker labeling work offline. Removing the speaker cache leaves language packages intact. |
 | Deny IndexedDB or lose WebGPU during embedding extraction. | With storage denied, speaker models work for this tab. Auto completes on CPU. Explicit `webgpu` reports a failure. |

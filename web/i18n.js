@@ -79,8 +79,8 @@ export const strings = {
   detected: n => numbers.format(n) + ' ' + voices[forms.select(n)],
   speakerTime: modelTime,
   speakerInfo: pick(
-    'Speaker detection runs automatically. Names appear only for multiple speakers. Select a name to edit it. On first use, your browser downloads two models from Hugging Face (29.8 MB).',
-    'Голоса определяются автоматически. Имена появляются, если говорят несколько человек. Нажмите на имя, чтобы изменить его. В первый раз браузер скачает две модели с Hugging Face (29,8 МБ).'),
+    'Speaker detection runs automatically. When several people speak, select the speaker count above the transcript to edit names or adjust the count. On first use, your browser downloads two models from Hugging Face (29.8 MB).',
+    'Голоса определяются автоматически. Если говорят несколько человек, нажмите на число голосов над текстом, чтобы изменить имена или количество участников. В первый раз браузер скачает две модели с Hugging Face (29,8 МБ).'),
   forgetSpeakers: pick('Remove speaker models', 'Удалить модели голосов из кеша'),
   detecting: pick('Labeling speakers', 'Разделяем по голосам'),
   closeSpeakers: pick('Close speaker list', 'Закрыть список участников'),

@@ -100,6 +100,12 @@ async function verify(ru) {
   const monologue = () => el('audio').setInputFiles('tests/fixtures/ru.wav');
   const firstName = page.locator('#text .speaker-name').first();
   const speakerPane = () => firstName.click();
+  const manage = page.locator('.tools [popovertarget="speakers"]');
+  const speakerCount = async expected => {
+    const trigger = page.getByRole('button', { name: expected, exact: true });
+    assert.ok(await trigger.isVisible(), 'Missing speaker settings button: ' + expected);
+    assert.equal((await manage.innerText()).trim(), expected);
+  };
   const stop = async () => {
     await el('stop').click();
     await el('again').waitFor();
@@ -158,12 +164,12 @@ async function verify(ru) {
   assert.equal(jobs.filter(t => t === 'packets').length, runs);
   assert.ok(!jobs.includes('voice-reader'));
   assert.ok(jobs.includes('voice-ready'));
-  assert.ok(await el('restoreNames').isHidden());
   const factor = await el('factor').textContent();
   const counters = await el('statistics').textContent();
   const words = await text();
   const labels = await copy();
   if (ru) {
+    assert.ok(await manage.isHidden());
     assert.equal(labels, expected);
     assert.equal(await page.locator('#text .speaker-name').count(), 0);
     assert.equal(await page.locator('#speakerList input').count(), 0);
@@ -178,17 +184,39 @@ async function verify(ru) {
     assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(), 1);
     assert.match(labels, /^\[00:00\] Speaker 1 — /);
     assert.match(labels, /\[28:18\] Speaker 2 — /);
-    await speakerPane();
+    await speakerCount('2 speakers');
+    await manage.click();
     await el('speakers').waitFor();
+    assert.ok(await el('turnEdit').isHidden());
+    assert.equal(await el('speakerCount').locator('option:checked').innerText(), 'Auto (2)');
     assert.equal(await page.locator('#speakerList input').count(), 2);
     timing = await el('speakerTiming').textContent();
     assert.match(timing, /× · (WebGPU|CPU)$/);
+    const second = page.locator('#speakerList button').last();
+    assert.equal(await second.innerText(), '28:18');
+    await second.click();
+    assert.equal(Math.floor((await media())[1]), 28 * 60 + 18);
+    assert.ok((await media())[2]);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await speakerCount('2 speakers');
+    await manage.click();
+    await el('speakers').waitFor();
+    assert.ok(await el('speakers').evaluate(async panel => {
+      // Popover placement runs before the next paint, after beforetoggle.
+      await new Promise(requestAnimationFrame);
+      const box = panel.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+    }));
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1220, height: 800 });
+    await manage.click();
     await page.locator('#speakerList input').first().fill('Павел <QA>');
     await el('closeSpeakers').click();
     assert.match(await copy(), /Павел <QA> — /);
     assert.equal(await page.locator('#text qa').count(), 0);
     await page.locator('#text .speaker-name').first().click();
     await el('turnSpeaker').selectOption('new');
+    await speakerCount('3 speakers');
     const added = page.locator('#speakerList input[data-id="3"]');
     assert.ok(await added.evaluate(x => x === document.activeElement));
     await added.fill('Alex');
@@ -198,6 +226,7 @@ async function verify(ru) {
     assert.equal(revised.split(' Alex — ').length, 2);
     await page.locator('#text .speaker-name').first().click();
     await el('turnSpeaker').selectOption('2');
+    await speakerCount('2 speakers');
     assert.equal(await page.locator('#speakerList input').count(), 2);
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
@@ -205,20 +234,28 @@ async function verify(ru) {
     await el('speakerCount').selectOption('1');
     assert.equal(await page.locator('#speakerList input').count(), 1);
     assert.equal(await page.locator('#text .speaker-name').count(), 0);
+    const merged = await page.locator('#text p').evaluateAll(rows => rows.map(row =>
+      '[' + row.querySelector('time').textContent + '] ' + row.lastElementChild.textContent
+    ).join('\n'));
+    await page.locator('#speakerList input').fill('Solo <QA>');
     await el('closeSpeakers').click();
     const original = await copy();
-    assert.doesNotMatch(original, /Speaker [12]|Павел/);
+    assert.doesNotMatch(original, /Speaker [12]|Павел|Solo <QA>/);
+    assert.equal(original, merged);
+    assert.equal(await save(), original + '\n');
     assert.equal(await text(), words);
-    await el('restoreNames').click();
+    await manage.click();
     await el('speakerCount').selectOption('');
     await el('closeSpeakers').click();
+    await speakerCount('2 speakers');
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
     await speakerPane();
     await el('showSpeakers').uncheck();
     await page.keyboard.press('Escape');
     assert.equal(await copy(), original);
-    await el('restoreNames').click();
+    await speakerCount('2 speakers');
+    await manage.click();
     await el('showSpeakers').check();
     await page.locator('#speakerList button').first().click();
     await el('speakers').waitFor({ state: 'hidden' });
@@ -247,6 +284,7 @@ async function verify(ru) {
     assert.equal(requests, 1);
   }
   await el('again').click();
+  assert.ok(await manage.isHidden());
   await page.locator('details summary').click();
   await el('forgetSpeakers').click();
   await el('forgetSpeakers').waitFor({ state: 'hidden' });

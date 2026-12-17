@@ -219,6 +219,12 @@
             <h2 data-text="transcript"></h2>
             <p id="statistics"></p>
           </div>
+          <button id="manageSpeakers" hidden popovertarget="speakers" aria-haspopup="dialog" data-title="editSpeakers">
+            <svg aria-hidden="true"><use href="#icon-people"/></svg>
+            <span></span>
+            <svg aria-hidden="true"><use href="#icon-down"/></svg>
+          </button>
+          <span class="sr" id="speakerStatus" role="status"></span>
           <div class="find" hidden>
             <svg aria-hidden="true"><use href="#icon-search"/></svg>
             <input id="query" type="search" maxlength="256" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/" data-label="find">
@@ -229,11 +235,6 @@
             <button id="clearQuery" data-label="clearSearch" data-title="clearSearch" hidden><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
           </div>
           <button id="searchAction" data-label="search" aria-controls="query" aria-expanded="false" hidden><svg aria-hidden="true"><use href="#icon-search"/></svg><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
-          <button id="restoreNames" class="link" hidden popovertarget="speakers" data-label="editSpeakers">
-            <svg aria-hidden="true"><use href="#icon-people"/></svg>
-            <span data-text="speakers"></span>
-          </button>
-          <span class="sr" id="speakerStatus" role="status"></span>
           <div class="actions">
             <button id="copy" class="outline" data-title="copyText" data-label="copyText"><svg aria-hidden="true"><use href="#icon-copy"/></svg><span data-text="copy"></span></button>
             <button id="save" class="primary" data-title="saveText" data-label="saveText"><svg aria-hidden="true"><use href="#icon-save"/></svg><span data-text="save"></span></button>
