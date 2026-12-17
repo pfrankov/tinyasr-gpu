@@ -1,6 +1,6 @@
 import { strings, ui } from './i18n.js';
 import { clock } from './export.js';
-import { atTime } from './timing.js';
+import { atTime, cueIndex } from './timing.js';
 import { initPlayer } from './player.js';
 
 const $ = id => document.getElementById(id);
@@ -19,7 +19,7 @@ const player = initPlayer(sync, adjacent, excerpt);
 function excerpt(t) {
   const row = atTime(rows, t);
   if (!row?.words.length) return '';
-  const index = Math.max(0, row.words.findLastIndex(word => word.start <= t));
+  const index = Math.max(0, cueIndex(row.words, t));
   const first = Math.max(0, index - 2);
   const last = Math.min(row.words.length - 1, index + 3);
   return row.text.slice(row.words[first].from, row.words[last].to);
@@ -105,7 +105,7 @@ function sync(t, action) {
 
 function adjacent(t, key) {
   if (!rows.length) return;
-  const index = Math.max(0, rows.findLastIndex(item => item.start <= t));
+  const index = Math.max(0, cueIndex(rows, t));
   const delta = { ArrowLeft:-1, ArrowRight:1, ArrowDown:-1, ArrowUp:1, Home:-rows.length,
     End:rows.length, PageUp:10, PageDown:-10 }[key];
   if (delta !== undefined) return rows[Math.max(0, Math.min(rows.length-1, index+delta))].start;
@@ -196,10 +196,14 @@ function focusStamp(stamp) {
   focus(stamp,0);
 }
 
+export function addWaveform(block) {
+  player.add(block);
+}
+
 export function addWindow(part) {
-  player.add(part);
   if (!part.text) return;
   const item = makeRow(part);
+  rows.push(item);
   pane.append(item.row);
   if (rows.length === 1) arrangeSearch();
   if (pattern) {
@@ -212,19 +216,18 @@ export function addWindow(part) {
   if (item.start <= seconds && seconds < item.end) sync(seconds, 'tick');
 }
 
-function makeRow(part, edit) {
+function makeRow(part) {
   const row = document.createElement('p');
   const stamp = document.createElement('button');
   const time = document.createElement('time');
-  const node = document.createElement('span');
-  const item = { ...part, row, node, stamp };
-  const ix = rows.length;
+  const line = document.createElement('span');
+  const node = document.createElement('bdi');
+  const item = { ...part, row, node, stamp, line };
   stamp.tabIndex = -1;
-  if (!tabStop) focusStamp(stamp);
   stamp.onkeydown = event => {
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
-    const next = rows[ix + (event.key === 'ArrowUp' ? -1 : 1)];
+    const next = rows[rows.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1)];
     if (!next) return;
     follow(false);
     focusStamp(next.stamp);
@@ -237,12 +240,24 @@ function makeRow(part, edit) {
   stamp.setAttribute('aria-label', strings.jump + time.textContent);
   stamp.className = 'stamp';
   stamp.append(time);
-  node.dir = 'auto';
+  line.dir = 'auto';
   render(item);
-  row.append(stamp);
+  line.append(node);
+  row.append(stamp, line);
+  if (!tabStop) focusStamp(stamp);
+  row.addEventListener('click', event => {
+    if (!event.target.closest('button') && !getSelection().isCollapsed) return;
+    const start = event.target.dataset.word;
+    const word = start != null && part.words.find(w => w.from === Number(start));
+    player.seekTo(word ? word.start : part.start);
+  });
+  return item;
+}
+
+function updateSpeaker({ line, stamp }, part, edit) {
+  const button = line.querySelector('.speaker-name');
   if (part.speakerName) {
-    const line = document.createElement('span');
-    const name = document.createElement('button');
+    const name = button ?? document.createElement('button');
     name.className = 'speaker-name';
     name.dataset.speaker = part.speaker;
     name.style.setProperty('--voice', part.speaker - 1);
@@ -257,38 +272,43 @@ function makeRow(part, edit) {
       event.stopPropagation();
       edit(part, name);
     };
-    line.append(name, node);
-    row.append(line);
-  } else row.append(node);
-  row.addEventListener('click', event => {
-    if (!event.target.closest('button') && !getSelection().isCollapsed) return;
-    const start = event.target.dataset.word;
-    const word = start != null && part.words.find(w => w.from === Number(start));
-    player.seekTo(word ? word.start : part.start);
-  });
-  rows.push(item);
-  return item;
+    if (!button) line.prepend(name);
+  } else button?.remove();
 }
 
-// Rebuild only the text. The original ASR windows still own the waveform,
-// the media element, and the seek position. Keep manual reading and search.
+// Speaker grouping can split or merge paragraphs, but most keep their
+// exact clock and words. Patch those rows in place, including during edits.
 export function replaceTranscript(parts, edit) {
-  const top = pane.getBoundingClientRect().top;
+  const top = !following && pane.getBoundingClientRect().top;
   const anchor = !following && rows.find(r => r.row.getBoundingClientRect().bottom >= top + 12);
   const offset = anchor && anchor.row.getBoundingClientRect().top - top;
   const selected = cursor;
   const hadFocus = pane.contains(document.activeElement);
-  const fragment = document.createDocumentFragment();
+  const prior = rows;
+  let next = 0;
+  if (hits[cursor]) render(hits[cursor].item);
+  showWord(current, spoken, false);
+  current?.row.classList.remove('target');
+  if (tabStop) tabStop.tabIndex = -1;
   rows = [];
   hits = [];
   current = spoken = tabStop = null;
   for (const part of parts) {
     if (!part.text) continue;
-    const item = makeRow(part, edit);
-    fragment.append(item.row);
+    while (prior[next]?.start < part.start) prior[next++].row.remove();
+    let item = prior[next];
+    if (item && item.start === part.start && item.end === part.end && item.text === part.text) {
+      next++;
+    } else {
+      item = makeRow(part);
+      pane.insertBefore(item.row, prior[next]?.row ?? null);
+    }
+    rows.push(item);
+    if (!tabStop) focusStamp(item.stamp);
+    updateSpeaker(item, part, edit);
     if (pattern) index(item);
   }
-  pane.replaceChildren(fragment);
+  while (next < prior.length) prior[next++].row.remove();
   cursor = Math.min(selected, hits.length - 1);
   const hit = hits[cursor];
   if (hit) render(hit.item, hit);
@@ -309,8 +329,8 @@ export function visitSpeaker(seconds) {
   player.seekTo(seconds);
 }
 
-export function openReader(file) {
-  player.open(file);
+export function openReader(file, partialSeconds) {
+  player.open(file, partialSeconds);
 }
 
 export function setTotal(duration) {
@@ -402,5 +422,4 @@ export function initReader() {
     const item = current ?? rows.find(item => item.start >= seconds) ?? rows.at(-1);
     scrollToText(item?.node.querySelector('.spoken') ?? item?.row, true, true);
   };
-  return player.paint;
 }

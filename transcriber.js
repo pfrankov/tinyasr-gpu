@@ -33,7 +33,7 @@ export class Transcriber {
     this.#backend = backend;
   }
 
-  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio } = {}) {
+  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform } = {}) {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
@@ -44,9 +44,11 @@ export class Transcriber {
     const fresh = !this.#worker;
     const controller = new AbortController();
     this.#active = { controller };
-    let worker, voices;
+    let worker, voices, textReady = false;
     const preparation = [];
-    const cancel = () => this.close();
+    // After the final ASR window only the voice branch can still be busy.
+    // Tear it down on abort and keep the idle recognizer for the next file.
+    const cancel = () => textReady ? controller.abort() : this.close();
     const { port1, port2 } = new MessageChannel();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
@@ -60,6 +62,10 @@ export class Transcriber {
         worker.onmessage = ({ data }) => {
           try {
             if (data.type === 'error') throw new Error(data.message);
+            if (data.type === 'waveform') {
+              onWaveform(data);
+              return;
+            }
             if (data.type === 'opened') {
               if (!movie) onAudio?.(file);
               else onProgress?.({ type: 'extracting', total: data.total });
@@ -91,8 +97,9 @@ export class Transcriber {
               const finish = extra => resolve({ text: segments.map(s => s.text).filter(Boolean).join(' '),
                 segments, ...metrics, ...extra, totalMs: performance.now() - start });
               if (voices) {
+                textReady = true;
                 onProgress?.({type:'transcribed', ...metrics});
-                voices.then(finish);
+                voices.then(extra => controller.signal.aborted ? reject(controller.signal.reason) : finish(extra));
               } else finish();
             } else {
               onProgress?.(data);
@@ -115,7 +122,7 @@ export class Transcriber {
         port1.onmessage = serve(port1);
         let audioPorts;
         const transfers = [port2];
-        if (movie || diarization ||
+        if (movie || diarization || onWaveform ||
             (this.#backend !== 'cpu' && navigator.gpu && this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
           const filePort = new MessageChannel();
           const control = new MessageChannel();
@@ -142,8 +149,8 @@ export class Transcriber {
             }, start).then(diarization => ({diarization}), speakerError => ({speakerError}));
           }
           helper('features',{input:pcm.port2,output:input.port1});
-          audioPorts = {control:control.port1, input:input.port2};
-          transfers.push(...Object.values(audioPorts));
+          audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
+          transfers.push(control.port1, input.port2);
         }
         worker.postMessage({
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
@@ -151,6 +158,7 @@ export class Transcriber {
         }, transfers);
       });
     } catch (error) {
+      if (textReady && controller.signal.aborted) throw error;
       this.close();
       if (segments.length && parts.length) {
         const end = segments.at(-1).end;

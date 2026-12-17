@@ -23,15 +23,24 @@ export function wordTimes(text, frames, segmenter, start, end) {
   return words;
 }
 
-// Ranges are ordered and disjoint. Gaps (silence, unrecognized windows or a
-// position not yet reached during inference) have no active item.
-export function atTime(items, seconds) {
+// Media elements can report a seek a microsecond below its target. Compare
+// both clocks at the resolution of the decoded audio, including keyboard seeks.
+const sample = t => Math.round(t * 16000);
+
+export function cueIndex(items, seconds) {
+  const position = sample(seconds);
   let lo = 0, hi = items.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (items[mid].start <= seconds) lo = mid + 1;
+    if (sample(items[mid].start) <= position) lo = mid + 1;
     else hi = mid;
   }
-  const item = items[lo - 1];
-  return item && seconds < item.end ? item : null;
+  return lo - 1;
+}
+
+// Ranges are ordered and disjoint. Gaps (silence, unrecognized windows or a
+// position not yet reached during inference) have no active item.
+export function atTime(items, seconds) {
+  const item = items[cueIndex(items, seconds)];
+  return item && sample(seconds) < sample(item.end) ? item : null;
 }

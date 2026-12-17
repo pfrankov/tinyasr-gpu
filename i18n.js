@@ -7,6 +7,7 @@ export function pageLanguage({ languages, language } = {}) {
 export const ui = pageLanguage(globalThis.navigator);
 const pick = (en, ru) => ui === 'ru' ? ru : en;
 const numbers = new Intl.NumberFormat(ui);
+const percent = new Intl.NumberFormat(ui, {style:'percent', roundingMode:'floor'}).format;
 const forms = new Intl.PluralRules(ui);
 const words = pick({ one:'word', other:'words' }, { one:'слово', few:'слова', many:'слов', other:'слова' });
 const voices = pick({ one:'speaker', other:'speakers' }, { one:'голос', few:'голоса', many:'голосов', other:'голоса' });
@@ -58,16 +59,12 @@ export const strings = {
   rateHint: pick('Audio duration divided by time spent running the speech model. Downloads and audio preparation are excluded.',
     'Длительность аудио, делённая на время работы модели. Загрузка и подготовка аудио не учитываются.'),
   transcribing: pick('Transcribing', 'Распознаём'),
+  textReady: pick('Text ready', 'Текст готов'),
+  percent,
   of: pick(' of ', ' из '),
   done: pick('Done', 'Готово'),
-  computeTime(ms) {
-    if (!(ms > 0)) return [];
-    const time = modelTime(ms);
-    const caption = document.createElement('span');
-    caption.className = 'time-caption';
-    caption.textContent = pick('Model time ', ' на распознавание');
-    return pick([' · ',caption,time], [' · ',time,caption]);
-  },
+  modelTime,
+  modelTimeCaption: pick('Model time', 'Время распознавания'),
   wordCount: count => numbers.format(count) + ' ' + words[forms.select(count)],
   speakers: pick('Speakers', 'Голоса'),
   speaker: id => pick('Speaker ', 'Участник ') + id,
@@ -77,12 +74,13 @@ export const strings = {
   firstLine: pick('First line', 'Первая реплика'),
   turnAt: time => pick('Speaker at ', 'Реплика в ') + time,
   detected: n => numbers.format(n) + ' ' + voices[forms.select(n)],
-  speakerTime: modelTime,
   speakerInfo: pick(
-    'Speaker detection runs automatically. Names appear only for multiple speakers. Select a name to edit it. On first use, your browser downloads two models from Hugging Face (29.8 MB).',
-    'Голоса определяются автоматически. Имена появляются, если говорят несколько человек. Нажмите на имя, чтобы изменить его. В первый раз браузер скачает две модели с Hugging Face (29,8 МБ).'),
+    'Speaker detection runs automatically. When several people speak, select the speaker count above the transcript to edit names or adjust the count. On first use, your browser downloads two models from Hugging Face (29.8 MB).',
+    'Голоса определяются автоматически. Если говорят несколько человек, нажмите на число голосов над текстом, чтобы изменить имена или количество участников. В первый раз браузер скачает две модели с Hugging Face (29,8 МБ).'),
   forgetSpeakers: pick('Remove speaker models', 'Удалить модели голосов из кеша'),
   detecting: pick('Labeling speakers', 'Разделяем по голосам'),
+  voiceDownload: pick('Downloading speaker models', 'Загружаем модели голосов'),
+  skipVoices: pick('Stop labeling and keep the transcript', 'Остановить разметку голосов и оставить текст'),
   closeSpeakers: pick('Close speaker list', 'Закрыть список участников'),
   editSpeakers: pick('Edit speaker names and count', 'Изменить имена и число участников'),
   editTurn: pick('Change the speaker for this line', 'Сменить автора реплики'),
@@ -200,8 +198,7 @@ export const strings = {
     'Не удалось запустить обработку. Обновите страницу и повторите попытку.'),
   general: pick('Could not process the recording. Try again or choose another file.',
     'Не удалось обработать запись. Повторите попытку или выберите другой файл.'),
-  progressText: (fraction, size) => pick('Downloading · ', 'Загрузка · ') +
-    fraction.toLocaleString(ui, {style:'percent', roundingMode:'floor'}) + strings.of + size
+  downloading: pick('Downloading', 'Загрузка')
 };
 
 export function localizePage() {
