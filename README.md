@@ -6,13 +6,15 @@ TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool 
 
 ## Instant Voice to Text
 
-Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 30-second recording shows the first model download, an hour of *White Nights* transcribed in English, and a timestamped TXT export. Turn on sound to hear the second reader at `28:18` as the player highlights each word. [Download the MP4 (3.21 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
+Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 32-second recording shows the first model download, an hour of *White Nights* transcribed in English, and a timestamped TXT export. Turn on sound to hear the second reader at `28:18` as the player highlights each word. [Download the MP4 (4.45 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
 
-https://github.com/user-attachments/assets/b675455f-5cff-4382-902f-222f35df96fd
+https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
-The demo runs at normal speed. On this run the speech model processed one hour of audio in 4.2 seconds, **856×** real time. The app calculates the multiplier before rounding the displayed time. The download, audio preparation and speaker analysis are timed separately. [See how long it takes to start reading](docs/verification.md#time-to-text).
+The demo runs at normal speed. On this run the speech model processed one hour of audio in 4.27 seconds, **843×** real time. The app calculates the multiplier before rounding the displayed time. The download, audio preparation and speaker analysis are timed separately. [See how long it takes to start reading](docs/verification.md#time-to-text).
 
 Check **Audio language**, then **drop audio or video anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
+
+Drop another recording directly onto the transcript to replace it. The app stops the current job and opens the new file immediately. If the first audio window is unreadable, the previous transcript stays available. Click the logo or app name to return to the start and release the workers. **New file** keeps the speech model ready for up to a minute between recordings.
 
 **Speaker detection runs automatically** alongside transcription. A single voice gives you plain text with timestamps. When the app finds several voices, select the speaker count above the transcript to rename participants, jump to their first lines or adjust the count. Select a name in the text to correct an individual line or add a participant. Copy and TXT include timestamps and any visible names.
 

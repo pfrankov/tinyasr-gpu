@@ -117,8 +117,8 @@ async function verify(ru) {
       mode = 'slow';
       await monologue();
       await el('voiceWork').waitFor();
-      assert.match(await el('voicePhase').textContent(), /Разделяем по голосам/);
-      assert.equal(await el('voiceShort').innerText(), 'Голоса');
+      assert.match(await el('voicePhase').textContent(), /Загружаем модели голосов/);
+      assert.equal(await el('voiceShort').innerText(), 'Загрузка');
       assert.ok(await el('voiceShort').isVisible());
       assert.match(await el('status').textContent(), /^Текст готов/);
       assert.ok(await el('again').isVisible() && await el('again').isEnabled());

@@ -372,7 +372,7 @@ export function initReader() {
   toggle.onclick = () => find.hidden ? openSearch() : closeSearch();
   $('clearQuery').onclick = clearSearch;
   document.addEventListener('keydown', event => {
-    if (event.key !== '/' || !rows.length || event.defaultPrevented ||
+    if (event.key !== '/' || !rows.length || pane.closest('.replacing') || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.altKey ||
         event.target.closest('#speakers,input,select,textarea,[contenteditable]')) return;
     event.preventDefault();

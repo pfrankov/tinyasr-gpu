@@ -22,6 +22,7 @@
   --accent: light-dark(#393ccc,#afb7ff);
   --tint: light-dark(#e7ebff,#222748);
   --primary: light-dark(#4542ed,#adb4ff);
+  --download: linear-gradient(90deg,var(--accent),light-dark(#8b25c3,#f9aafd),light-dark(#2861f4,#84ecff));
   --hover: light-dark(#3531d8,#c5c9ff);
   --on-primary: light-dark(#fff,#111435);
   --focus: light-dark(#3332d9,#a0caff);
@@ -61,7 +62,8 @@ svg { display: block; flex: none; width: 20px; height: 20px; stroke: currentColo
 .symbols,.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 .header,.brand,.settings,.themes,.themes label,.device,.footline,.privacy,summary,.state,.actions,.tools,.find,.track { display:flex; align-items:center; }
 .header { justify-content:space-between; min-height:92px; flex:none; position:relative; z-index:1; }
-.brand { gap:10px; font-size:1.32rem; font-weight:545; letter-spacing:-.035em; line-height:1.1; white-space:nowrap; }
+.brand { gap:10px; min-height:40px; border-radius:9px; text-align:start; font-size:1.32rem; font-weight:545; letter-spacing:-.035em; line-height:1.1; white-space:nowrap; }
+.brand:hover { color:var(--accent); }
 .brand b { font-weight:750; }
 .brand svg { width:35px; height:35px; stroke:var(--primary); stroke-width:3.85; }
 .brand path { transform-origin:center; animation:bars .77s var(--ease) backwards; }
@@ -124,6 +126,17 @@ body:has(#choose:not([hidden])) { overflow-x:clip; }
 #browse:hover:enabled svg { animation:upload .52s var(--ease); }
 .storage { display:flex; grid-column:1/-1; justify-content:center; align-items:center; color:var(--quiet); font-size:.835rem; font-weight:460; min-height:24px; flex-wrap:wrap; gap:0 13px; padding-inline:3px; }
 .storage .link { min-height:24px; font-size:inherit; }
+.model:has(#browse:disabled) #modelStatus { position:relative; }
+.model:has(#browse:disabled) #modelStatus::after {
+  content:"";
+  position:absolute;
+  inset:auto 0 -4px;
+  height:3px;
+  border-radius:3px;
+  background:var(--download);
+  transform-origin:left;
+  transform:scaleX(var(--received,0));
+}
 /* A file can land anywhere, including the toolbar or a previous result. */
 .drag-cue { position:fixed; inset:0; background:radial-gradient(ellipse 74% 70% at 50% 50%,var(--paper) 12%,color-mix(in srgb,var(--paper) 84%,transparent) 54%,color-mix(in srgb,var(--tint) 57%,transparent)); backdrop-filter:blur(21px); color:var(--ink); z-index:6; pointer-events:none; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:10px; padding:28px; text-align:center; animation:enter .23s var(--ease); }
 .drag-cue::before { content:""; position:absolute; inset:13px; border-radius:32px; box-shadow:inset 0 0 0 2px var(--primary),inset 0 0 62px color-mix(in srgb,var(--primary) 26%,transparent); }
@@ -194,8 +207,7 @@ body:has(#result:not([hidden])) :is(#stars,#ripples) path:last-child { animation
 #result:lang(ru) { --byline:10.75rem; }
 #result > :not(.document) { flex:none; }
 
-/* Only the measured waveform and progress change. Reserve the same space
-   for the download and the model speed before either number is available. */
+/* Reserve one slot for download progress and measured speed. */
 #timeline {
   --digits:clamp(4.25rem,7.15vw,6.25rem);
   --play:56px;
@@ -205,6 +217,7 @@ body:has(#result:not([hidden])) :is(#stars,#ripples) path:last-child { animation
   grid-template-rows:62px 52px;
   align-items:center;
   position:relative;
+  isolation:isolate;
   row-gap:20px;
   border-radius:24px;
   padding:30px 0 30px var(--inset);
@@ -217,6 +230,7 @@ body:has(#result:not([hidden])) :is(#stars,#ripples) path:last-child { animation
   box-shadow:inset 0 0 0 1px light-dark(#20297021,#ffffff17);
 }
 .description { grid-area:title; min-width:0; padding-right:12px; }
+.replacing #timeline > :not(.description),.replacing #engine,.replacing .document,.replacing #playError { visibility:hidden; }
 #filename { font-size:clamp(1.5rem,2.28vw,1.92rem); font-weight:600; letter-spacing:-.044em; overflow:hidden; text-overflow:ellipsis; line-height:1.2; outline:none; white-space:nowrap; }
 #filename span,.full-length { display:none; }
 .state { --space:22px; margin-top:6px; column-gap:var(--space); font-size:.85rem; color:var(--quiet); line-height:1.35; overflow:hidden; }
@@ -258,12 +272,58 @@ body:has(#result:not([hidden])) :is(#stars,#ripples) path:last-child { animation
 .comparison,#transferSize { display:flex; align-items:center; gap:6px; color:var(--ink); font-size:.96rem; font-weight:550; white-space:nowrap; }
 .comparison svg { width:21px; height:20px; color:var(--quiet); }
 #transferSize { font-size:.86rem; }
+#transfer { border-radius:inherit; color:var(--ink); }
+#downloadLight { display:none; }
+/* Two soft pools of light cross behind the real byte count. Hiding this
+   element cancels both animations and drops their compositing layers. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  #downloadLight:not([hidden]) {
+    display:block;
+    position:absolute;
+    inset:0;
+    z-index:-1;
+    overflow:clip;
+    border-radius:inherit;
+    pointer-events:none;
+    mask-image:radial-gradient(ellipse 19% 73% at 85% 50%,#0004 0%,#0007 44%,#000 92%);
+  }
+  #downloadLight::before,#downloadLight::after {
+    content:"";
+    position:absolute;
+    width:65%;
+    height:160%;
+    right:-12%;
+    top:-30%;
+    background:
+      radial-gradient(ellipse 26% 8% at 53% 60%,light-dark(#fff9,#9deaff94),transparent),
+      radial-gradient(ellipse 41% 20% at 51% 60%,light-dark(#83ddffba,#287affad),transparent),
+      radial-gradient(ellipse 41% 39% at 54% 62%,light-dark(#9581ff77,#5538ff8a),transparent);
+    animation:tide 4.6s ease-in-out infinite alternate;
+  }
+  #downloadLight::after {
+    background:
+      radial-gradient(ellipse 19% 6% at 48% 34%,light-dark(#fff9,#ffd89f9c),transparent),
+      radial-gradient(ellipse 32% 15% at 46% 34%,light-dark(#ff9beec2,#ff369195),transparent),
+      radial-gradient(ellipse 43% 33% at 47% 36%,light-dark(#ba92ff99,#b838ef99),transparent);
+    animation:halo 3.8s -1.4s ease-in-out infinite alternate;
+  }
+  @keyframes tide {
+    from { transform:translate(-18%,12%) rotate(-23deg); opacity:.8; }
+    to { transform:translate(11%,-16%) rotate(28deg); opacity:1; }
+  }
+  @keyframes halo {
+    from { transform:translate(18%,1%) rotate(-37deg); opacity:1; }
+    to { transform:translate(-12%,18%) rotate(17deg); opacity:.64; }
+  }
+}
 #multiplier,#manageSpeakers { animation:appear .14s ease-out; }
 @keyframes appear { from { opacity:.68; } }
 progress { position:absolute; bottom:0; left:var(--inset); appearance:none; overflow:hidden; border:0; border-radius:4px; height:3px; width:calc(100% - 2 * var(--inset)); background:var(--line); }
 progress::-webkit-progress-bar { background:var(--line); }
 progress::-webkit-progress-value { background:var(--primary); border-radius:4px; }
 progress::-moz-progress-bar { background:var(--primary); }
+#transfer:not([hidden]) ~ progress::-webkit-progress-value { background:var(--download); }
+#transfer:not([hidden]) ~ progress::-moz-progress-bar { background:var(--download); }
 progress:indeterminate,#result:not(.processing) progress { display:none; }
 
 #back { grid-area:back; }
@@ -578,6 +638,8 @@ body:has(#speakers:popover-open) #manageSpeakers svg:last-child { transform:rota
   #filename { font-size:1.28rem; }
   .state { max-width:100%; row-gap:0; font-size:.775rem; margin-top:5px; }
   .measure { gap:5px; font-size:.75rem; }
+  #downloadLight:not([hidden]) { mask-image:radial-gradient(ellipse 29% 40% at 73% 27%,#0004 0%,#0008 55%,#000 94%); }
+  #downloadLight::before,#downloadLight::after { width:90%; height:80%; right:-17%; top:-9%; }
   .comparison,#transferSize { font-size:.785rem; gap:4px; }
   .comparison svg { width:17px; height:16px; }
   .above button { padding-inline:11px; gap:6px; font-size:.83rem; min-height:40px; }

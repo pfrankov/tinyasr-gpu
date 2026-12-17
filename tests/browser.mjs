@@ -176,6 +176,17 @@ async function partialExport() {
     const rows = await page.locator('#text p span').allTextContents();
     assert.ok(rows.length && rows[0].startsWith('Стоит уделить полчаса'));
     await savePartial(page, 'Встреча-часть.txt', rows);
+    // A new drop also takes priority while there are visible words and ASR
+    // is still running. No intermediate click on Stop or New file.
+    await page.locator('#text').drop({files:{name:'long.wav',mimeType:'audio/wav',buffer:data}});
+    await page.locator('#filename').filter({hasText:'long.wav'}).waitFor();
+    await page.locator('#text p').first().waitFor();
+    assert.ok(await page.locator('#stop').isVisible());
+    await page.locator('#text p').first().drop({files:'tests/fixtures/ru.wav'});
+    await page.locator('#filename').filter({hasText:'ru.wav'}).waitFor();
+    await waitForResult(page);
+    assert.equal(await page.locator('#text p span').textContent(),EXPECTED);
+    assert.ok(await page.locator('#notice').isHidden());
     console.log('Partial TXT after cancellation passed');
   } finally {await page.close();}
 }

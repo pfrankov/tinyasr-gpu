@@ -27,7 +27,9 @@ try {
   await page.route(model.url, async route => {
     requests++;
     await permit.promise;
-    await reply(route, await archive(model));
+    await reply(route, await archive(model)).catch(e=>{
+      if (!route.request().failure()) throw e;
+    });
   });
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const at = s => page.locator(s);
@@ -50,12 +52,13 @@ try {
   await drop('#title', [wav('one.wav'),wav('two.wav')]);
   assert.ok(await at('#problem').isVisible());
   assert.equal(requests,0);
-  await drop('.brand', wav('окно.wav'));
-  await at('#stop').waitFor();
-  await drop('#filename', wav('занято.wav'));
+  await Promise.all([page.waitForRequest(model.url), drop('.brand', wav('окно.wav'))]);
   assert.equal(await at('#filename').textContent(),'окно.wav');
+  await Promise.all([page.waitForRequest(model.url), drop('#filename', wav('замена.wav'))]);
+  assert.equal(await at('#filename').textContent(),'замена.wav');
   permit.resolve();
   await waitForResult(page, { timeout:120000 });
+  assert.equal(await at('#filename').textContent(),'замена.wav');
   const text = await at('#text p span').textContent();
   assert.match(text,/необычной деревне/);
   const src = await at('#player').getAttribute('src');
@@ -76,6 +79,39 @@ try {
   const keep = await at('#player').getAttribute('src');
   const previousRate = await at('#factor').textContent();
   assert.match(previousRate,/×$/);
+  // Block the worker's first actual read. A drop must give immediate feedback,
+  // even before the browser knows whether it can open the new recording.
+  await page.evaluate(() => {
+    const slice = File.prototype.slice;
+    const gate = Promise.withResolvers();
+    window.restoreRead = () => { File.prototype.slice = slice; gate.resolve(); };
+    File.prototype.slice = function(...args) {
+      const part = slice.apply(this,args);
+      if (this.name === 'slow.wav' || this.name === 'unknown.bin') {
+        const read = part.arrayBuffer.bind(part);
+        part.arrayBuffer = () => gate.promise.then(read);
+      }
+      return part;
+    };
+  });
+  await drop('#query', wav('slow.wav'));
+  await at('#result.replacing #filename').waitFor();
+  assert.equal(await at('#filename').innerText(),'slow.wav');
+  assert.match(await at('#phase').innerText(),/Читаем запись/);
+  assert.ok(await at('#stop').isVisible() && await at('#save').isHidden());
+  await page.keyboard.press('Space');
+  assert.equal(await page.evaluate(()=>previewOnly.starts),0);
+  await at('#stop').click();
+  await waitForResult(page);
+  // A file with no MIME information needs a header probe before its worker
+  // starts. Stop must still work without waiting for a stalled read.
+  await drop('#text', {...wav('unknown.bin'), mimeType:'application/octet-stream'});
+  await at('#result.replacing #filename').waitFor();
+  await at('#stop').click();
+  await waitForResult(page,{timeout:3000});
+  await page.evaluate(()=>window.restoreRead());
+  assert.equal(await at('#filename').textContent(),'на текст.wav');
+  assert.equal(await at('#player').getAttribute('src'),keep);
   await drop('#text', {name:'bad.wav',mimeType:'audio/wav',buffer:Buffer.from('broken wave')});
   await waitForResult(page);
   assert.match(await at('#notice').textContent(), /Предыдущая расшифровка сохранена/);
@@ -87,6 +123,20 @@ try {
   await drop('#timeline', { name:'empty.wav', mimeType:'audio/wav', buffer:Buffer.alloc(0) });
   assert.ok(await at('#notice').isVisible());
   assert.equal(await at('#text p span').textContent(),text);
+  // Dispatch in one turn so both later drops see the same pending abort.
+  await page.evaluate(async () => {
+    const recording = await (await fetch(document.getElementById('player').src)).blob();
+    for (const name of ['first.wav','second.wav','last.wav']) {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([recording],name,{type:'audio/wav'}));
+      window.dispatchEvent(new DragEvent('drop',{dataTransfer,cancelable:true}));
+    }
+  });
+  await at('#filename').filter({hasText:'last.wav'}).waitFor();
+  await waitForResult(page);
+  assert.equal(await at('#filename').textContent(),'last.wav');
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.ok(await at('#notice').isHidden());
   await at('#again').click();
   await drop('footer', wav('подвал.wav'));
   await waitForResult(page);
@@ -115,10 +165,18 @@ try {
   assert.equal(await at('#filename').textContent(),'офлайн.wav');
   assert.equal(await at('#text p span').textContent(),text);
   assert.equal(page.workers().length,2);
-  assert.equal(requests,1);
+  assert.equal(requests,2,'one interrupted download, one successful download and no cache misses');
   assert.equal(await page.evaluate(()=>previewOnly.starts),0);
+  const active = page.workers();
+  const source = await at('#player').getAttribute('src');
+  await Promise.all([...active.map(w=>w.waitForEvent('close',{timeout:5000})),at('#home svg').click()]);
+  await at('#browse').waitFor();
+  assert.equal(page.workers().length,0);
+  assert.ok(await page.evaluate(url=>previewOnly.revoked.includes(url),source));
+  assert.equal(await at('#text p').count(),0);
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'browse');
   assert.deepEqual(failures,[]);
-  console.log(browser.version(),'Nested drag, multiple files, header, busy protection, replacement, empty file, footer, idle release and offline restart passed.');
+  console.log(browser.version(),'Active replacement, slow input, recovery, idle release, offline restart and logo cleanup passed.');
 } finally {
   await browser.close();
   server.close();

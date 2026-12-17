@@ -96,6 +96,7 @@ export const strings = {
   voiceCacheError: pick('Could not prepare the speaker models from Hugging Face. Speech recognition is available.',
     'Не удалось подготовить модели голосов с Hugging Face. Распознавание речи доступно.'),
   empty: pick(' · Segments without text — ', ' · Фрагментов без текста — '),
+  home: pick('Instant Voice to Text — Back to start', 'Instant Voice to Text — На главную'),
   again: pick('New file', 'Другой файл'),
   stop: pick('Stop', 'Остановить'),
   stopped: pick('Stopped', 'Остановлено'),

@@ -52,7 +52,13 @@ export class Transcriber {
     const { port1, port2 } = new MessageChannel();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const [runtime, movie] = await Promise.all([prepareRuntime(controller.signal), isMovie(file)]);
+      // Blob.arrayBuffer() cannot be interrupted. A slow four-byte format
+      // probe must not hold up cancellation or launch a worker after it.
+      const cancelled = new Promise((_, reject) => { this.#active.reject = reject; });
+      const [runtime, movie] = await Promise.race([
+        Promise.all([prepareRuntime(controller.signal), isMovie(file)]),
+        cancelled
+      ]);
       controller.signal.throwIfAborted();
       worker = this.#worker ??= new Worker(runtime.worker);
       return await new Promise((resolve, reject) => {

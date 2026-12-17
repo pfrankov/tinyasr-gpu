@@ -22,11 +22,15 @@ export async function check(data, size, sha) {
 export async function readExact(stream, size, signal, progress) {
   const bytes = new Uint8Array(size);
   const reader = stream.getReader();
+  const cancel = () => reader.cancel().catch(() => {});
+  signal?.addEventListener('abort', cancel, { once:true });
   let offset = 0;
   try {
     while (true) {
       signal?.throwIfAborted();
       const { done, value } = await reader.read();
+      // Abort can race a queued chunk or resolve an outstanding read as done.
+      signal?.throwIfAborted();
       if (done) break;
       if (offset + value.byteLength > size) throw Error('Oversized model response');
       bytes.set(value, offset);
@@ -36,21 +40,23 @@ export async function readExact(stream, size, signal, progress) {
     if (offset !== size) throw Error('Truncated model response');
     return bytes;
   } finally {
-    await reader.cancel().catch(() => {});
+    signal?.removeEventListener('abort', cancel);
+    await cancel();
     reader.releaseLock();
   }
 }
 
 export async function download(spec, signal, progress) {
   const timeout = AbortSignal.timeout(180000);
+  const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetch(spec.url, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal: active,
     credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
     // Pinned Hugging Face files resolve to signed, short-lived CDN URLs.
     redirect: spec.url.startsWith('https://huggingface.co/') ? 'follow' : 'error'
   });
   if (response.status !== 200 || !response.body) throw Error(`Model download failed (HTTP ${response.status})`);
-  return readExact(response.body, spec.gzipSize ?? spec.size, signal, progress);
+  return readExact(response.body, spec.gzipSize ?? spec.size, active, progress);
 }
 
 export async function unpack(spec, compressed, signal) {

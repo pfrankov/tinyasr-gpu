@@ -53,3 +53,29 @@ test('truncated, modified and oversized data cannot become model files', async (
   await assert.rejects(unpack({...entry,gzipSha256:'0'.repeat(64)},gz),/SHA-256/);
   await assert.rejects(unpack(entry,gz,AbortSignal.abort()),{name:'AbortError'});
 });
+
+test('aborting a blocked model read cancels the source and ignores queued progress', async () => {
+  const abort = new AbortController();
+  const steps = [];
+  let cancelled = false, source;
+  const input = new ReadableStream({
+    start(c) { source = c; },
+    cancel() { cancelled = true; }
+  });
+  const pending = readExact(input, 4, abort.signal, n=>steps.push(n));
+  // A chunk can already have resolved the pending read in the same turn.
+  source.enqueue(new Uint8Array(2));
+  abort.abort();
+  await assert.rejects(pending, {name:'AbortError'});
+  assert.deepEqual(steps, []);
+  assert.ok(cancelled && !input.locked);
+
+  const stalled = new ReadableStream({cancel() { cancelled = true; }});
+  cancelled = false;
+  const controller = new AbortController();
+  const waiting = readExact(stalled, 4, controller.signal);
+  controller.abort();
+  assert.ok(cancelled);
+  await assert.rejects(waiting, {name:'AbortError'});
+  assert.ok(!stalled.locked);
+});

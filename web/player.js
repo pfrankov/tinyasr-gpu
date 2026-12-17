@@ -236,7 +236,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     if (playing && !document.hidden) frame = requestAnimationFrame(tick);
   });
   document.addEventListener('keydown', event => {
-    if (!url || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
+    if (!url || timeline.closest('.replacing') || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey ||
         event.target.closest('#text,input,button,select,textarea,[contenteditable]')) return;
     if (event.code === 'Space') {
       event.preventDefault();
@@ -303,7 +303,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     $('length').textContent = '—:—';
     $('previewTime').textContent = $('previewWords').textContent = '';
     indicate(0);
-    paint();
+    $('waveBars').removeAttribute('d');
   }
 
   return {

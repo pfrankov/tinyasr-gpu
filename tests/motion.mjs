@@ -4,12 +4,13 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubAppModels, waitForResult } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
 const { server, url } = await serve();
 const issues = [];
+const speech = Promise.withResolvers(), voices = Promise.withResolvers();
 try {
   const page = await browser.newPage({ locale:'ru-RU', viewport:{width:1366,height:840}, reducedMotion:'no-preference' });
   await page.addInitScript(silentMedia);
@@ -30,7 +31,11 @@ try {
     };
   });
   page.on('pageerror',e=>issues.push(e.message));
-  await stubAppModels(page,spec('ru'));
+  const model = spec('ru');
+  await stubAppModels(page,model);
+  // Let the voice model reach the device while the speech download is stalled.
+  await page.route(model.url,async r=>{await speech.promise; await r.fallback();});
+  for (const url of voiceUrls) await page.route(url,async r=>{await voices.promise; await r.fallback();});
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const sampled = () => page.evaluate(() => window.lightFrames);
   const settled = async () => {
@@ -49,6 +54,24 @@ try {
   const resumed = await sampled();
   await page.waitForFunction(n=>window.lightFrames>n+3,resumed);
   await page.locator('#example').click();
+  const glow = page.locator('#downloadLight');
+  await glow.waitFor();
+  const animations = () => glow.evaluate(el=>el.getAnimations({subtree:true}).length);
+  assert.ok(await animations()>0);
+  assert.equal(await page.locator('#received').textContent(),'0 %');
+  assert.ok(await page.locator('#multiplier').isHidden());
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await animations(),0);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await glow.waitFor();
+  assert.ok(await animations()>0);
+  await settled();
+  assert.deepEqual(await page.locator('#lights').evaluate(el=>[el.width,el.height]),[0,0]);
+  voices.resolve();
+  await glow.waitFor({state:'hidden'});
+  assert.ok(await page.locator('#transfer').isVisible());
+  assert.equal(await animations(),0);
+  speech.resolve();
   await page.locator('#text p').first().waitFor({timeout:120000});
   assert.equal(await page.locator('#result canvas').count(),0);
   assert.equal(await page.evaluate(()=>document.getAnimations().filter(a=>
@@ -77,12 +100,22 @@ try {
   const follow = await page.locator('#follow').boundingBox();
   const text = await page.locator('#text').boundingBox();
   assert.ok(follow.y>=text.y+text.height && follow.y+follow.height<=568,JSON.stringify({text,follow}));
-  await page.locator('#again').click();
+  const workers = page.workers();
+  const urlBefore = await page.locator('#player').getAttribute('src');
+  await Promise.all([...workers.map(w=>w.waitForEvent('close',{timeout:5000})),page.locator('#home span').click()]);
+  await page.locator('#browse').waitFor();
+  assert.equal(page.workers().length,0);
+  assert.equal(await page.locator('#player').getAttribute('src'),null);
+  assert.ok(await page.evaluate(url=>previewOnly.revoked.includes(url),urlBefore));
+  assert.equal(await page.locator('#waveBars').getAttribute('d'),null);
+  assert.equal(await animations(),0);
   const count = await sampled();
   await page.waitForFunction(n=>window.lightFrames>n+3,count);
   assert.deepEqual(issues,[]);
-  console.log('Home lights, reduced motion, zero animation frame requests during transcription, seek, rotation and follow passed.');
+  console.log('Download lights stop before voice inference. Home, reduced motion, playback, worker and audio cleanup passed.');
 } finally {
+  voices.resolve();
+  speech.resolve();
   await browser.close();
   server.close();
 }
