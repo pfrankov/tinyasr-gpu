@@ -6,7 +6,7 @@ Measurements from December 16–17, 2026 and the separately identified reference
 | --- | --- |
 | Combined ASR and speaker analysis | [MP4, Opus, first text and full-call timings](diarization.md#combined-processing) · [Per-run CSV](combined-runs.csv) |
 | Speaker diarization in the browser | [MacBook Pro, Windows with RTX 4090 and meeting accuracy](diarization.md) · [Raw timings](diarization-runs.csv) · [Per-recording error rates](diarization-quality.csv) |
-| Browser on MacBook Pro M4 Pro | [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
+| Browser on MacBook Pro M4 Pro | [Time to readable text](#time-to-text) · [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
 | Browser on Windows with RTX 4090 | [Chrome, Edge and CPU](#browser-windows) · [Stage timings](#profile) · [Multi-file batches](#browser-corpora) |
 | Native on MacBook Pro M4 Pro | [MLX, Metal and Core ML](#native-macbook) · [Rust CLI](#rust-cli) |
 | Native on Windows with RTX 4090 | [CUDA in WSL2](#native-cuda) · [DirectX 12 and Vulkan](#rust-cli) |
@@ -211,9 +211,29 @@ The table gives medians of three calls, except the hour on CPU, which had one ca
 
 Chrome reported 12 logical cores and 16 GB via its browser memory hint, allowing six CPU workers. Firefox supplied no memory hint and used two workers. On the later build, one Chrome worker took 5.68 and 5.71 s for the two-minute WAV. Six workers on the Russian hour used roughly 1.36 GiB of WASM linear memory, measured by summing `memory.buffer.byteLength` after recognition. Process memory differs.
 
+<a id="time-to-text"></a>
+## Time to readable text in Instant Voice to Text
+
+Chrome 159 on the MacBook Pro M4 Pro, WebGPU, 1280 × 720, normal motion, playback paused. Both one-hour examples used automatic speaker analysis. Each number is the median wall time in seconds from the sample click to a DOM update across four warm runs. The [20 individual runs](browser-ui.csv) include the first run for each combination as run 0. Those four startup runs use locally supplied model archives and are excluded from the medians.
+
+| Recording | Build | First paragraph | Seven paragraphs | New file available | Labels complete |
+| --- | --- | ---: | ---: | ---: | ---: |
+| English | Preview | 0.151 | 2.674 | 7.924 | 7.924 |
+| English | Early text | 0.121 | 0.286 | 6.276 | 7.911 |
+| Russian | Preview | 0.143 | 2.571 | 7.873 | 7.873 |
+| Russian | Early text | 0.165 | 0.395 | 6.396 | 7.786 |
+
+The preview sent one segment, then up to 96, and waited for labels before enabling **New file**. The new build sends one segment, then up to eight, then full batches. It enables **New file** as soon as recognition finishes. Seven paragraphs provide a fixed reading sample across runs. The first paragraph varied and the total time changed little. Downloads, UI timing and speaker work remain outside the displayed ASR multiplier.
+
+The final TXT hashes matched across all ten runs per language, with 274 lines in English and 277 in Russian. Neither build requested animation frames or called `putImageData` during unattended processing. These counters measure page activity and cannot estimate GPU utilization. See [how to measure the current build](benchmarks.md#reading-latency).
+
 <a id="long-files"></a>
 ## Long files and export
 
+- `node tests/motion.mjs` checks the opening lights with normal and reduced motion. During unattended recognition it verifies zero new animation frame requests, zero canvas image writes and no looping CSS animation. It also checks the waveform and distant seeks after a viewport change.
+- `node tests/processing.mjs` checks the visible stage, percentage, time range and speed while deliberately delaying the model and audio reads. Only stage changes enter the live region.
+- `node --test tests/waveform.test.mjs` counts accesses to waveform data for a simulated five-hour stream without a known duration. `node tests/streaming.mjs` compares each early waveform with its later transcript segment on CPU and automatic backends.
+- `node tests/speaker-web.mjs` checks speaker counts, editing, mobile controls, playback and exports. In the English sample, selecting the second reader seeks to `28:18` and keeps **Speaker 2** highlighted after the media element reports its final position. The UI matches cues on the 16 kHz sample clock to account for browser rounding.
 - `make test-video` checks MP4 and QuickTime MOV in the app, the standalone file and the SDK. The generated files cover H.264, HEVC, AAC-LC, Apple Lossless, PCM24, MP4 fragments with explicit and implicit offsets, a fragment timestamp gap, a delayed sound track and two audio tracks. It checks the waveform clock, muted native playback, search, copy, TXT, speaker analysis, unsupported sound and a video with no audio. See [the test](../tests/video.mjs).
 - `node tests/streaming.mjs` holds a 135-second WAV after 1 MiB until both ASR and voice models produce a result. The reader consumed exactly 4,320,044 bytes in reads of at most 512 KiB in Chrome on macOS and Windows and in Playwright WebKit and Firefox on macOS. A separate test holds the speaker weights until ASR has completed a 351-second WAV.
 - The [64-bit chunk tests](../tests/movie.test.mjs) cover offsets above 4 GiB, backwards physical seeks, truncated headers and overlapping ranges. In Chrome 159 on the M4 Pro, a one-hour MP4 with a sparse gap (4,535,517,684 logical bytes) and a second, fully populated H.264 video (4,641,252,315 bytes, 10.24 Mb/s video) produced the same text, word timing and speaker hashes as the 240 MB MP4 with identical AAC packets. Two warm SDK calls on the full file in the initial and repeat series took 5.876 s and 9.202 s, with the first words at 127 ms and 171 ms respectively. This local-file run could benefit from the OS disk cache.
@@ -285,6 +305,8 @@ PAGE_LANGUAGE=en BROWSER=firefox node tests/long.mjs --example
 STANDALONE=1 REQUIRE_WEBGPU=1 node tests/long.mjs --example --example meeting.wav meeting.m4a
 CHROME_CHANNEL=chrome make test-gpu
 ```
+
+`tests/long.mjs` reports `latencyMs` from the sample click or file selection to the first paragraph (`firstRow`), seven paragraphs (`sevenRows`), the next-file control (`newFile`) and completion of both models (`finished`). These wall times measure DOM updates, including startup and any waits. They do not enter the model speed. Repeat `--example` in one invocation to compare cold and warm runs.
 
 Use your own files for `meeting.wav` and `meeting.m4a`. For the full catalog, supply one `CODE.wav` per language code in [the catalog](../native/tinyasr_cuda/checkpoint.json) and one directory of pinned `*.tzf.gz` archives. The checks require matching transcripts and backend selection, and reject repeated requests for the same package.
 

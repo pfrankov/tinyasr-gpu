@@ -1,6 +1,6 @@
 import { initDisplay } from './display.js';
 import { initSpeakers } from './speakers.js';
-import { initReader, addWindow, resetReader, openReader, setTotal, finishReader } from './reader.js';
+import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader } from './reader.js';
 import { bytes } from './resource.js';
 import {
   Transcriber, languages, modelFor, modelState, prepareModel, forgetModel,
@@ -18,10 +18,12 @@ const backend = $('backend');
 const language = $('language');
 const cue = document.querySelector('.drag-cue');
 const progress = $('progress');
+const voiceWork = $('voiceWork');
 let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
 
 localizePage();
-initDisplay(initReader());
+initReader();
+initDisplay();
 const speakers = initSpeakers(parts => {
   segments = parts;
   resetCopy();
@@ -40,7 +42,7 @@ for (const [value, label] of labels) {
 
 const mb = (bytes, maximumFractionDigits = 1) =>
   (bytes / 1e6).toLocaleString(ui, { maximumFractionDigits }) + strings.mb;
-const progressText = ({ loaded, total }) => strings.progressText(loaded / total, mb(total));
+const downloadSize = ({ loaded, total }) => strings.percent(loaded / total) + strings.of + mb(total);
 
 function showExample(code) {
   const sample = examples[code];
@@ -95,7 +97,8 @@ $('prepare').onclick = async () => {
   let preparingVoices = false;
   try {
     const options = { signal: preparing.signal, onProgress: data => {
-      $('modelStatus').textContent = data.type === 'download' ? progressText(data) : strings.verifying;
+      $('modelStatus').textContent = data.type === 'download' ?
+        strings.downloading + ' · ' + downloadSize(data) : strings.verifying;
     } };
     await prepareModel(language.value, options);
     preparingVoices = true;
@@ -143,8 +146,10 @@ function append(part) {
   wordCount += part.words.length;
   addWindow(part);
   if (!part.text) return;
-  $('copy').disabled = $('save').disabled = false;
-  $('waiting').hidden = true;
+  if (!$('waiting').hidden) {
+    $('copy').disabled = $('save').disabled = false;
+    $('waiting').hidden = true;
+  }
 }
 
 function showRate(audioSeconds, computeMs) {
@@ -152,38 +157,57 @@ function showRate(audioSeconds, computeMs) {
   const box = $('multiplier');
   box.hidden = !value;
   $('factor').textContent = value;
+  box.classList.toggle('wide', value.length > 5);
+  if (!value) {
+    $('audioAmount').textContent = $('modelTime').textContent = '';
+    return;
+  }
+  $('audioAmount').textContent = audioSeconds === 3600 ? strings.hour :
+    audioSeconds < 60 ? strings.modelTime(audioSeconds * 1000) : clock(audioSeconds);
+  $('modelTime').textContent = strings.modelTime(computeMs);
+}
+
+// Only phase changes belong in the live region. Keep fast counters readable
+// on demand without repeatedly interrupting someone reading the transcript.
+function setStatus(phase, detail = '') {
+  if ($('phase').textContent !== phase) $('phase').textContent = phase;
+  if ($('detail').textContent !== detail) $('detail').textContent = detail;
 }
 
 function handleProgress(data) {
   if (data.type === 'download') {
     progress.value = data.loaded / data.total;
-    $('status').textContent = progressText(data);
+    setStatus(strings.downloading, ' · ' + downloadSize(data));
     return;
   }
   if (data.type === 'verifying' || data.type === 'loading') {
     progress.removeAttribute('value');
-    $('status').textContent = data.type === 'loading' ? strings.loading :
-      data.cached ? strings.cached : strings.downloaded;
+    setStatus(data.type === 'loading' ? strings.loading : data.cached ? strings.cached : strings.downloaded);
+    return;
+  }
+  if (data.type === 'extracting') {
+    setStatus(strings.extracting);
     return;
   }
   if (data.type === 'ready') {
     showEngine(data);
     setTotal(data.total);
+    setStatus(strings.transcribing);
+    if (data.total > 0) progress.value = 0;
+    return;
   }
-  if (data.type === 'segment') {
-    if (segments.at(-1)?.backend !== data.backend) showEngine(data);
-    append(data);
-    if (data.end < data.processedSeconds) return;
-  }
-  if (data.total > 0) progress.value = Math.min(1, (data.end || 0) / data.total);
-  if (data.type === 'segment') {
-    if (segments.length > 1 && data.computeMs - lastComputeMs < 100) return;
-    lastComputeMs = data.computeMs;
-    showRate(data.processedSeconds, data.computeMs);
-  }
-  const position = clock(data.end || 0);
+  if (data.type !== 'segment') return;
+  if (segments.at(-1)?.backend !== data.backend) showEngine(data);
+  append(data);
+  if (data.end < data.processedSeconds) return;
+  if (data.total > 0) progress.value = Math.min(1, data.end / data.total);
+  if (segments.length > 1 && data.computeMs - lastComputeMs < 100) return;
+  lastComputeMs = data.computeMs;
+  showRate(data.processedSeconds, data.computeMs);
   if (wordCount) $('statistics').textContent = statistics();
-  $('status').textContent = strings.transcribing + ' · ' + position + (data.total ? strings.of + clock(data.total) : '');
+  const done = data.total > 0 ? strings.percent(progress.value) : clock(data.end);
+  setStatus(strings.transcribing, ' · ' + done);
+  $('windowTime').textContent = data.total > 0 ? clock(data.end) + ' / ' + clock(data.total) : '';
 }
 
 function statistics() {
@@ -223,31 +247,50 @@ function showRecording(file) {
   $('again').hidden = $('copy').disabled = $('save').disabled = backend.disabled = true;
   $('result').hidden = $('stop').hidden = $('waiting').hidden = progress.hidden = false;
   $('waiting').textContent = strings.waiting;
-  $('status').textContent = file ? strings.readAudio : strings.readExample;
+  setStatus(file ? strings.readAudio : strings.readExample);
+  $('windowTime').textContent = '';
   $('statistics').textContent = '';
   $('statistics').removeAttribute('title');
-  $('filename').textContent = file?.name ?? examples[language.value].title + '.opus';
+  $('filename').textContent = file?.name ?? examples[language.value].title;
+  if (!file) {
+    const extension = document.createElement('span');
+    extension.textContent = '.opus';
+    $('filename').append(extension);
+  }
   $('filename').title = $('filename').textContent;
-  $('result').classList.toggle('demo', !file);
   $('result').classList.add('processing');
   $('filename').focus({ preventScroll: true });
   progress.removeAttribute('value');
   window.scrollTo(0, 0);
 }
 
-function doneStatus({duration, computeMs}) {
-  progress.value = 1;
-  const length = document.createElement('span');
-  length.className = 'full-length';
-  length.textContent = ' · ' + clock(duration);
-  $('status').replaceChildren(strings.done, length, ...strings.computeTime(computeMs));
+function voiceStatus(event, duration) {
+  const downloading = event?.type === 'download';
+  const stage = downloading ? strings.voiceDownload : strings.detecting;
+  const fraction = downloading ? event.loaded / event.total :
+    event?.type === 'analyzing' ? event.processedSeconds / duration : undefined;
+  const value = fraction == null ? '…' : strings.percent(Math.min(1, fraction));
+  if ($('voicePhase').textContent !== stage) {
+    $('voicePhase').textContent = stage;
+    $('voiceShort').textContent = downloading ? strings.downloading : strings.speakers;
+    voiceWork.title = stage;
+  }
+  if ($('voiceValue').textContent !== value) $('voiceValue').textContent = value;
 }
 
 function finishText(data) {
   complete = true;
   showEngine(data);
   showRate(data.duration, data.computeMs);
-  doneStatus(data);
+  finishReader(data.duration);
+  const length = document.createElement('span');
+  length.className = 'full-length';
+  length.textContent = ' · ' + clock(data.duration);
+  $('phase').textContent = strings.textReady;
+  $('detail').replaceChildren(length);
+  $('windowTime').textContent = '';
+  progress.hidden = $('stop').hidden = true;
+  $('again').hidden = voiceWork.hidden = false;
   const empty = segments.filter(s => !s.text).length;
   if (empty === segments.length) $('waiting').textContent = strings.noSpeech;
   else {
@@ -256,18 +299,35 @@ function finishText(data) {
   }
 }
 
+// After ASR the recording can be replaced immediately. Wait only for the
+// cancelled job's cleanup, so it cannot modify the next document.
+function isBusy() {
+  return preparing || (current && (voiceWork.hidden || current.controller.signal.aborted));
+}
+
+function stop() {
+  const job = current;
+  job?.controller.abort();
+  return job?.finished;
+}
+
 async function transcribe(file) {
-  if (current || preparing) return;
+  if (isBusy()) return;
   if (file?.size === 0) {
     const alert = $($('result').hidden ? 'problem' : 'notice');
     alert.textContent = strings.emptyFile;
     alert.hidden = false;
     return;
   }
+  if (current) await stop();
   clearTimeout(idleTimer);
-  current = new AbortController();
+  current = { controller:new AbortController() };
+  current.finished = recognize(file, current.controller.signal);
+}
+
+async function recognize(file, signal) {
   let replacing = !$('result').hidden && segments.some(s => s.text);
-  let recognized, voiceTimer;
+  let recognized, voiceProgress;
   if (replacing) {
     // The previous result stays intact until the worker reads a valid window.
     speakers.suspend();
@@ -279,9 +339,9 @@ async function transcribe(file) {
   }
   try {
     if (!file) {
-      const source = await bytes(examples[language.value].file, current.signal);
+      const source = await bytes(examples[language.value].file, signal);
       file = new File([source], $('filename').textContent, {type: 'audio/ogg'});
-      current.signal.throwIfAborted();
+      signal.throwIfAborted();
       setTotal(3600);
     }
     engine ??= new Transcriber({ backend:backend.value, language:language.value });
@@ -291,27 +351,26 @@ async function transcribe(file) {
       replacing = false;
     }
     const result = await engine.transcribe(file, {
-      signal: current.signal,
+      signal,
       diarization: true,
+      onWaveform(block) {
+        accept();
+        addWaveform(block);
+      },
       onAudio(recording, partialSeconds) {
         accept();
-        if (partialSeconds) setTotal(partialSeconds);
-        openReader(recording);
+        openReader(recording, partialSeconds);
+      },
+      onSpeakerProgress(data) {
+        voiceProgress = data;
+        if (recognized) voiceStatus(data, recognized.duration);
       },
       onProgress(data) {
         accept();
-        if (data.type === 'extracting') {
-          $('status').textContent = strings.extracting;
-          return;
-        }
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
-          // Keep completed words and export usable during a slow first download.
-          voiceTimer = setTimeout(() => {
-            $('status').textContent = strings.detecting + '…';
-            progress.removeAttribute('value');
-          }, 400);
+          voiceStatus(voiceProgress, data.duration);
           return;
         }
         handleProgress(data);
@@ -337,7 +396,7 @@ async function transcribe(file) {
     }
     showRate(0, 0);
     progress.hidden = true;
-    $('status').textContent = stopped ? strings.stopped : strings.failed;
+    setStatus(stopped ? strings.stopped : strings.failed);
     $('waiting').textContent = strings.retry;
     if (!stopped) {
       $('notice').hidden = false;
@@ -345,10 +404,12 @@ async function transcribe(file) {
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
   } finally {
-    clearTimeout(voiceTimer);
-    if (recognized) doneStatus(recognized);
-    if (replacing) speakers.resume();
-    else finishReader(recognized?.duration);
+    $('windowTime').textContent = '';
+    const skipFocused = document.activeElement === $('skipVoices');
+    voiceWork.hidden = true;
+    if (recognized) $('phase').textContent = strings.done;
+    else if (replacing) speakers.resume();
+    else finishReader();
     $('result').classList.remove('processing');
     current = null;
     // Keep consecutive files fast, then free the model and WASM heaps.
@@ -356,6 +417,7 @@ async function transcribe(file) {
     if (engine) idleTimer = setTimeout(resetEngine, 60000);
     $('stop').hidden = true;
     $('again').hidden = false;
+    if (skipFocused) ($('manageSpeakers').hidden ? $('again') : $('manageSpeakers')).focus({preventScroll:true});
   }
 }
 
@@ -377,7 +439,7 @@ function showDrag(event) {
   event.preventDefault();
   if (event.type === 'dragenter') entered++;
   const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
-  const busy = current || preparing;
+  const busy = isBusy();
   transfer.dropEffect = busy || multiple ? 'none' : 'copy';
   const title = busy ? strings.wait : multiple ? strings.chooseOne : strings.drop;
   if (cue.hidden || $('dropTitle').textContent !== title) {
@@ -398,7 +460,7 @@ window.addEventListener('drop', event => {
   endDrag();
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
-  if (current || preparing) return;
+  if (isBusy()) return;
   const {files} = event.dataTransfer;
   if (files.length === 1) transcribe(files[0]);
   else {
@@ -407,8 +469,9 @@ window.addEventListener('drop', event => {
     alert.hidden = false;
   }
 });
-$('stop').onclick = () => current?.abort();
-$('again').onclick = () => {
+$('stop').onclick = $('skipVoices').onclick = stop;
+$('again').onclick = async () => {
+  if (current) await stop();
   speakers.reset();
   $('result').hidden = true;
   showRate(0, 0);

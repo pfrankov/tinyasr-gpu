@@ -69,14 +69,22 @@ try {
     const asr=new Transcriber({language:'ru',backend:'cpu'});
     const steps=[];
     const r=await asr.transcribe(file,{onProgress:e=>steps.push(e.type)});
-    const next=await asr.transcribe(file);
+    const preview=[];
+    const next=await asr.transcribe(file,{
+      onWaveform({start,end,levels}) {
+        preview.push(['wave',start,end,levels.length]);
+      },
+      onProgress(e) {
+        if(e.type==='segment') preview.push(['segment',e.start,e.end,e.levels.length]);
+      }
+    });
     const controller=new AbortController();
     const pending=asr.transcribe(file,{signal:controller.signal});
     controller.abort();
     const abort=await pending.then(()=>'',e=>e.name);
     const restart=await asr.transcribe(file);
     asr.close();
-    return {r,steps,repeat:next.text,abort,restart:restart.text,
+    return {r,steps,preview,repeat:next.text,abort,restart:restart.text,
       n:languages.length,same:modelFor('ru').name===modelFor('uk').name,uk:await modelState('uk')};
   });
   assert.equal(data.n,94);
@@ -85,6 +93,7 @@ try {
   assert.equal(data.r.backend,'CPU');
   assert.equal(data.r.text,first);
   assert.equal(data.repeat,first);
+  assert.deepEqual(data.preview,[['wave',0,5.4,54],['segment',0,5.4,54]]);
   assert.equal(data.abort,'AbortError');
   assert.equal(data.restart,first);
   assert.ok(data.steps.includes('segment')&&!data.steps.includes('download'));

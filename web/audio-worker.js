@@ -106,9 +106,10 @@ export async function features({ wasm, input, output }) {
 
 // Up to four PCM windows can be in flight. Keep at most one more batch
 // of features ready, independent of file length. Deliver errors in order.
-export function stream({ control, input }) {
+export function stream({ control, input, waveform }) {
   return new Promise((opened, reject) => {
     const queue = [];
+    let samples = 0, total;
     let target = 0,
       sent = 0,
       wake,
@@ -146,8 +147,16 @@ export function stream({ control, input }) {
     };
     input.onmessage = ({ data }) => {
       if (data.type === 'open') {
+        total = data.duration;
         opened({ duration: data.duration, prefetch, next_window, free });
         return;
+      }
+      if (waveform && data.type === 'window') {
+        // One byte per 100 ms. Keep the original buffer for the segment
+        // and send the overview as soon as the decoder has the samples.
+        const start = samples / 16000;
+        samples += data.samples;
+        self.postMessage({type:'waveform', start, end:samples / 16000, total, levels:data.levels});
       }
       if (data.part || data.playback) self.postMessage({ type: 'audio', part: data.part });
       queue.push(data);

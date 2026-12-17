@@ -8,7 +8,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { voiceModels } from '../web/voice-models.js';
 import { serve } from '../scripts/serve.mjs';
 import { silentMedia } from './silent.mjs';
-import { spec, voiceWeights, reply, stubModel } from './pinned.mjs';
+import { spec, voiceWeights, reply, stubModel, waitForResult } from './pinned.mjs';
 
 const live = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -52,8 +52,10 @@ async function verify(ru) {
       }
     });
     window.jobs = [];
+    window.asrStarts = 0;
     window.Worker = class extends Worker {
       postMessage(data, transfer) {
+        if (data.language && data.size && data.wasm) window.asrStarts++;
         window.jobs.push(data.language && data.size ? 'asr' : data.type);
         return super.postMessage(data, transfer);
       }
@@ -106,10 +108,6 @@ async function verify(ru) {
     assert.ok(await trigger.isVisible(), 'Missing speaker settings button: ' + expected);
     assert.equal((await manage.innerText()).trim(), expected);
   };
-  const stop = async () => {
-    await el('stop').click();
-    await el('again').waitFor();
-  };
   const expected = '[00:00] Стоит уделить полчаса и прогуляться по необычной деревне.';
   let timing = '',
     before;
@@ -118,24 +116,43 @@ async function verify(ru) {
     if (!live) {
       mode = 'slow';
       await monologue();
-      await el('status')
-        .filter({ hasText: /Разделяем по голосам/ })
-        .waitFor();
+      await el('voiceWork').waitFor();
+      assert.match(await el('voicePhase').textContent(), /Разделяем по голосам/);
+      assert.equal(await el('voiceShort').innerText(), 'Голоса');
+      assert.ok(await el('voiceShort').isVisible());
+      assert.match(await el('status').textContent(), /^Текст готов/);
+      assert.ok(await el('again').isVisible() && await el('again').isEnabled());
+      assert.ok(await el('progress').isHidden() && await el('stop').isHidden());
+      assert.ok(await manage.isHidden());
       // A held speaker download must not delay text or make a complete TXT partial.
       assert.equal(await copy(), expected);
       assert.equal(await save(), expected + '\n');
       assert.equal(await check(), 1);
-      await stop();
-      gate.resolve();
+      await el('skipVoices').click();
+      await waitForResult(page);
       assert.equal(await copy(), expected);
       assert.ok(await el('notice').isHidden());
       assert.match(await el('status').textContent(), /^Готово/);
-      mode = 'broken';
+      // Returning to the home view and dropping a replacement both work
+      // before the old speaker download is released.
       await monologue();
-      await el('again').waitFor();
+      await el('voiceWork').waitFor();
+      await el('again').click();
+      await el('browse').waitFor();
+      assert.equal(await el('text').textContent(), '');
+      await monologue();
+      await el('voiceWork').waitFor();
+      mode = 'broken';
+      await el('text').drop({files:{
+        name:'next.wav', mimeType:'audio/wav', buffer:await readFile('tests/fixtures/ru.wav')
+      }});
+      await el('filename').filter({hasText:'next.wav'}).waitFor();
+      gate.resolve();
+      await waitForResult(page);
       assert.match(await el('notice').textContent(), /Hugging Face/);
       assert.equal(await copy(), expected);
-      assert.equal(await check(), 2);
+      assert.equal(await check(), 4);
+      assert.equal(await page.evaluate(() => window.asrStarts), 1, 'A voice-only stop must keep ASR warm');
       mode = 'normal';
       speakerTraffic.length = 0;
     }
@@ -154,11 +171,11 @@ async function verify(ru) {
     assert.ok(await el('follow').isVisible());
     before = await media();
   }
-  await el('again').waitFor({ timeout: 180000 });
+  await waitForResult(page, { timeout: 180000 });
   assert.ok(await el('notice').isHidden(), await el('notice').textContent());
   assert.deepEqual(speakerTraffic.slice().sort(), voiceModels.map(m => m.url).sort());
   assert.equal(requests, 1);
-  const runs = ru && !live ? 3 : 1;
+  const runs = ru && !live ? 5 : 1;
   assert.equal(await check(), runs);
   const jobs = await page.evaluate(() => window.jobs);
   assert.equal(jobs.filter(t => t === 'packets').length, runs);
@@ -195,7 +212,9 @@ async function verify(ru) {
     const second = page.locator('#speakerList button').last();
     assert.equal(await second.innerText(), '28:18');
     await second.click();
+    await page.waitForFunction(() => !document.getElementById('player').seeking);
     assert.equal(Math.floor((await media())[1]), 28 * 60 + 18);
+    assert.equal(await page.locator('#text p.target .speaker-name').textContent(), 'Speaker 2');
     assert.ok((await media())[2]);
     await page.setViewportSize({ width: 320, height: 568 });
     await speakerCount('2 speakers');
@@ -231,6 +250,7 @@ async function verify(ru) {
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
     await speakerPane();
+    const lastWord = await page.locator('#text i').last().elementHandle();
     await el('speakerCount').selectOption('1');
     assert.equal(await page.locator('#speakerList input').count(), 1);
     assert.equal(await page.locator('#text .speaker-name').count(), 0);
@@ -247,6 +267,8 @@ async function verify(ru) {
     await manage.click();
     await el('speakerCount').selectOption('');
     await el('closeSpeakers').click();
+    assert.ok(await lastWord.evaluate(word => word.isConnected), 'Untouched words should keep their DOM nodes');
+    await lastWord.dispose();
     await speakerCount('2 speakers');
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
@@ -277,7 +299,7 @@ async function verify(ru) {
     await page.reload();
     await el('browse').waitFor();
     await monologue();
-    await el('again').waitFor();
+    await waitForResult(page);
     assert.equal(await copy(), labels);
     assert.ok(await el('notice').isHidden());
     assert.equal(speakerTraffic.length, 2);

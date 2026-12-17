@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { processingRate } from '../web/export.js';
-import { stubAppModels, spec } from './pinned.mjs';
+import { stubAppModels, spec, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const {server,url}=await serve();
@@ -62,7 +62,7 @@ async function verify(limited) {
     };
   });
   await page.locator('#example').click();
-  await page.locator('#again').waitFor({timeout:180000});
+  await waitForResult(page, {timeout:180000});
   const log=await page.evaluate(()=>window.measurement);
   assert.ok(log,await page.locator('#notice').textContent());
   assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
@@ -72,6 +72,8 @@ async function verify(limited) {
   assert.ok(log.totalMs-log.elapsedMs>=2*delay-5);
   assert.ok(log.computeMs>0 && log.computeMs<=log.elapsedMs+1);
   assert.equal(log.events[0].processed,log.events[0].end);
+  assert.equal(log.events[1].processed,log.events[8].end);
+  assert.ok(log.events[9].processed>log.events[8].processed);
   assert.equal(log.events.at(-1).time,log.computeMs);
   assert.equal(log.events.at(-1).processed,log.duration);
   let rate='',time=0,processed=0,batches=0;
@@ -90,7 +92,7 @@ async function verify(limited) {
     ({rate,time,processed}=e);
   }
   assert.ok(batches>1 && batches<log.events.length/2);
-  if(limited) assert.equal(batches,1+Math.ceil((log.events.length-1)/16));
+  if(limited) assert.equal(batches,2+Math.ceil((log.events.length-9)/16));
   assert.equal(await page.locator('#factor').textContent(),processingRate(log.duration,log.computeMs,'ru'));
   assert.deepEqual(faults,[]);
   console.log('Hour on WebGPU, batched progress, setup fences and displayed multiplier passed',batches);

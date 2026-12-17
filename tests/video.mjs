@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { voiceModels } from '../web/voice-models.js';
-import { spec, stubModel, reply, voiceWeights } from './pinned.mjs';
+import { spec, stubModel, reply, voiceWeights, waitForResult } from './pinned.mjs';
 
 const live = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -239,7 +239,7 @@ async function checkApp(page, traffic) {
   const el = id => page.locator('#' + id);
   const jobs = () => page.evaluate(() => window.jobs.slice());
   const ready = async name => {
-    await el('again').waitFor();
+    await waitForResult(page);
     assert.ok(await el('notice').isHidden(), name + ' ' + (await el('notice').textContent()));
     assert.equal(await el('filename').textContent(), name);
     assert.match(await el('text').textContent(), speech);

@@ -51,6 +51,12 @@ export async function stubAppModels(page, model) {
   await stubSpeakers(page);
 }
 
+// New file becomes available with the words. Tests that inspect labels,
+// final timings or pooled workers must also wait for voice analysis.
+export function waitForResult(page, options) {
+  return page.locator('#result:not(.processing) #again').waitFor(options);
+}
+
 export async function offlineAfterDownload(page, model) {
   const en = await page.locator('html').getAttribute('lang') === 'en';
   const ready = page.getByText(en ? 'Models saved in this browser' : 'Модели в кеше браузера', {exact:true});

@@ -95,17 +95,18 @@ async function parallelCPU(audio, first, workers, emit, time) {
   if (inputError) throw inputError;
 }
 
-// Publish an early result for longer files. After that the input workers
-// can prepare at most one further batch while WebGPU computes this one.
+// Follow the first phrase with a screenful of text. Only this initial
+// batch is small. Overlap the remaining full batches with audio preparation.
 async function parallelGPU(audio, first, width, emit, time) {
   audio.prefetch?.(width);
   const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
   if (early) emit(decode(await encode(first)));
+  let target = early ? Math.min(8, width) : width;
   let batch = early ? [] : [first];
   while (true) {
     let inputError, done = false;
     try {
-      while (batch.length < width) {
+      while (batch.length < target) {
         const window = await audio.next_window();
         if (!window) { done = true; break; }
         batch.push(window);
@@ -113,6 +114,7 @@ async function parallelGPU(audio, first, width, emit, time) {
     } catch (error) {
       inputError = error;
     }
+    target = width;
     if (batch.length && engine.backend !== 'CPU') {
       if (!done && !inputError) audio.prefetch?.(width);
       const start = stamp();

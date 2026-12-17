@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubAppModels } from './pinned.mjs';
+import { spec, stubAppModels, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, firefox, webkit })[process.env.BROWSER || 'chromium'];
@@ -63,7 +63,7 @@ try {
   assert.ok(await page.locator('#text .stamp').first().isVisible());
   await page.locator('#text p').nth(12).waitFor({timeout:120000});
   assert.equal((await state()).top,0,'newly recognized text must not drag a paused reader down the page');
-  await el('again').waitFor({timeout:600000});
+  await waitForResult(page, {timeout:600000});
   const ready = await state();
   console.log(browser.version(), 'metadata',ready.duration,'s, ASR',await el('length').textContent());
   assert.equal(ready.starts,0);
@@ -215,7 +215,7 @@ try {
   assert.equal(await el('bookTitle').textContent(),'Белые ночи');
   assert.equal(await el('language').getAttribute('title'),en?'Russian':'Русский');
   await el('audio').setInputFiles('tests/fixtures/ru.wav');
-  await el('again').waitFor();
+  await waitForResult(page);
   assert.match(await el('text').textContent(),/Стоит уделить полчаса/);
   assert.equal(await el('text').getAttribute('lang'),'ru');
   assert.equal(await page.locator('html').getAttribute('lang'),en?'en':'ru');

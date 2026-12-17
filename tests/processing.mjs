@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { archive, reply, spec, stubSpeakers } from './pinned.mjs';
+import { archive, reply, spec, stubSpeakers, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 import { processingRate } from '../web/export.js';
 
@@ -32,7 +32,10 @@ try {
     const {Transcriber} = await import('./transcriber.js');
     const run = Transcriber.prototype.transcribe;
     Transcriber.prototype.transcribe = async function(file, options) {
-      const log = window.measurement = {idle:0, events:[]};
+      const log = window.measurement = {idle:0, events:[], announcements:[]};
+      const phase = document.querySelector('#status [role=status]');
+      new MutationObserver(() => log.announcements.push(phase.textContent))
+        .observe(phase, {childList:true, subtree:true, characterData:true});
       const slice = file.slice.bind(file);
       file.slice = (start,end) => {
         const block = slice(start,end);
@@ -51,6 +54,9 @@ try {
         options.onProgress(e);
         if (e.type==='segment') {
           log.events.push({time:e.computeMs, end:e.end, processed:e.processedSeconds,
+            status:document.getElementById('status').textContent,
+            position:document.getElementById('windowTime').textContent,
+            fraction:document.getElementById('progress').value,
             speed:document.getElementById('factor').textContent});
         }
       }});
@@ -69,7 +75,7 @@ try {
     page.locator('#audio').setInputFiles({name:'recording.wav',mimeType:'audio/wav',buffer:audio})
   ]);
   assert.ok(await page.locator('#multiplier').isHidden());
-  await page.locator('#again').waitFor({timeout:120000});
+  await waitForResult(page, {timeout:120000});
   assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
   const log = await page.evaluate(()=>window.measurement);
   assert.equal(downloads,1);
@@ -87,10 +93,17 @@ try {
     lastSpeed=e.speed;
   }
   assert.ok(log.events[0].speed);
+  assert.equal(log.announcements.filter(label=>label==='Распознаём').length,1);
+  assert.ok(log.announcements.every(label=>!label.includes('%')));
+  assert.match(log.events[0].status,/^Распознаём · \d+\s*%$/);
+  assert.match(log.events[0].position,/^\d\d:\d\d \/ 00:48$/);
+  assert.ok(log.events[0].fraction>0 && log.events[0].fraction<1);
+  assert.equal(await page.locator('#windowTime').textContent(),'');
   assert.equal(previous,log.computeMs);
   assert.equal(await page.locator('#factor').textContent(),processingRate(log.duration,log.computeMs,'ru'));
-  const text = await page.locator('#status').textContent();
-  const [,amount,unit] = text.match(/([\d,\s]+) (мс|с) на распознавание$/);
+  assert.equal(await page.locator('#audioAmount').innerText(),'48,6 с');
+  const text = await page.locator('#modelTime').innerText();
+  const [,amount,unit] = text.match(/^([\d,\s]+) (мс|с)$/);
   const displayedMs = Number(amount.trim().replace(',','.')) * (unit==='с'?1000:1);
   assert.ok(Math.abs(log.computeMs-displayedMs)<=5);
   assert.deepEqual(errors,[]);

@@ -88,10 +88,21 @@ try {
           };
           return block;
         };
+        const preview = [];
         const r = await transcriber.transcribe(audio, {
           signal: deadline,
           diarization: true,
+          onWaveform(block) {
+            preview.push(block);
+          },
           onProgress(e) {
+            if (e.type === 'ready' && !preview.length) throw Error('Waveform waited for the model');
+            if (e.type === 'segment') {
+              const block = preview.shift();
+              if (!block || block.start !== e.start || block.end !== e.end ||
+                  block.levels.length !== e.levels.length || block.levels.some((v, i) => v !== e.levels[i]))
+                throw Error('The live waveform must precede and match every ASR window');
+            }
             if (e.type === 'segment' && e.text && !firstText) {
               firstText = consumed;
               first.resolve();
@@ -104,6 +115,7 @@ try {
             }
           }
         });
+        if (preview.length) throw Error('Extra waveform windows');
         runs.push({
           backend: r.backend,
           firstText,

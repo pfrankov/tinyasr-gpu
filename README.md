@@ -6,9 +6,11 @@ TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool 
 
 ## Instant Voice to Text
 
-Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 21-second demo shows how to transcribe an hour of *White Nights* in English, jump to `30:28` and save the transcript with timestamps. [Download the MP4 (4.77 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
+Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 35-second recording shows the first model download, an hour of *White Nights* transcribed in English, and a timestamped TXT export. Turn on sound to hear the second reader at `28:18` as the player highlights each word. [Download the MP4 (3.21 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
 
-https://github.com/user-attachments/assets/d0a3ee67-6fd8-4e18-8587-6766ebb54e7e
+https://github.com/user-attachments/assets/03b0f739-9365-4649-a02a-902863acd8df
+
+The demo runs at normal speed. **611×** compares one hour of audio with 5.89 seconds of speech model time on this run. The first download, audio preparation and speaker analysis are separate. [See how long it takes to start reading](docs/verification.md#time-to-text).
 
 Check **Audio language**, then **drop audio or video anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
 
@@ -73,6 +75,8 @@ window.addEventListener('pagehide', () => asr.close());
 ```
 
 Pass a `File` or `Blob` directly to `transcribe()`. Reuse the same instance for successive files. For timed output, read `result.segments`. Each segment has `start` and `end` times in seconds, `text` and approximate word timings. To display text as it arrives, handle `segment` events in `onProgress` as the [example app](web/app.js) does.
+
+For an early waveform, pass `onWaveform({ start, end, total, levels })` in the same options object. Each decoded window arrives before its text. Times are in seconds and `total` may be unknown. The `Uint8Array` holds one level per 100 ms. The later `segment` carries the same levels, so draw each window only once.
 
 Run `npm run start:sdk` to serve just `target/sdk/` at [localhost](http://127.0.0.1:8787/). The [SDK guide in Russian](sdk/README.md) covers HTML and TypeScript examples, bundlers, progress events, cancellation, model caching and backend selection.
 
@@ -144,6 +148,7 @@ Performance depends on the recording, device and browser. See the [browser compa
 - **Follow the audio.** The transcript scrolls independently while the player and export controls stay visible. Scrolling manually pauses tracking. Click **Follow playback** to return to the current phrase.
 - **Find a word.** Press `/` to search, Enter for the next match and Shift+Enter for the previous one. Esc clears the search and collapses it on mobile. Searching leaves the playback position unchanged.
 - **Copy or save.** Every paragraph shows its start time. **Copy** and **Save as TXT** put one paragraph on each line, prefixed with a timestamp such as `[00:12]` or `[01:06:25]`. You can export as soon as the first segment appears. **Stop** keeps the completed portion. Save the text before opening another recording. TXT files use UTF-8.
+- **Continue without labels.** At **Text ready**, the entire transcript is available. Speaker progress moves to the transcript toolbar. Select the × there to keep the text without names, or choose **New file** to move on. Wait for the speaker count if you want names in your export.
 - **Choose a theme.** The app follows the system theme by default and remembers manual light or dark overrides. The background stays still when reduced motion is enabled.
 
 ### One-hour samples
@@ -174,7 +179,7 @@ The runtime requires WebAssembly SIMD, [JavaScript Promise Integration](https://
 
 Pass the entire recording to `transcribe(file)`. The SDK reads up to 512 KiB per request and keeps the audio decoder and resampler state between reads. It splits the recording at quiet points within 16-second windows. On large files, workers can prepare the next batch while the GPU processes the current one.
 
-**WebGPU** returns the first segment separately for recordings of at least two minutes. It then batches up to 12 independent windows for encoding and up to 96 for token search. The SDK adjusts batch sizes to memory, core count and adapter limits. Each window retains its boundaries and context. Text, audio levels and word timings arrive in recording order.
+**WebGPU** returns the first segment separately for recordings of at least two minutes, then sends up to eight more so you can start reading. The rest uses batches of up to 12 independent windows for encoding and up to 96 for token search. The SDK adjusts batch sizes to memory, core count and adapter limits. Each window retains its boundaries and context. Text, audio levels and word timings arrive in recording order.
 
 **Auto** uses the CPU if the browser cannot acquire an adapter or create a device. If the GPU is lost mid-file, the engine resumes on the CPU, replaying only windows it has not yet returned. **CPU only** skips the GPU request. The SDK’s explicit `backend: 'webgpu'` setting reports a device error if WebGPU fails.
 

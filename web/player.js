@@ -5,58 +5,63 @@ import { atTime } from './timing.js';
 const $ = id => document.getElementById(id);
 const clamp = (n, max) => Math.max(0, Math.min(n, max));
 
-// Both layers are painted only when new audio arrives, the theme changes
-// or the track is resized. Playback advances a clip over the second layer.
-function drawWave(windows, duration) {
-  const wave = $('profile');
-  const w = wave.clientWidth, h = wave.clientHeight;
-  if (!w || !h) return;
-  const scale = Math.min(2, devicePixelRatio);
-  const bins = Math.max(1, Math.floor(w / 3.25));
-  const levels = new Float32Array(bins);
-  const sums = new Float32Array(bins);
-  const counts = new Uint32Array(bins);
-  // The same plot should stay legible for five seconds and for five hours.
-  // Spread short samples across their bins. Mix peak and mean on long files
-  // so a single consonant does not mask the dynamics of the entire interval.
-  for (const { start, end, levels: source } of windows) {
-    for (let i = 0; i < source.length; i++) {
+// A container can omit the duration. In that case double the plotted range
+// as needed, so the total work across all redraws stays linear in the input.
+// Switch to the exact span when metadata or the final sample count arrives.
+export function overview(windows, seconds, bins, prior, growing = false) {
+  const duration = growing && seconds ? 2 ** Math.ceil(Math.log2(seconds)) : seconds;
+  const data = prior?.duration === duration && prior.peaks.length === bins && prior.used <= windows.length
+    ? prior : {
+      duration, used:0, peaks:new Float32Array(bins), sums:new Float32Array(bins), counts:new Uint32Array(bins)
+    };
+  const { peaks, sums, counts } = data;
+  for (; data.used < windows.length; data.used++) {
+    const { start, end, levels } = windows[data.used];
+    for (let i = 0; i < levels.length; i++) {
       const first = Math.floor((start + i / 10) / duration * bins);
       const after = Math.ceil(Math.min(end, start + (i + 1) / 10) / duration * bins);
       for (let bin = first; bin < after && bin < bins; bin++) {
-        levels[bin] = Math.max(source[i], levels[bin]);
-        sums[bin] += source[i];
+        peaks[bin] = Math.max(levels[i], peaks[bin]);
+        sums[bin] += levels[i];
         counts[bin]++;
       }
     }
   }
+  return data;
+}
+
+// Both colors share a single path. Playback advances a clip over it.
+function drawWave(windows, duration, prior, growing) {
+  const wave = $('wave');
+  const w = wave.clientWidth;
+  if (!w) return;
+  const capacity = Math.max(1, Math.floor(w / 3.25));
+  const used = prior?.used;
+  const data = overview(windows, duration, capacity, prior, growing);
+  if (data === prior && data.used === used) return prior;
+  const bins = data.duration ? Math.ceil(capacity * (duration / data.duration)) : capacity;
+  const levels = new Float32Array(bins);
+  const { peaks, sums, counts } = data;
+  // The same plot should stay legible for five seconds and for five hours.
+  // Spread short samples across their bins. Mix peak and mean on long files
+  // so a single consonant does not mask the dynamics of the entire interval.
   let bottom = 255, top = 0;
   for (let i = 0; i < bins; i++) {
     if (!counts[i]) continue;
-    levels[i] = levels[i] * .48 + sums[i] / counts[i] * .52;
+    levels[i] = peaks[i] * .48 + sums[i] / counts[i] * .52;
     bottom = Math.min(bottom, levels[i]);
     top = Math.max(top, levels[i]);
   }
   const floor = bottom * .75;
   const range = Math.max(1, top - floor);
-  const bars = new Path2D();
+  let path = '';
   for (let i = 0; i < bins; i++) {
-    const height = Math.max(2, (levels[i] - floor) / range * (h - 5));
-    bars.roundRect((i + .5) * w / bins - 1, (h - height) / 2, 2, height, 1);
+    const half = Math.max(0, Math.round((levels[i] - floor) / range * 29));
+    path += 'M' + (4 * i + 2) + ' ' + (32 - half) + 'v' + (2 * half || .1);
   }
-  for (const canvas of [wave, $('elapsed')]) {
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    const ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-    const ink = ctx.createLinearGradient(0, 0, w, 0);
-    const colors = getComputedStyle(canvas);
-    ink.addColorStop(0, colors.color);
-    ink.addColorStop(.58, colors.borderLeftColor);
-    ink.addColorStop(1, colors.borderRightColor);
-    ctx.fillStyle = ink;
-    ctx.fill(bars);
-  }
+  wave.setAttribute('viewBox', '0 0 ' + (4 * bins) + ' 64');
+  $('waveBars').setAttribute('d', path);
+  return data;
 }
 
 export function initPlayer(onPosition, adjacent, excerpt) {
@@ -77,7 +82,8 @@ export function initPlayer(onPosition, adjacent, excerpt) {
   let beat, playing = false, frame = 0, previous = 0, paintTimer, dragging = false;
   let windows = [];
 
-  const paint = () => drawWave(windows, duration);
+  let bins, growing = false;
+  function paint() { bins = drawWave(windows, duration, bins, growing); }
   new ResizeObserver(paint).observe(rail);
 
   function indicate(t, action = 'tick') {
@@ -101,7 +107,6 @@ export function initPlayer(onPosition, adjacent, excerpt) {
           const amplitude = part?.levels[Math.max(0, index - i)] ?? 0;
           const level = Math.min(1, .12 + amplitude / 176);
           meter[i].style.setProperty('--level', level);
-          if (i === 0) play.style.setProperty('--energy', level);
         }
       }
     }
@@ -113,6 +118,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
   function updateDuration() {
     const d = total || (Number.isFinite(media.duration) && media.duration > 0 ? media.duration : 0);
     const next = Math.max(d, windows.at(-1)?.end ?? 0);
+    growing = next > d;
     if (duration === next) return;
     duration = next;
     clockButton.disabled = seek.disabled = !duration;
@@ -302,6 +308,8 @@ export function initPlayer(onPosition, adjacent, excerpt) {
       url = null;
     }
     windows = [];
+    bins = null;
+    growing = false;
     pendingSeek = null;
     total = position = duration = 0;
     lastLabel = null;
@@ -315,19 +323,27 @@ export function initPlayer(onPosition, adjacent, excerpt) {
   }
 
   return {
-    paint, reset, seekTo,
-    open(file) {
+    reset, seekTo,
+    open(file, partialSeconds) {
+      if (partialSeconds) {
+        // A stopped movie only has a playable prefix. A decoder preview
+        // may already contain later windows that have no playback audio.
+        while (windows.at(-1)?.start >= partialSeconds) windows.pop();
+        total = partialSeconds;
+        updateDuration();
+      }
       url = URL.createObjectURL(file);
       media.src = url;
     },
     duration(seconds) {
-      total = seconds || 0;
+      total = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
       updateDuration();
     },
     add(part) {
+      if (!windows.length && Number.isFinite(part.total) && part.total > 0) total = part.total;
       windows.push(part);
       updateDuration();
-      if (!paintTimer) paintTimer = setTimeout(() => { paintTimer = null; paint(); }, 100);
+      if (!paintTimer) paintTimer = setTimeout(() => { paintTimer = null; paint(); }, windows.length === 1 ? 0 : 120);
     },
     finish(seconds) {
       total = seconds || total;

@@ -56,6 +56,8 @@ export interface TranscriptionOptions extends RequestOptions {
   /** Run speaker analysis alongside transcription, sharing the decoded stream. */
   diarization?: boolean;
   onSpeakerProgress?: (event: SpeakerProgress) => void;
+  /** Relative levels (one byte per 100 ms) as each window decodes, before its text. */
+  onWaveform?: (window:{start:number; end:number; total?:number; levels:Uint8Array}) => void;
   /** Original audio or a local PCM16 WAV. An interrupted movie can return its recognized prefix. */
   onAudio?: (audio:Blob, partialSeconds?:number) => void;
 }

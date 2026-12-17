@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, waitForResult } from './pinned.mjs';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
 const { server, url } = await serve();
@@ -118,12 +118,14 @@ try {
   await page.emulateMedia({colorScheme:'dark'});
   assert.ok(await page.locator('#multiplier').isVisible());
   if(shots) await shot('in-progress',1366,840);
-  await page.locator('#again').waitFor({timeout:600000});
+  await waitForResult(page, {timeout:600000});
   assert.match(await page.locator('#status').textContent(),en?/^Done · 01:00:00/:/^Готово · 01:00:00/);
   const factor = page.locator('#factor');
   const speed = await factor.textContent();
-  const [,elapsed,unit] = (await page.locator('#status').textContent())
-    .match(en?/Model time ([\d.]+) (ms|s)$/:/· ([\d,]+) (мс|с) на распознавание$/);
+  assert.equal(await page.locator('#result .artwork,#result use[href="#night"]').count(),0);
+  assert.equal(await page.locator('#audioAmount').innerText(), en?'1 hour':'1 час');
+  const [,elapsed,unit] = (await page.locator('#modelTime').innerText())
+    .match(en?/^([\d.]+) (ms|s)$/:/^([\d,]+) (мс|с)$/);
   assert.match(await page.locator('#multiplier').getAttribute('title'),
     en?/Downloads and audio preparation are excluded/:/Загрузка и подготовка аудио не учитываются/);
   const numeric = s=>Number(s.replace(/\s|×/g,'').replaceAll(',',en?'':'.'));
@@ -152,7 +154,7 @@ try {
   assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(),1);
   await page.emulateMedia({colorScheme:'light'});
   await shot('result-light',1366,840);
-  assert.ok(await factor.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=40));
+  assert.ok(await factor.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=70));
   for (const [width,height] of [[320,568],[375,667],[540,720],[541,720],[768,1024],[844,390],[1024,768]]) {
     await shot('multiplier-'+width,width,height);
   }
@@ -205,6 +207,8 @@ try {
   await page.locator('#again').click();
   assert.equal(await page.locator('#text p').count(),0);
   assert.equal(await factor.textContent(),'');
+  assert.equal(await page.locator('#audioAmount').textContent(),'');
+  assert.equal(await page.locator('#modelTime').textContent(),'');
   assert.deepEqual(issues,[]);
   console.log('System mode, overrides, reload, live switch, search, seek and TXT passed.');
 } finally {

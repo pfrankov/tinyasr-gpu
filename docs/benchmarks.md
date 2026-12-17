@@ -61,6 +61,22 @@ export TINYASR_MODELS_DIR="$PWD/.cache"
 
 Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
 
+<a id="reading-latency"></a>
+## Time to readable text
+
+Run the actual app with its automatic speaker analysis. This example starts with a fresh page per language, then reuses the same recognizer for four warm runs.
+
+```sh
+npm run standalone
+for lang in en ru
+do
+  CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 PAGE_LANGUAGE="$lang" \
+    node tests/long.mjs --example --example --example --example --example
+done
+```
+
+Read `latencyMs` in each result. The test observes DOM changes from the click to the first paragraph, the seventh paragraph, **New file**, and final labels. Separate the first run and compare medians for each field. The sample and pinned weights are local. The test also compares every line with both copy and TXT. See [MacBook Pro measurements](verification.md#time-to-text).
+
 ## Combined speech and speaker processing
 
 Pass `--speakers` after the run count to measure the mode used by Instant Voice to Text. It decodes the recording once and requests the playback source. The optional final argument is a reference RTTM for scoring. Run from the repository root with the same Node, Rust and browser setup as above.

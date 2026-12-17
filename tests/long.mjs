@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, offlineAfterDownload } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, offlineAfterDownload, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 const en=process.env.PAGE_LANGUAGE==='en';
 const language=en?'en':'ru';
@@ -68,6 +68,30 @@ try {
   await page.goto(process.env.STANDALONE?pathToFileURL(resolve('target/instant-voice-to-text.html')).href:url);
   if(process.env.STANDALONE) await offlineAfterDownload(page,model);
   assert.equal(await page.locator('html').getAttribute('lang'),language);
+  // Observe actual DOM updates with no polling. These are wall times from
+  // the user's action, separate from the speed based on computeMs.
+  await page.evaluate(()=>{
+    const id=name=>document.getElementById(name);
+    let start;
+    function begin() {
+      start=performance.now();
+      window.latencyMs={};
+    }
+    id('example').addEventListener('click',begin,true);
+    id('audio').addEventListener('change',begin,true);
+    const elapsed=()=>Math.round(performance.now()-start);
+    new MutationObserver(()=>{
+      const count=id('text').childElementCount;
+      if(count) window.latencyMs.firstRow??=elapsed();
+      if(count>=7) window.latencyMs.sevenRows??=elapsed();
+    }).observe(id('text'),{childList:true});
+    new MutationObserver(()=>{
+      if(!id('again').hidden) window.latencyMs.newFile??=elapsed();
+    }).observe(id('again'),{attributes:true,attributeFilter:['hidden']});
+    new MutationObserver(()=>{
+      if(!id('result').classList.contains('processing')) window.latencyMs.finished??=elapsed();
+    }).observe(id('result'),{attributes:true,attributeFilter:['class']});
+  });
   assert.equal(await page.locator('#language').inputValue(),language);
   for (const file of files) {
     await page.evaluate(()=>{globalThis.largestRead=0});
@@ -77,7 +101,7 @@ try {
       if ((await stat(file)).size===0) throw Error('Empty input');
       await page.locator('#audio').setInputFiles(file);
     }
-    await page.locator('#again').waitFor({timeout:600000});
+    await waitForResult(page, {timeout:600000});
     assert.equal(await page.locator('#notice').isVisible(),false,await page.locator('#notice').textContent());
     const status=await page.locator('#status').textContent();
     assert.match(status,en?/^Done/:/^Готово/);
@@ -121,7 +145,12 @@ try {
     assert.equal(await page.evaluate(()=>previewOnly.starts),0);
     const speed=await page.locator('#factor').textContent();
     assert.match(speed,/×$/);
-    console.log({language,file,status,speed,backend,segments:rows.length,maxRead,finalTime:rows.at(-1).time});
+    const latencyMs=await page.evaluate(()=>window.latencyMs);
+    if(file==='--example') {
+      assert.ok(latencyMs.firstRow<=latencyMs.sevenRows && latencyMs.sevenRows<=latencyMs.newFile);
+      assert.ok(latencyMs.newFile<=latencyMs.finished);
+    }
+    console.log({language,file,status,speed,backend,segments:rows.length,maxRead,latencyMs,finalTime:rows.at(-1).time});
     await page.locator('#again').click();
   }
   assert.deepEqual(problems,[]);

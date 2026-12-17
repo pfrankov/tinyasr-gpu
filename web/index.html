@@ -143,22 +143,25 @@
     </section>
     <section id="result" hidden aria-labelledby="filename">
       <div class="summary">
-        <div class="record">
-          <div class="artwork" aria-hidden="true">
-            <svg class="jacket" viewBox="315 0 200 200"><use href="#night"/></svg>
-            <svg class="custom-cover" viewBox="0 0 60 60"><path d="M9 34l4-10m3 19 9-26m-1 33 13-39m-2 34 9-27m1 19 4-10"/></svg>
-          </div>
-          <div class="description">
-            <h1 id="filename" tabindex="-1" dir="auto"></h1>
-            <div class="state">
-              <span id="status" role="status"></span>
-              <span id="engine" hidden></span>
-            </div>
+        <div class="description">
+          <h1 id="filename" tabindex="-1" dir="auto"></h1>
+          <div class="state">
+            <span id="status"><span id="phase" role="status"></span><span id="detail"></span></span>
+            <span id="windowTime"></span>
+            <span id="engine" hidden></span>
           </div>
         </div>
         <output id="multiplier" data-title="rateHint" aria-live="off" hidden>
           <strong id="factor"></strong>
-          <span data-text="processing"></span>
+          <span class="measure">
+            <span data-text="processing"></span>
+            <span class="comparison">
+              <span id="audioAmount"></span>
+              <svg aria-hidden="true"><use href="#icon-arrow"/></svg>
+              <span class="sr" data-text="modelTimeCaption"></span>
+              <span id="modelTime"></span>
+            </span>
+          </span>
         </output>
         <div class="above">
           <button id="again" class="outline"><svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="again"></span></button>
@@ -189,8 +192,11 @@
             <p id="jumpError" role="alert" hidden></p>
           </form>
           <div class="rail">
-            <canvas id="profile" aria-hidden="true"></canvas>
-            <canvas id="elapsed" aria-hidden="true"></canvas>
+            <svg id="wave" aria-hidden="true" preserveAspectRatio="none">
+              <defs><path id="waveBars"/></defs>
+              <use id="profile" href="#waveBars"/>
+              <use id="elapsed" href="#waveBars"/>
+            </svg>
             <span id="needle" aria-hidden="true"></span>
             <span id="hoverTime" aria-hidden="true"><strong id="previewTime"></strong><span id="previewWords" dir="auto"></span></span>
             <input id="seek" data-label="seek" type="range" min="0" max="1" value="0" step="any" disabled>
@@ -219,7 +225,14 @@
             <h2 data-text="transcript"></h2>
             <p id="statistics"></p>
           </div>
-          <button id="manageSpeakers" hidden popovertarget="speakers" aria-haspopup="dialog" data-title="editSpeakers">
+          <div class="voices" id="voiceWork" hidden>
+            <svg aria-hidden="true"><use href="#icon-people"/></svg>
+            <span id="voicePhase" role="status"></span>
+            <span id="voiceShort" aria-hidden="true"></span>
+            <span id="voiceValue"></span>
+            <button id="skipVoices" data-label="skipVoices" data-title="skipVoices"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+          </div>
+          <button class="voices" id="manageSpeakers" hidden popovertarget="speakers" aria-haspopup="dialog" data-title="editSpeakers">
             <svg aria-hidden="true"><use href="#icon-people"/></svg>
             <span></span>
             <svg aria-hidden="true"><use href="#icon-down"/></svg>

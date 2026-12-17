@@ -69,6 +69,7 @@ function paint(image, dark, t, pointer) {
 }
 
 export function lightField(canvas) {
+  const choose = document.getElementById('choose');
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const pointer = {x:0,y:0};
@@ -81,7 +82,8 @@ export function lightField(canvas) {
     ctx.putImageData(image, 0, 0);
   }
   function frame(now) {
-    if (!visible || document.hidden || reduced.matches) return;
+    // The last queued frame can arrive before the intersection observer.
+    if (!visible || choose.hidden || document.hidden || reduced.matches) return;
     const dt = min(80, now - last);
     if (dt >= 39) {
       last = now;

@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { atTime, wordTimes } from '../web/timing.js';
 
 const split = locale => new Intl.Segmenter(locale, { granularity:'word' });
+test('a media clock rounded to microseconds keeps the selected speaker at a word boundary', () => {
+  const change = 1698.6799999999998;
+  const turns = [{start:1690.36, end:change}, {start:change, end:1702.28}];
+  assert.equal(atTime(turns,1698.679999),turns[1]);
+  assert.equal(atTime(turns,change - 1/16000),turns[0]);
+  assert.equal(atTime(turns,1702.28),null);
+});
 test('word times use JS offsets, tied emissions, real gaps and absolute window time', () => {
   const text = '«Ночь 🌙, и я…» Потом.';
   const frames = Uint16Array.from({length:text.length}, (_,i) =>

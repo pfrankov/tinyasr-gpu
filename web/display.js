@@ -4,7 +4,7 @@ const system = matchMedia('(prefers-color-scheme: dark)');
 const root = document.documentElement;
 const radios = document.querySelectorAll('[name="theme"]');
 
-// The same illustrated skyline appears on the example and its player cover.
+// Lights in the sample thumbnail on the opening page.
 function drawNight() {
   let seed = 557;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -31,12 +31,11 @@ function drawNight() {
   });
 }
 
-export function initDisplay(onChange) {
+export function initDisplay() {
   const lights = lightField(document.getElementById('lights'));
   const redraw = () => {
     lights(root.dataset.theme ? root.dataset.theme === 'dark' : system.matches);
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).backgroundColor;
-    onChange();
   };
   for (const radio of radios) {
     radio.checked = radio.value === (root.dataset.theme || 'auto');

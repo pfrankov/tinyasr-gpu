@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubAppModels } from './pinned.mjs';
+import { spec, stubAppModels, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
@@ -15,9 +15,17 @@ try {
   await page.addInitScript(silentMedia);
   await page.addInitScript(() => {
     window.lightFrames = 0;
+    window.processing = { draws:0, requests:0 };
+    const busy = () => document.getElementById('result')?.classList.contains('processing');
+    window.testFrame = requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => {
+      if (busy()) window.processing.requests++;
+      return window.testFrame(callback);
+    };
     const draw = CanvasRenderingContext2D.prototype.putImageData;
     CanvasRenderingContext2D.prototype.putImageData = function(...args) {
       if (this.canvas.id === 'lights') window.lightFrames++;
+      if (busy()) window.processing.draws++;
       return draw.apply(this,args);
     };
   });
@@ -26,7 +34,7 @@ try {
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const sampled = () => page.evaluate(() => window.lightFrames);
   const settled = async () => {
-    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    await page.evaluate(()=>new Promise(done=>window.testFrame(()=>window.testFrame(done))));
     const snapshot = await sampled();
     await page.evaluate(() => new Promise(done=>setTimeout(done,250)));
     assert.equal(await sampled(),snapshot);
@@ -42,8 +50,13 @@ try {
   await page.waitForFunction(n=>window.lightFrames>n+3,resumed);
   await page.locator('#example').click();
   await page.locator('#text p').first().waitFor({timeout:120000});
+  assert.equal(await page.locator('#result canvas').count(),0);
+  assert.equal(await page.evaluate(()=>document.getAnimations().filter(a=>
+    a.effect.getTiming().iterations===Infinity).length),0);
   await settled();
-  await page.locator('#again').waitFor({timeout:600000});
+  await waitForResult(page, {timeout:600000});
+  assert.deepEqual(await page.evaluate(()=>window.processing),{draws:0,requests:0});
+  assert.match(await page.locator('#waveBars').getAttribute('d'), /v[1-9]/);
   await page.locator('#play').click();
   const visible = () => page.evaluate(() => {
     const pane = document.getElementById('text').getBoundingClientRect();
@@ -68,7 +81,7 @@ try {
   const count = await sampled();
   await page.waitForFunction(n=>window.lightFrames>n+3,count);
   assert.deepEqual(issues,[]);
-  console.log('Live animation without pause control, reduced motion, suspension, distant seek, rotation and follow placement passed.');
+  console.log('Home lights, reduced motion, zero animation frame requests during transcription, seek, rotation and follow passed.');
 } finally {
   await browser.close();
   server.close();

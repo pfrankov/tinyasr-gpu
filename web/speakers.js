@@ -195,7 +195,7 @@ export function initSpeakers(updateText, refreshModel) {
     count.replaceChildren(new Option(strings.auto + ' (' + speakerCount + ')', ''));
     for (let i = 1; i <= maxSpeakers; i++) count.add(new Option(String(i)));
     $('speakerTiming').textContent = [
-      strings.speakerTime(computeMs),
+      strings.modelTime(computeMs),
       processingRate(duration, computeMs, ui),
       backend
     ]

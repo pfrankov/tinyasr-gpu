@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, offlineAfterDownload } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, offlineAfterDownload, waitForResult } from './pinned.mjs';
 const model = spec('ru');
 
 const EXPECTED = 'Стоит уделить полчаса и прогуляться по необычной деревне.';
@@ -39,7 +39,7 @@ async function open({standalone=false, patch='', locale='ru-RU'}={}) {
 }
 
 async function done(page) {
-  await page.locator('#again').waitFor();
+  await waitForResult(page);
   assert.equal(await page.locator('#notice').isVisible(), false,
     await page.locator('#notice').textContent());
   assert.match(await page.locator('#status').textContent(),/^Готово/);
@@ -170,7 +170,7 @@ async function partialExport() {
     await page.locator('#audio').setInputFiles({name:'Встреча.wav',mimeType:'audio/wav',buffer:data});
     await page.locator('#text p').first().waitFor();
     await page.locator('#stop').click();
-    await page.locator('#again').waitFor();
+    await waitForResult(page);
     assert.equal(await page.locator('#status').textContent(),'Остановлено');
     assert.ok(await page.locator('#multiplier').isHidden());
     const rows = await page.locator('#text p span').allTextContents();
@@ -194,7 +194,7 @@ async function englishDrop() {
     await page.locator('header').drop({files:{name:'Book.opus',mimeType:'audio/ogg',buffer:audio}});
     await page.locator('#text p').first().waitFor();
     await page.locator('#stop').click();
-    await page.locator('#again').waitFor();
+    await waitForResult(page);
     assert.equal(await page.locator('#status').textContent(),'Stopped');
     assert.equal(await page.locator('#text').getAttribute('lang'),'en');
     assert.match(await page.locator('#statistics').textContent(),/You can save/);
@@ -216,7 +216,7 @@ async function invalidAndCancel() {
     await page.locator('#backend').selectOption('cpu');
     await page.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
     await page.locator('#stop').click();
-    await page.locator('#again').waitFor();
+    await waitForResult(page);
     assert.equal(await page.locator('#status').textContent(),'Остановлено');
     assert.ok(await page.locator('#multiplier').isHidden());
     await page.locator('#again').click();

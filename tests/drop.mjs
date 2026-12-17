@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, reply, archive, stubSpeakers, voiceUrls } from './pinned.mjs';
+import { spec, reply, archive, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
@@ -55,7 +55,7 @@ try {
   await drop('#filename', wav('занято.wav'));
   assert.equal(await at('#filename').textContent(),'окно.wav');
   permit.resolve();
-  await at('#again').waitFor({ timeout:120000 });
+  await waitForResult(page, { timeout:120000 });
   const text = await at('#text p span').textContent();
   assert.match(text,/необычной деревне/);
   const src = await at('#player').getAttribute('src');
@@ -69,7 +69,7 @@ try {
   await at('#text').dispatchEvent('dragleave',{dataTransfer:next});
   await next.dispose();
   await drop('#text', wav('на текст.wav'));
-  await at('#again').waitFor();
+  await waitForResult(page);
   assert.equal(await at('#filename').textContent(),'на текст.wav');
   assert.equal(await at('#text p span').textContent(),text);
   assert.ok(await page.evaluate(url=>previewOnly.revoked.includes(url),src));
@@ -77,7 +77,7 @@ try {
   const previousRate = await at('#factor').textContent();
   assert.match(previousRate,/×$/);
   await drop('#text', {name:'bad.wav',mimeType:'audio/wav',buffer:Buffer.from('broken wave')});
-  await at('#again').waitFor();
+  await waitForResult(page);
   assert.match(await at('#notice').textContent(), /Предыдущая расшифровка сохранена/);
   assert.equal(await at('#filename').textContent(),'на текст.wav');
   assert.equal(await at('#player').getAttribute('src'),keep);
@@ -89,7 +89,7 @@ try {
   assert.equal(await at('#text p span').textContent(),text);
   await at('#again').click();
   await drop('footer', wav('подвал.wav'));
-  await at('#again').waitFor();
+  await waitForResult(page);
   assert.equal(await at('#filename').textContent(),'подвал.wav');
   assert.equal(await at('#text p span').textContent(),text);
   // Reusing a warm engine resets the idle deadline. Releasing it later
@@ -98,7 +98,7 @@ try {
   assert.equal(workers.length,2,'only the ASR and speaker engines stay warm');
   await page.clock.fastForward(31000);
   await drop('#text', wav('повтор.wav'));
-  await at('#again').waitFor();
+  await waitForResult(page);
   const retained = await at('#player').getAttribute('src');
   await page.clock.fastForward(31000);
   assert.deepEqual(page.workers(),workers);
@@ -111,7 +111,7 @@ try {
   for (const link of voiceUrls) await page.unroute(link);
   await page.context().setOffline(true);
   await drop('#text', wav('офлайн.wav'));
-  await at('#again').waitFor();
+  await waitForResult(page);
   assert.equal(await at('#filename').textContent(),'офлайн.wav');
   assert.equal(await at('#text p span').textContent(),text);
   assert.equal(page.workers().length,2);
