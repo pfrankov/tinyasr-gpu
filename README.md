@@ -18,17 +18,14 @@ The first run downloads the models it needs. The browser uses WebGPU if availabl
 
 ## Benchmarks
 
-Higher is faster. **Bold** = fastest in that column. A dash means not measured.
+WebGPU vs. CPU in Chrome, using the same file on each machine.
 
-| Test machine | CPU (Chrome WASM) | Native GPU | WebGPU (Chrome) |
-| --- | ---: | ---: | ---: |
-| MacBook Pro M4 Pro | **97×** | 5,116× (Metal + Core ML) | 1,094× |
-| Linux with RTX 3090 | — | 12,534× (CUDA) | — |
-| Windows with RTX 4090 | 59× (Core i7-11700KF) | **23,352×** (CUDA in WSL2) | **6,577×** |
+| Machine | WebGPU speedup |
+| --- | ---: |
+| MacBook Pro (M4 Pro) | **6.2×** |
+| Windows PC (RTX 4090) | **50.5×** |
 
-1,000× means 1,000 seconds of audio per second of measured time. CPU numbers include the whole call after warm-up; WebGPU numbers time the model only. Native tests use different audio or settings. These are peak speeds, not a head-to-head comparison or first-run times.
-
-[Benchmark results and methodology](docs/verification.md)
+[More benchmarks](docs/verification.md)
 
 ## Quick start
 
