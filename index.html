@@ -79,10 +79,10 @@
     <symbol id="icon-people" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.5"/><path d="M2.5 20v-1.2c0-3 2.6-5.1 6.5-5.1s6.5 2.1 6.5 5.1V20M15.3 4.3a3.5 3.5 0 0 1 0 6.5m2.8 3.5c2.2.9 3.4 2.5 3.4 4.6V20"/></symbol>
   </svg>
   <header class="header frame">
-    <div class="brand" lang="en">
+    <button type="button" class="brand" id="home" data-label="home" data-title="home">
       <svg aria-hidden="true" viewBox="0 0 36 36"><path d="M3 21l3-8"/><path d="M8 27l7-20"/><path d="M14 31l9-26"/><path d="M22 29l7-20"/><path d="M29 23l3-8"/></svg>
-      <span><b>Instant</b> Voice to Text</span>
-    </div>
+      <span lang="en"><b>Instant</b> Voice to Text</span>
+    </button>
     <div class="settings">
       <label class="device">
         <svg aria-hidden="true"><use href="#icon-chip"/></svg>
@@ -170,6 +170,7 @@
           <span data-text="speechModel"></span>
           <strong id="received"></strong>
           <span id="transferSize"></span>
+          <span id="downloadLight" aria-hidden="true" hidden></span>
         </output>
         <progress id="progress" aria-labelledby="phase"></progress>
         <button id="back" data-title="back" data-label="back" disabled><svg aria-hidden="true"><use href="#icon-ten"/></svg></button>

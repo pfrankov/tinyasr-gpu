@@ -19,8 +19,11 @@ const language = $('language');
 const cue = document.querySelector('.drag-cue');
 const progress = $('progress');
 const transfer = $('transfer');
+const downloadLight = $('downloadLight');
 const voiceWork = $('voiceWork');
 let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
+// A drop or Home can supersede another one while the previous job unwinds.
+let navigation = 0;
 
 localizePage();
 initReader();
@@ -96,10 +99,16 @@ $('prepare').onclick = async () => {
   $('prepare').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
   let preparingVoices = false;
+  const status = $('modelStatus');
   try {
     const options = { signal: preparing.signal, onProgress: data => {
-      $('modelStatus').textContent = data.type === 'download' ?
-        strings.downloading + ' · ' + downloadSize(data) : strings.verifying;
+      if (data.type === 'download') {
+        status.textContent = (preparingVoices ? strings.voiceDownload : strings.downloading) + ' · ' + downloadSize(data);
+        status.style.setProperty('--received', data.loaded / data.total);
+      } else {
+        status.style.removeProperty('--received');
+        status.textContent = strings.verifying;
+      }
     } };
     await prepareModel(language.value, options);
     preparingVoices = true;
@@ -110,6 +119,7 @@ $('prepare').onclick = async () => {
       $('problem').hidden = false;
     }
   } finally {
+    status.style.removeProperty('--received');
     preparing = null;
     $('browse').disabled = $('example').disabled = language.disabled = false;
     $('prepare').textContent = strings.prepare;
@@ -175,9 +185,17 @@ function setStatus(phase, detail = '') {
   if ($('detail').textContent !== detail) $('detail').textContent = detail;
 }
 
-function handleProgress(data) {
+function endTransfer() {
+  if (!downloadLight.hidden) downloadLight.hidden = true;
+  if (!transfer.hidden) transfer.hidden = true;
+}
+
+function handleProgress(data, voiceProgress) {
   if (data.type === 'download') {
-    if (transfer.hidden) transfer.hidden = false;
+    if (transfer.hidden) {
+      transfer.hidden = false;
+      if (!voiceProgress || voiceProgress.type === 'download') downloadLight.hidden = false;
+    }
     progress.value = data.loaded / data.total;
     setStatus(strings.downloading);
     $('received').textContent = strings.percent(progress.value);
@@ -185,7 +203,7 @@ function handleProgress(data) {
     return;
   }
   if (data.type === 'verifying' || data.type === 'loading') {
-    transfer.hidden = true;
+    endTransfer();
     progress.removeAttribute('value');
     setStatus(data.type === 'loading' ? strings.loading : data.cached ? strings.cached : strings.downloaded);
     return;
@@ -263,6 +281,7 @@ function showRecording(file) {
     $('filename').append(extension);
   }
   $('filename').title = $('filename').textContent;
+  $('result').classList.remove('replacing');
   $('result').classList.add('processing');
   $('filename').focus({ preventScroll: true });
   progress.removeAttribute('value');
@@ -304,44 +323,58 @@ function finishText(data) {
   }
 }
 
-// After ASR the recording can be replaced immediately. Wait only for the
-// cancelled job's cleanup, so it cannot modify the next document.
-function isBusy() {
-  return preparing || (current && (voiceWork.hidden || current.controller.signal.aborted));
-}
-
 function stop() {
   const job = current;
+  endTransfer();
   job?.controller.abort();
   return job?.finished;
 }
 
 async function transcribe(file) {
-  if (isBusy()) return;
+  if (preparing) return;
   if (file?.size === 0) {
     const alert = $($('result').hidden ? 'problem' : 'notice');
     alert.textContent = strings.emptyFile;
     alert.hidden = false;
     return;
   }
+  const request = ++navigation;
   if (current) await stop();
+  if (request !== navigation) return;
   clearTimeout(idleTimer);
   current = { controller:new AbortController() };
   current.finished = recognize(file, current.controller.signal);
 }
 
+// Give immediate feedback even when a movie index or a slow file takes
+// time to open. Keep the old reader and URL until the first valid window.
+function previewReplacement(file) {
+  const title = $('filename');
+  const previous = [...title.childNodes];
+  const phase = $('phase').textContent;
+  const detail = [...$('detail').childNodes];
+  speakers.suspend();
+  $('player').pause();
+  if ($('jump').matches(':popover-open')) $('jump').hidePopover();
+  $('again').hidden = $('notice').hidden = true;
+  $('stop').hidden = false;
+  $('result').classList.add('processing', 'replacing');
+  title.textContent = title.title = file.name;
+  setStatus(strings.readAudio);
+  title.focus({ preventScroll:true });
+  return () => {
+    title.replaceChildren(...previous);
+    title.title = title.textContent;
+    $('phase').textContent = phase;
+    $('detail').replaceChildren(...detail);
+    speakers.resume();
+  };
+}
+
 async function recognize(file, signal) {
-  let replacing = !$('result').hidden && segments.some(s => s.text);
-  let recognized, voiceProgress;
-  if (replacing) {
-    // The previous result stays intact until the worker reads a valid window.
-    speakers.suspend();
-    $('player').pause();
-    $('again').hidden = $('notice').hidden = true;
-    $('stop').hidden = false;
-  } else {
-    showRecording(file);
-  }
+  let restore, recognized, voiceProgress;
+  if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
+  else showRecording(file);
   try {
     if (!file) {
       const source = await bytes(examples[language.value].file, signal);
@@ -351,9 +384,9 @@ async function recognize(file, signal) {
     }
     engine ??= new Transcriber({ backend:backend.value, language:language.value });
     function accept() {
-      if (!replacing) return;
+      if (!restore) return;
       showRecording(file);
-      replacing = false;
+      restore = null;
     }
     const result = await engine.transcribe(file, {
       signal,
@@ -368,6 +401,8 @@ async function recognize(file, signal) {
       },
       onSpeakerProgress(data) {
         voiceProgress = data;
+        // Cached voice weights can reach the GPU before ASR has downloaded.
+        if (data.type !== 'download' && !downloadLight.hidden) downloadLight.hidden = true;
         if (recognized) voiceStatus(data, recognized.duration);
       },
       onProgress(data) {
@@ -378,7 +413,7 @@ async function recognize(file, signal) {
           voiceStatus(voiceProgress, data.duration);
           return;
         }
-        handleProgress(data);
+        handleProgress(data, voiceProgress);
       }
     });
     if (result.text) {
@@ -392,7 +427,7 @@ async function recognize(file, signal) {
   } catch (error) {
     const stopped = error.name === 'AbortError';
     if (stopped && recognized) return;
-    if (replacing) {
+    if (restore) {
       if (!stopped) {
         $('notice').textContent = message(error) + strings.kept;
         $('notice').hidden = false;
@@ -400,7 +435,8 @@ async function recognize(file, signal) {
       return;
     }
     showRate(0, 0);
-    progress.hidden = transfer.hidden = true;
+    progress.hidden = true;
+    endTransfer();
     setStatus(stopped ? strings.stopped : strings.failed);
     $('waiting').textContent = strings.retry;
     if (!stopped) {
@@ -413,9 +449,9 @@ async function recognize(file, signal) {
     const skipFocused = document.activeElement === $('skipVoices');
     voiceWork.hidden = true;
     if (recognized) $('phase').textContent = strings.done;
-    else if (replacing) speakers.resume();
+    else if (restore) restore();
     else finishReader();
-    $('result').classList.remove('processing');
+    $('result').classList.remove('processing', 'replacing');
     current = null;
     // Keep consecutive files fast, then free the model and WASM heaps.
     // The reader, waveform and audio URL are independent of the engine.
@@ -444,7 +480,7 @@ function showDrag(event) {
   event.preventDefault();
   if (event.type === 'dragenter') entered++;
   const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
-  const busy = isBusy();
+  const busy = Boolean(preparing);
   transfer.dropEffect = busy || multiple ? 'none' : 'copy';
   const title = busy ? strings.wait : multiple ? strings.chooseOne : strings.drop;
   if (cue.hidden || $('dropTitle').textContent !== title) {
@@ -455,8 +491,8 @@ function showDrag(event) {
     cue.hidden = false;
   }
 }
-window.addEventListener('dragenter', showDrag);
-window.addEventListener('dragover', showDrag);
+window.addEventListener('dragenter', showDrag, true);
+window.addEventListener('dragover', showDrag, true);
 window.addEventListener('dragleave', () => { if (--entered <= 0) endDrag(); });
 window.addEventListener('dragend', endDrag);
 window.addEventListener('blur', endDrag);
@@ -465,7 +501,7 @@ window.addEventListener('drop', event => {
   endDrag();
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
-  if (isBusy()) return;
+  if (preparing) return;
   const {files} = event.dataTransfer;
   if (files.length === 1) transcribe(files[0]);
   else {
@@ -473,10 +509,19 @@ window.addEventListener('drop', event => {
     alert.textContent = strings.dropOne;
     alert.hidden = false;
   }
-});
-$('stop').onclick = $('skipVoices').onclick = stop;
-$('again').onclick = async () => {
+}, true);
+$('stop').onclick = $('skipVoices').onclick = () => {
+  ++navigation;
+  stop();
+};
+$('home').onclick = $('again').onclick = async event => {
+  const home = event.currentTarget.id === 'home';
+  const request = ++navigation;
+  endDrag();
+  preparing?.abort();
   if (current) await stop();
+  if (request !== navigation) return;
+  if (home) resetEngine();
   speakers.reset();
   $('result').hidden = true;
   showRate(0, 0);

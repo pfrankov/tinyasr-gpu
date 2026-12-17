@@ -106,12 +106,15 @@ export async function loadWeights(spec, group, verify, { signal, onProgress }) {
       throw error;
     }
   }
-  let percent = -1;
+  // Report the start of an actual request even if its first byte is slow.
+  let percent = 0;
+  onProgress?.({ type: 'download', loaded: 0, total: spec.gzipSize ?? spec.size });
   const bytes = await download(spec, signal, (loaded, total) => {
     const now = Math.floor(100 * loaded / total);
     if (now !== percent) onProgress?.({ type: 'download', loaded, total });
     percent = now;
   });
+  signal?.throwIfAborted();
   onProgress?.({ type: 'verifying', cached: false });
   const raw = await verify(spec, bytes, signal);
   signal?.throwIfAborted();

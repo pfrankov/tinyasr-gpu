@@ -98,7 +98,7 @@ export function lightField(canvas) {
   function restart() {
     cancelAnimationFrame(id);
     last = performance.now();
-    if (visible && !document.hidden && !reduced.matches) id = requestAnimationFrame(frame);
+    if (visible && !choose.hidden && !document.hidden && !reduced.matches) id = requestAnimationFrame(frame);
   }
   window.addEventListener('pointermove', e => {
     if (!visible || reduced.matches) return;
@@ -113,7 +113,11 @@ export function lightField(canvas) {
   }).observe(canvas);
   new ResizeObserver(([entry]) => {
     const {width:w,height:h} = entry.contentRect;
-    if (!w || !h) return;
+    if (!w || !h) {
+      image = null;
+      canvas.width = canvas.height = 0;
+      return;
+    }
     const scale = Math.min(.3, 268/w, 190/h);
     canvas.width = Math.max(1,Math.round(w*scale));
     canvas.height = Math.max(1,Math.round(h*scale));
