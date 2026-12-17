@@ -53,6 +53,21 @@ the two checkpoints.
   [NOTICE](https://huggingface.co/notaneimu/titanet-s-optimized-onnx/blob/283246c06875a204ea6cc47d39576a4c090bbe75/NOTICE)
   and [Apache License 2.0](https://huggingface.co/notaneimu/titanet-s-optimized-onnx/blob/283246c06875a204ea6cc47d39576a4c090bbe75/LICENSE).
 
+## Transcript search
+
+The app downloads one static embedding table and its WordPiece vocabulary
+from Hugging Face for the recording language. The [manifest](https://github.com/pfrankov/tinyasr-gpu/blob/main/web/search-models.js)
+pins each revision, byte length and SHA-256 hash. The app reads the data
+files directly. It does not load executable code from model repositories.
+
+- Russian uses [StaRSE by BorisTM](https://huggingface.co/BorisTM/starse/tree/631d686dfb773e745f234b7cff6b95636db35626),
+  a binary sign table with per-token norms, under [Apache 2.0](https://huggingface.co/BorisTM/starse/blob/631d686dfb773e745f234b7cff6b95636db35626/LICENSE.txt).
+- English uses Minish's [blink-8M-int8](https://huggingface.co/minishlab/blink-8M-int8/tree/77b76fc18377f652b55eced0e361fe17f72ea71d),
+  released under the [MIT license](https://huggingface.co/minishlab/blink-8M-int8).
+- Other supported languages use [Univo's 128-dimensional INT8 version](https://huggingface.co/univo-models/static-similarity-mrl-multilingual-int8-128/tree/ee7c2cb71e6948246b2bf45ef47083d215d69f2a)
+  of [Sentence Transformers' multilingual static similarity model](https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1),
+  under [Apache 2.0](https://huggingface.co/univo-models/static-similarity-mrl-multilingual-int8-128/blob/ee7c2cb71e6948246b2bf45ef47083d215d69f2a/LICENSE).
+
 ## One-hour recordings
 
 Both samples are from *White Nights* (1848) by Fyodor Dostoevsky. LibriVox

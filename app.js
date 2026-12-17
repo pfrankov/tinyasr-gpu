@@ -2,6 +2,8 @@ import { initDisplay } from './display.js';
 import { initSpeakers } from './speakers.js';
 import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader } from './reader.js';
 import { bytes } from './resource.js';
+import { searchModelFor } from './search-models.js';
+import { cachedSearchFiles, forgetSearchFiles } from './search.js';
 import {
   Transcriber, languages, modelFor, modelState, prepareModel, forgetModel,
   prepareSpeakerModels
@@ -68,8 +70,35 @@ function resetEngine() {
   engine = null;
 }
 
+const searchDetails = $('searchInfo').closest('details');
+async function refreshSearchCache() {
+  if (!searchDetails.open) return;
+  const code = language.value;
+  const model = searchModelFor(code);
+  $('searchInfo').textContent = model ? strings.searchInfo(mb(model.size)) : strings.exactOnly;
+  $('searchInfo').hidden = false;
+  const saved = model && await cachedSearchFiles(model);
+  if (code === language.value) $('forgetSearch').hidden = !saved;
+}
+searchDetails.addEventListener('toggle', refreshSearchCache);
+$('forgetSearch').onclick = async () => {
+  const model = searchModelFor(language.value);
+  if (!model || current) return;
+  $('forgetSearch').disabled = true;
+  try {
+    await forgetSearchFiles(model);
+    await refreshSearchCache();
+  } catch {
+    $('problem').hidden = false;
+    $('problem').textContent = strings.forgetError;
+  } finally {
+    $('forgetSearch').disabled = false;
+  }
+};
+
 async function refreshModel() {
   const code = language.value;
+  refreshSearchCache();
   const spec = modelFor(code);
   language.title = languageName(code);
   language.classList.toggle('long', language.title.length > 10);

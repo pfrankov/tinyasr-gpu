@@ -1,8 +1,7 @@
 import { prepareRuntime } from './resource.js';
 import { isMovie } from './soundtrack.js';
 import { workerLimit } from './parallelism.js';
-import { cacheState, forgetWeights, loadWeights } from './models.js';
-import { check } from './weights.js';
+import { cacheState, forgetWeights, loadFiles } from './models.js';
 import { voiceModels, speakerModelBytes } from './voice-models.js';
 import { regroup, checkCount } from './speaker-groups.js';
 
@@ -34,11 +33,6 @@ export async function forgetSpeakerModels() {
   );
 }
 
-async function verified(model, bytes) {
-  await check(bytes, model.size, model.sha256);
-  return bytes;
-}
-
 // Keep the regroup closure independent of the reader, its file and its workers.
 function resultFor({ grouping, type, ...result }, start) {
   return {
@@ -49,29 +43,10 @@ function resultFor({ grouping, type, ...result }, start) {
   };
 }
 
-async function loadVoices(signal, onProgress) {
-  const received = [0, 0];
-  return Promise.all(
-    voiceModels.map((model, i) =>
-      loadWeights(model, model.name, verified, {
-        signal,
-        onProgress(data) {
-          signal.throwIfAborted();
-          if (data.type === 'download' || data.cached) {
-            received[i] = data.loaded ?? model.size;
-            if (data.type === 'download')
-              onProgress?.({ type: 'download', loaded: received[0] + received[1], total: speakerModelBytes });
-          }
-        }
-      })
-    )
-  );
-}
-
 export async function prepareSpeakerModels({ signal, onProgress } = {}) {
   const controller = new AbortController();
   try {
-    await loadVoices(signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, onProgress);
+    await loadFiles(voiceModels, signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, onProgress);
   } finally {
     controller.abort();
   }
@@ -95,7 +70,7 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
         let loading;
         async function startLane(index, requested) {
           const fresh = !workers[index];
-          const weights = fresh ? await (loading ??= loadVoices(controller.signal, onProgress)) : undefined;
+          const weights = fresh ? await (loading ??= loadFiles(voiceModels, controller.signal, onProgress)) : undefined;
           controller.signal.throwIfAborted();
           if (fresh && !index) onProgress?.({ type: 'loading' });
           return new Promise(ready => {

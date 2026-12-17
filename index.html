@@ -239,12 +239,14 @@
           <span class="sr" id="speakerStatus" role="status"></span>
           <div class="find" hidden>
             <svg aria-hidden="true"><use href="#icon-search"/></svg>
-            <input id="query" type="search" maxlength="256" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/" data-label="find">
+            <input id="query" type="search" maxlength="256" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-keyshortcuts="/" aria-controls="text" data-label="find">
             <kbd aria-hidden="true">/</kbd>
             <span id="counter" role="status"></span>
+            <button id="retrySearch" hidden data-title="searchError" data-label="retrySearch"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8M20 4v6h-6"/></svg><span data-text="retryLabel"></span></button>
             <button id="prev" data-label="previous" data-title="previous" disabled><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
             <button id="next" data-label="next" data-title="next" disabled><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
             <button id="clearQuery" data-label="clearSearch" data-title="clearSearch" hidden><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+            <span id="searchStatus" class="sr" role="status"></span>
           </div>
           <button id="searchAction" data-label="search" aria-controls="query" aria-expanded="false" hidden><svg aria-hidden="true"><use href="#icon-search"/></svg><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
           <div class="actions">
@@ -285,6 +287,8 @@
       <button type="button" class="link" id="forget" hidden data-text="forget"></button>
       <p id="speakerInfo" data-text="speakerInfo"></p>
       <button type="button" class="link" id="forgetSpeakers" hidden data-text="forgetSpeakers"></button>
+      <p id="searchInfo" hidden></p>
+      <button type="button" class="link" id="forgetSearch" hidden data-text="forgetSearch"></button>
       <p data-text="deviceInfo"></p>
       <p><a href="https://github.com/pfrankov/tinyasr-gpu" rel="noreferrer" target="_blank" data-text="code"></a> · <a href="https://github.com/dkaraush/tinyasr/tree/fe093cb214523821999dc66caca0a5ba0d87c07e" rel="noreferrer" target="_blank">TinyASR</a> · <a href="https://www.gnu.org/licenses/gpl-3.0.html" rel="noreferrer" target="_blank">GPL-3.0-or-later</a></p>
       <p id="credits"><a id="bookLink" rel="noreferrer" target="_blank"></a>. <span id="readers"></span> <a href="https://librivox.org/pages/public-domain/" rel="noreferrer" target="_blank" data-text="publicDomain"></a>.</p>
