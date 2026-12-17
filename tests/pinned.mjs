@@ -54,7 +54,7 @@ export async function stubAppModels(page, model) {
 // New file becomes available with the words. Tests that inspect labels,
 // final timings or pooled workers must also wait for voice analysis.
 export function waitForResult(page, options) {
-  return page.locator('#result:not(.processing) #again').waitFor(options);
+  return page.locator('body:has(#result:not([hidden],.processing)) #again').waitFor(options);
 }
 
 export async function offlineAfterDownload(page, model) {

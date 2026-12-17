@@ -6,17 +6,17 @@ TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool 
 
 ## Instant Voice to Text
 
-Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 35-second recording shows the first model download, an hour of *White Nights* transcribed in English, and a timestamped TXT export. Turn on sound to hear the second reader at `28:18` as the player highlights each word. [Download the MP4 (3.21 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
+Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU SDK. This 30-second recording shows the first model download, an hour of *White Nights* transcribed in English, and a timestamped TXT export. Turn on sound to hear the second reader at `28:18` as the player highlights each word. [Download the MP4 (3.21 MB)](https://raw.githubusercontent.com/pfrankov/tinyasr-gpu/main/docs/instant-voice-to-text.mp4).
 
-https://github.com/user-attachments/assets/03b0f739-9365-4649-a02a-902863acd8df
+https://github.com/user-attachments/assets/b675455f-5cff-4382-902f-222f35df96fd
 
-The demo runs at normal speed. **611×** compares one hour of audio with 5.89 seconds of speech model time on this run. The first download, audio preparation and speaker analysis are separate. [See how long it takes to start reading](docs/verification.md#time-to-text).
+The demo runs at normal speed. On this run the speech model processed one hour of audio in 4.2 seconds, **856×** real time. The app calculates the multiplier before rounding the displayed time. The download, audio preparation and speaker analysis are timed separately. [See how long it takes to start reading](docs/verification.md#time-to-text).
 
 Check **Audio language**, then **drop audio or video anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
 
 **Speaker detection runs automatically** alongside transcription. A single voice gives you plain text with timestamps. When the app finds several voices, select the speaker count above the transcript to rename participants, jump to their first lines or adjust the count. Select a name in the text to correct an individual line or add a participant. Copy and TXT include timestamps and any visible names.
 
-In the English sample, select **2 speakers** and then **28:18** to hear the second reader. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
+In the English sample, select **2 speakers**, choose **28:18** and press **Play** to hear the second reader. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
 
 If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
 

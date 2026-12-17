@@ -32,7 +32,7 @@ try {
     const {Transcriber} = await import('./transcriber.js');
     const run = Transcriber.prototype.transcribe;
     Transcriber.prototype.transcribe = async function(file, options) {
-      const log = window.measurement = {idle:0, events:[], announcements:[]};
+      const log = window.measurement = {idle:0, events:[], announcements:[], layout:[]};
       const phase = document.querySelector('#status [role=status]');
       new MutationObserver(() => log.announcements.push(phase.textContent))
         .observe(phase, {childList:true, subtree:true, characterData:true});
@@ -52,6 +52,14 @@ try {
       };
       const result = await run.call(this,file,{...options,onProgress(e) {
         options.onProgress(e);
+        if (['download','ready','segment','transcribed'].includes(e.type) && log.layout.at(-1)?.phase!==e.type) {
+          const panel = document.getElementById('timeline').getBoundingClientRect();
+          const track = document.querySelector('.rail').getBoundingClientRect();
+          log.layout.push({phase:e.type, top:panel.top, height:panel.height, railTop:track.top,
+            transfer:document.getElementById('transfer').getClientRects().length>0,
+            rate:document.getElementById('multiplier').getClientRects().length>0,
+            received:document.getElementById('received').textContent});
+        }
         if (e.type==='segment') {
           log.events.push({time:e.computeMs, end:e.end, processed:e.processedSeconds,
             status:document.getElementById('status').textContent,
@@ -80,6 +88,13 @@ try {
   const log = await page.evaluate(()=>window.measurement);
   assert.equal(downloads,1);
   assert.equal(log.cpuWorkers,1);
+  assert.deepEqual(log.layout.map(e=>[e.phase,e.transfer,e.rate]),[
+    ['download',true,false],['ready',false,false],['segment',false,true],['transcribed',false,true]
+  ]);
+  assert.match(log.layout[0].received,/^\d+\s*%$/);
+  for (const key of ['top','height','railTop']) {
+    assert.equal(new Set(log.layout.map(e=>e[key])).size,1,key+' changed between download and playback');
+  }
   assert.ok(log.events.length>=3);
   assert.ok(log.idle>=200);
   assert.ok(log.totalMs-log.elapsedMs>=hold-5);

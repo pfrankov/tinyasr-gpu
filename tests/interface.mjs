@@ -55,14 +55,25 @@ try {
       assert.ok(demo.y >= file.y + file.height);
     }
     if (await page.locator('#multiplier').isVisible()) {
-      const parts = await page.evaluate(() => ['factor','again','timeline','text'].map(id=>{
-        const {left,right,top,bottom,width,height}=document.getElementById(id).getBoundingClientRect();
-        return {left,right,top,bottom,width,height};
-      }));
-      const [factor,button,player,text] = parts;
-      assert.ok(factor.width>0 && factor.left>=0 && factor.right<=width && factor.bottom<=player.top);
-      assert.ok(factor.right<=button.left || factor.top>=button.bottom);
+      const {player,text,action,parts} = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+        const parts = ['#filename','#play','#back','#forward','.rate','.track','#factor','.comparison']
+          .map(selector => [selector,box(selector)]);
+        return {player:box('#timeline'),text:box('#text'),action:box('.above button:not([hidden])'),parts};
+      });
+      assert.ok(action.bottom<=player.top && action.right<=width, 'File action must stay in the header');
+      for (const [i,[selector,a]] of parts.entries()) {
+        const label = selector+' at '+width+'×'+height;
+        assert.ok(a.width>0 && a.height>0 && a.left>=player.left && a.right<=player.right+1 &&
+          a.top>=player.top && a.bottom<=player.bottom+1, 'Outside player '+label);
+        for (const [other,b] of parts.slice(i+1)) {
+          assert.ok(a.right<=b.left+1 || a.left>=b.right-1 || a.bottom<=b.top+1 || a.top>=b.bottom-1,
+            other+' overlaps '+label);
+        }
+      }
       assert.ok(player.bottom<=text.top && text.height>30 && text.bottom<=height+1);
+      assert.ok(await page.locator('#statistics').evaluate(el=>el.scrollWidth<=el.clientWidth+1),
+        'Language or word count clipped at '+width);
       for (const action of ['save','copy']) {
         assert.ok(await page.locator('#'+action+' span').evaluate(el =>
           el.clientHeight < 2 * parseFloat(getComputedStyle(el).lineHeight)), action+' label wrapped at '+width);
@@ -155,7 +166,7 @@ try {
   await page.emulateMedia({colorScheme:'light'});
   await shot('result-light',1366,840);
   assert.ok(await factor.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=70));
-  for (const [width,height] of [[320,568],[375,667],[540,720],[541,720],[768,1024],[844,390],[1024,768]]) {
+  for (const [width,height] of [[320,568],[375,667],[540,720],[541,720],[768,1024],[844,390],[1024,768],[1920,1080]]) {
     await shot('multiplier-'+width,width,height);
   }
   assert.equal(await factor.textContent(),speed);

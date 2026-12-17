@@ -124,6 +124,16 @@ async function verify(ru) {
       assert.ok(await el('again').isVisible() && await el('again').isEnabled());
       assert.ok(await el('progress').isHidden() && await el('stop').isHidden());
       assert.ok(await manage.isHidden());
+      const phone = page.viewportSize();
+      for (const width of [1161,1220,1221]) {
+        await page.setViewportSize({width,height:800});
+        const inset = await page.locator('.tools').evaluate(bar => {
+          const edge = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+          return edge - bar.querySelector('#save').getBoundingClientRect().right;
+        });
+        assert.ok(inset>=-1, 'Speaker progress pushed TXT past the toolbar at '+width);
+      }
+      await page.setViewportSize(phone);
       // A held speaker download must not delay text or make a complete TXT partial.
       assert.equal(await copy(), expected);
       assert.equal(await save(), expected + '\n');
