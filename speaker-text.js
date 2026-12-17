@@ -53,8 +53,10 @@ export function labelSpeakers(segments, turns) {
         ...part,
         speaker,
         text: text.slice(from, to),
-        start: words[first].start,
-        end: words[i - 1].end,
+        // Keep the ASR paragraph's outer clock (including leading and
+        // trailing pauses). Only a new speaker inside it adds a timestamp.
+        start: first ? words[first].start : part.start,
+        end: i === words.length ? part.end : words[i].start,
         words: words.slice(first, i).map(w => ({ ...w, from: w.from - from, to: w.to - from }))
       });
       speaker = id;

@@ -1,21 +1,19 @@
-import { diarize, labelSpeakers, speakerModelState, forgetSpeakerModels } from './transcriber.js';
+import { labelSpeakers, speakerModelState, forgetSpeakerModels } from './transcriber.js';
 import { replaceTranscript, renameSpeaker, visitSpeaker } from './reader.js';
 import { clock, processingRate } from './export.js';
 import { strings, ui } from './i18n.js';
 import { maxSpeakers as speakerLimit } from './speaker-groups.js';
 
 const $ = id => document.getElementById(id);
-const action = $('diarize'),
+const restore = $('restoreNames'),
   panel = $('speakers'),
   count = $('speakerCount');
 const list = $('speakerList'),
   visible = $('showSpeakers');
 const forget = $('forgetSpeakers');
 const turn = $('turnSpeaker');
-const percent = value => Math.min(100, Math.floor(100 * value)) + '%';
-
-export function initSpeakers(releaseEngine, updateText) {
-  let file, original, report, controller, labeled, selected;
+export function initSpeakers(updateText, refreshModel) {
+  let original, report, labeled, selected, anchor, locked;
   let roster = [];
   // Regrouping can change the meaning of any speaker number. Keep names per
   // grouping, even when the user switches back to the automatic result.
@@ -23,37 +21,16 @@ export function initSpeakers(releaseEngine, updateText) {
   const corrections = new Map();
   const label = id => names.get(count.value)?.get(id) || strings.speaker(id);
 
-  function caption(title, full, short = full) {
-    action.title = title;
-    action.setAttribute('aria-label', title);
-    $('speakerAction').textContent = full;
-    $('speakerShort').textContent = short;
-  }
-
-  function idle() {
-    caption(strings.labelSpeakers, strings.labelSpeakers, strings.speakers);
-    action.querySelector('use').setAttribute('href', '#icon-people');
-    action.title = strings.speakerInfo;
-    action.removeAttribute('data-state');
-    action.style.removeProperty('--progress');
-    action.removeAttribute('popovertarget');
-    action.setAttribute('aria-describedby', 'speakerInfo');
-    $('speakerStatus').textContent = '';
-  }
-
   function suspend() {
     if (panel.matches(':popover-open')) panel.hidePopover();
-    if (controller) {
-      controller.abort();
-      controller = null;
-      idle();
-    }
-    action.disabled = true;
+    locked = restore.disabled = true;
   }
-
+  function resume() {
+    locked = restore.disabled = false;
+  }
   function reset() {
     suspend();
-    file = original = report = labeled = null;
+    original = report = labeled = anchor = null;
     names.clear();
     corrections.clear();
     roster = [];
@@ -61,25 +38,33 @@ export function initSpeakers(releaseEngine, updateText) {
     count.replaceChildren();
     list.replaceChildren();
     visible.checked = true;
-    action.hidden = true;
-    idle();
+    restore.hidden = true;
+    $('speakerStatus').textContent = $('speakerTiming').textContent = '';
   }
 
   function render() {
-    const parts = visible.checked ? labeled : original;
+    const show = visible.checked && roster.length > 1;
+    const parts = show ? labeled : original;
+    restore.hidden = show;
     replaceTranscript(parts, edit);
     updateText(parts);
   }
   visible.onchange = render;
+  restore.onclick = () => {
+    anchor = restore.getBoundingClientRect();
+  };
 
   function position() {
     if (!panel.matches(':popover-open')) return;
-    const box = action.getBoundingClientRect();
-    const space = innerHeight - box.bottom - 18;
-    panel.style.maxHeight = Math.min(innerHeight - 20, Math.max(360, space)) + 'px';
+    const box = anchor || restore.getBoundingClientRect();
+    panel.style.maxHeight = Math.max(0, innerHeight - 20) + 'px';
     const left = box.left + (box.width - panel.offsetWidth) / 2;
+    const top =
+      box.bottom + 8 + panel.offsetHeight < innerHeight - 10
+        ? box.bottom + 8
+        : box.top - panel.offsetHeight - 8;
     panel.style.left = Math.max(10, Math.min(innerWidth - panel.offsetWidth - 10, left)) + 'px';
-    panel.style.top = Math.max(10, Math.min(innerHeight - panel.offsetHeight - 10, box.bottom + 8)) + 'px';
+    panel.style.top = Math.max(10, Math.min(innerHeight - panel.offsetHeight - 10, top)) + 'px';
   }
   function clearSelection() {
     selected = null;
@@ -92,7 +77,9 @@ export function initSpeakers(releaseEngine, updateText) {
   };
   addEventListener('resize', position);
 
-  function edit(part) {
+  function edit(part, button) {
+    if (locked) return;
+    anchor = button.getBoundingClientRect();
     selected = labeled.indexOf(part);
     $('turnEdit').hidden = false;
     $('turnEdit').querySelector('span').textContent = strings.turnAt(clock(part.start));
@@ -160,7 +147,8 @@ export function initSpeakers(releaseEngine, updateText) {
       if (event.key === 'Enter' && !event.isComposing) {
         event.preventDefault();
         panel.hidePopover();
-        action.focus({ preventScroll: true });
+        const button = restore.hidden ? document.querySelector('#text [data-speaker="' + id + '"]') : restore;
+        button?.focus({ preventScroll: true });
       }
     };
     row.append(input, seek);
@@ -184,7 +172,7 @@ export function initSpeakers(releaseEngine, updateText) {
     list.scrollTop = 0;
     const summary = strings.detected(roster.length);
     $('speakerTitle').textContent = strings.participants + ' · ' + roster.length;
-    caption(summary + ' · ' + strings.editSpeakers, summary);
+    restore.title = summary + ' · ' + strings.editSpeakers;
     $('speakerStatus').textContent = summary;
     render();
     position();
@@ -194,80 +182,25 @@ export function initSpeakers(releaseEngine, updateText) {
     layout();
   };
 
-  function progress(data) {
-    let fraction = 0,
-      text = strings.detecting;
-    if (data.type === 'download') {
-      fraction = data.loaded / data.total;
-      text = strings.speakerLoading;
-    } else if (data.type === 'loading') text = strings.loading;
-    else if (data.type === 'analyzing' && data.total) fraction = data.processedSeconds / data.total;
-    else if (data.type === 'grouping') fraction = 1;
-    const value = fraction ? percent(fraction) : '';
-    caption(strings.cancelSpeakers + ' · ' + text + ' ' + value, text + ' ' + value, value || strings.cancel);
-    action.style.setProperty('--progress', value || '0%');
-    if ($('speakerStatus').textContent !== text) $('speakerStatus').textContent = text;
+  // Global grouping stabilizes only at EOF. A monologue keeps the original
+  // paragraphs, timestamps, search state and export, with no speaker UI.
+  function ready(result, parts) {
+    if (!result || result.speakerCount < 2) return;
+    report = result;
+    original = parts;
+    const { computeMs, duration, backend, speakerCount, maxSpeakers } = report;
+    count.replaceChildren(new Option(strings.auto + ' (' + speakerCount + ')', ''));
+    for (let i = 1; i <= maxSpeakers; i++) count.add(new Option(String(i)));
+    $('speakerTiming').textContent = [
+      strings.speakerTime(computeMs),
+      processingRate(duration, computeMs, ui),
+      backend
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    resume();
+    layout();
   }
-
-  action.onclick = async () => {
-    if (report) return; // The native popover handles open, light dismiss and Escape.
-    if (controller) return controller.abort();
-    const request = (controller = new AbortController());
-    const { signal } = request;
-    $('notice').hidden = true;
-    releaseEngine();
-    action.dataset.state = 'busy';
-    action.querySelector('use').setAttribute('href', '#icon-close');
-    progress({ type: 'loading' });
-    let loading = true;
-    try {
-      const result = await diarize(file, {
-        backend: $('backend').value,
-        signal,
-        onProgress(data) {
-          if (signal.aborted) return;
-          if (data.type === 'loading') loading = false;
-          progress(data);
-        }
-      });
-      signal.throwIfAborted();
-      if (!result.speakerCount) {
-        $('notice').textContent = strings.noSpeakers;
-        $('notice').hidden = false;
-        return;
-      }
-      report = result;
-      const { computeMs, duration, backend, speakerCount, maxSpeakers } = report;
-      count.replaceChildren(new Option(strings.auto + ' (' + speakerCount + ')', ''));
-      for (let i = 1; i <= maxSpeakers; i++) count.add(new Option(String(i)));
-      $('speakerTiming').textContent = [
-        strings.speakerTime(computeMs),
-        processingRate(duration, computeMs, ui),
-        backend
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      action.dataset.state = 'ready';
-      action.querySelector('use').setAttribute('href', '#icon-people');
-      action.setAttribute('popovertarget', panel.id);
-      action.setAttribute('aria-describedby', 'speakerTiming');
-      layout();
-      file = null;
-    } catch (error) {
-      if (signal.aborted) return;
-      report = null;
-      $('notice').textContent =
-        loading && /fetch|model|sha-256|network|load|download|timeout/i.test(error.message)
-          ? strings.speakerDownload
-          : strings.speakerFailure;
-      $('notice').hidden = false;
-    } finally {
-      if (controller === request) {
-        controller = null;
-        if (!report) idle();
-      }
-    }
-  };
 
   const details = forget.closest('details');
   async function refreshCache() {
@@ -279,6 +212,7 @@ export function initSpeakers(releaseEngine, updateText) {
     try {
       await forgetSpeakerModels();
       await refreshCache();
+      await refreshModel();
     } catch {
       $('problem').hidden = false;
       $('problem').textContent = strings.forgetError;
@@ -287,18 +221,5 @@ export function initSpeakers(releaseEngine, updateText) {
     }
   };
 
-  return {
-    ready(blob, parts) {
-      file = blob;
-      original = parts;
-      action.hidden = action.disabled = false;
-      idle();
-    },
-    reset,
-    suspend,
-    resume() {
-      action.disabled = !file && !report;
-    },
-    refreshCache
-  };
+  return { ready, reset, suspend, resume, refreshCache };
 }

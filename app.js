@@ -2,7 +2,11 @@ import { initDisplay } from './display.js';
 import { initSpeakers } from './speakers.js';
 import { initReader, addWindow, resetReader, openReader, setTotal, finishReader } from './reader.js';
 import { bytes } from './resource.js';
-import { Transcriber, languages, modelFor, modelState, prepareModel, forgetModel } from './transcriber.js';
+import {
+  Transcriber, languages, modelFor, modelState, prepareModel, forgetModel,
+  prepareSpeakerModels
+} from './transcriber.js';
+import { speakerCache } from './diarization.js';
 import { languageNames, locale } from './languages.js';
 import { localizePage, ui, strings } from './i18n.js';
 import { examples } from './examples.js';
@@ -18,9 +22,12 @@ let engine, current, segments, complete, copyTimer, preparing, wordCount, lastCo
 
 localizePage();
 initDisplay(initReader());
-const speakers = initSpeakers(resetEngine, parts => {
+const speakers = initSpeakers(parts => {
   segments = parts;
   resetCopy();
+}, () => {
+  resetEngine();
+  return refreshModel();
 });
 
 const languageName = languageNames(ui);
@@ -62,14 +69,12 @@ async function refreshModel() {
   language.classList.toggle('long', language.title.length > 10);
   showExample(code);
   $('package').textContent = [spec.name, mb(spec.gzipSize), spec.languages.map(languageName).join(', ')].join(' · ');
-  const state = await modelState(code);
+  const [state, voices] = await Promise.all([modelState(code), speakerCache()]);
   if (code !== language.value || preparing) return;
-  $('modelStatus').textContent = {
-    saved: strings.saved,
-    session: strings.session,
-    missing: strings.model + ' · ' + mb(spec.gzipSize)
-  }[state];
-  $('prepare').hidden = state !== 'missing';
+  const missing = (state === 'missing' ? spec.gzipSize : 0) + voices.missing;
+  $('modelStatus').textContent = missing ? strings.models + ' · ' + mb(missing) :
+    [state, voices.state].includes('session') ? strings.session : strings.saved;
+  $('prepare').hidden = !missing;
   $('forget').hidden = Boolean(current) || state === 'missing';
 }
 
@@ -87,13 +92,17 @@ $('prepare').onclick = async () => {
   $('browse').disabled = $('example').disabled = language.disabled = true;
   $('prepare').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
+  let preparingVoices = false;
   try {
-    await prepareModel(language.value, { signal: preparing.signal, onProgress: data => {
+    const options = { signal: preparing.signal, onProgress: data => {
       $('modelStatus').textContent = data.type === 'download' ? progressText(data) : strings.verifying;
-    } });
+    } };
+    await prepareModel(language.value, options);
+    preparingVoices = true;
+    await prepareSpeakerModels(options);
   } catch (error) {
     if (error.name !== 'AbortError') {
-      $('problem').textContent = message(error);
+      $('problem').textContent = preparingVoices ? strings.voiceCacheError : message(error);
       $('problem').hidden = false;
     }
   } finally {
@@ -101,6 +110,7 @@ $('prepare').onclick = async () => {
     $('browse').disabled = $('example').disabled = language.disabled = false;
     $('prepare').textContent = strings.prepare;
     await refreshModel();
+    await speakers.refreshCache();
   }
 };
 
@@ -183,6 +193,10 @@ function statistics() {
 function message(error) {
   const reason = error.message || String(error);
   if (/160 ms/.test(reason)) return strings.tooShort;
+  if (/no audio track/i.test(reason)) return strings.noAudioTrack;
+  if (/unsupported (?:movie audio|audio codec)|audio codec: unsupported/i.test(reason)) return strings.videoCodec;
+  if (/movie edit/i.test(reason)) return strings.videoEdit;
+  if (/movie is too long/i.test(reason)) return strings.videoLength;
   if (/format|codec|audio track/i.test(reason)) return strings.format;
   if (/mono|stereo/i.test(reason)) return strings.channels;
   if (/SHA-256|model response/i.test(reason)) return strings.damaged;
@@ -221,6 +235,27 @@ function showRecording(file) {
   window.scrollTo(0, 0);
 }
 
+function doneStatus({duration, computeMs}) {
+  progress.value = 1;
+  const length = document.createElement('span');
+  length.className = 'full-length';
+  length.textContent = ' · ' + clock(duration);
+  $('status').replaceChildren(strings.done, length, ...strings.computeTime(computeMs));
+}
+
+function finishText(data) {
+  complete = true;
+  showEngine(data);
+  showRate(data.duration, data.computeMs);
+  doneStatus(data);
+  const empty = segments.filter(s => !s.text).length;
+  if (empty === segments.length) $('waiting').textContent = strings.noSpeech;
+  else {
+    $('statistics').textContent = statistics() + (empty ? strings.empty + empty : '');
+    $('statistics').title = $('statistics').textContent;
+  }
+}
+
 async function transcribe(file) {
   if (current || preparing) return;
   if (file?.size === 0) {
@@ -231,7 +266,8 @@ async function transcribe(file) {
   }
   clearTimeout(idleTimer);
   current = new AbortController();
-  let replacing = !$('result').hidden;
+  let replacing = !$('result').hidden && segments.some(s => s.text);
+  let recognized, voiceTimer;
   if (replacing) {
     // The previous result stays intact until the worker reads a valid window.
     speakers.suspend();
@@ -249,38 +285,49 @@ async function transcribe(file) {
       setTotal(3600);
     }
     engine ??= new Transcriber({ backend:backend.value, language:language.value });
-    let opened = false;
+    function accept() {
+      if (!replacing) return;
+      showRecording(file);
+      replacing = false;
+    }
     const result = await engine.transcribe(file, {
-      signal:current.signal,
+      signal: current.signal,
+      diarization: true,
+      onAudio(recording, partialSeconds) {
+        accept();
+        if (partialSeconds) setTotal(partialSeconds);
+        openReader(recording);
+      },
       onProgress(data) {
-        if (!opened) {
-          if (replacing) showRecording(file);
-          replacing = false;
-          openReader(file);
-          opened = true;
+        accept();
+        if (data.type === 'extracting') {
+          $('status').textContent = strings.extracting;
+          return;
+        }
+        if (data.type === 'transcribed') {
+          recognized = data;
+          finishText(data);
+          // Keep completed words and export usable during a slow first download.
+          voiceTimer = setTimeout(() => {
+            $('status').textContent = strings.detecting + '…';
+            progress.removeAttribute('value');
+          }, 400);
+          return;
         }
         handleProgress(data);
       }
     });
-    complete = true;
-    showEngine(result);
-    showRate(result.duration, result.computeMs);
-    progress.value = 1;
-    const length = document.createElement('span');
-    length.className = 'full-length';
-    length.textContent = ' · ' + clock(result.duration);
-    $('status').replaceChildren(strings.done, length, ...strings.computeTime(result.computeMs));
-    const empty = segments.filter(s => !s.text).length;
     if (result.text) {
-      speakers.ready(file, segments);
-      $('statistics').textContent = statistics() +
-        (empty ? strings.empty + empty : '');
-      $('statistics').title = $('statistics').textContent;
-    } else {
-      $('waiting').textContent = strings.noSpeech;
+      speakers.ready(result.diarization, segments);
+      if (result.speakerError) {
+        $('notice').textContent = /fetch|model|sha-256|network|load|download|timeout/i.test(result.speakerError.message)
+          ? strings.speakerDownload : strings.speakerFailure;
+        $('notice').hidden = false;
+      }
     }
   } catch (error) {
     const stopped = error.name === 'AbortError';
+    if (stopped && recognized) return;
     if (replacing) {
       if (!stopped) {
         $('notice').textContent = message(error) + strings.kept;
@@ -298,8 +345,10 @@ async function transcribe(file) {
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
   } finally {
+    clearTimeout(voiceTimer);
+    if (recognized) doneStatus(recognized);
     if (replacing) speakers.resume();
-    else finishReader(complete ? segments.at(-1)?.end : undefined);
+    else finishReader(recognized?.duration);
     $('result').classList.remove('processing');
     current = null;
     // Keep consecutive files fast, then free the model and WASM heaps.

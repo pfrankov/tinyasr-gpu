@@ -73,6 +73,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
   const meter = Array.from(document.querySelectorAll('.meter i'));
   const controls = [play, $('back'), $('forward'), $('speed')];
   let url, duration = 0, total = 0, position = 0, lastLabel;
+  let pendingSeek;
   let beat, playing = false, frame = 0, previous = 0, paintTimer, dragging = false;
   let windows = [];
 
@@ -125,6 +126,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     if (!duration) return;
     const seconds = clamp(t, duration);
     if (!media.error && url) media.currentTime = seconds;
+    if (!url) pendingSeek = seconds;
     indicate(seconds, 'seek');
   }
 
@@ -229,6 +231,10 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     controls.forEach(b => { b.disabled = false; });
     media.playbackRate = Number($('speed').value);
     updateDuration();
+    if (pendingSeek != null) {
+      seekTo(pendingSeek);
+      pendingSeek = null;
+    }
   };
   media.ondurationchange = () => { if (url) updateDuration(); };
   media.onerror = unavailable;
@@ -296,6 +302,7 @@ export function initPlayer(onPosition, adjacent, excerpt) {
       url = null;
     }
     windows = [];
+    pendingSeek = null;
     total = position = duration = 0;
     lastLabel = null;
     dragging = false;

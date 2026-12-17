@@ -268,7 +268,7 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
 .text-info { flex:1; min-width:0; }
 .text-info h2 { font-size:1.34rem; font-weight:650; letter-spacing:-.035em; }
 #statistics { font-size:.8rem; margin-top:5px; color:var(--muted); }
-.tools:has(#diarize:not([hidden])) #statistics { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tools:has(#restoreNames:not([hidden])) #statistics { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .find { flex:0 1 334px; min-width:234px; border:1px solid var(--edge); border-radius:13px; padding:3px 4px 3px 13px; color:var(--quiet); gap:2px; }
 .find:focus-within { border-color:var(--focus); box-shadow:0 0 0 3px var(--tint); }
 .find > svg { width:17px; height:17px; }
@@ -312,29 +312,10 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
 #follow { flex:none; align-self:center; order:1; margin:5px auto max(12px,env(safe-area-inset-bottom)); background:var(--ink); color:var(--paper); box-shadow:0 6px 28px #11152b30; border-radius:32px; min-height:45px; padding:8px 19px; font-size:.9rem; white-space:nowrap; animation:switch .24s var(--ease) backwards; }
 #follow svg { width:17px; height:17px; }
 
-/* Speaker labeling is independent of transcription and playback. */
-#diarize {
-  flex:none;
-  gap:8px;
-  color:var(--accent);
-  background:var(--tint);
-  border-color:transparent;
-  white-space:nowrap;
-}
-#diarize:enabled:hover { border-color:var(--accent); }
-#diarize[data-state=busy] { position:relative; overflow:hidden; }
-#diarize[data-state=busy]::after {
-  content:"";
-  position:absolute;
-  inset:auto 0 0;
-  height:3px;
-  background:var(--accent);
-  transform-origin:left;
-  transform:scaleX(var(--progress,0%));
-  transition:transform .18s var(--ease);
-}
-#diarize[data-state=ready] .voice-arrow { display:block; width:15px; height:15px; }
-#speakerShort,.voice-arrow { display:none; }
+/* Participants are edited from a name in the transcript. The link is
+   only needed after the reader manually hides all names. */
+#restoreNames { flex:none; gap:6px; min-height:40px; }
+#restoreNames svg { width:18px; height:18px; }
 #speakers {
   position:fixed;
   inset:auto;
@@ -415,9 +396,6 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
   .actions button { padding-inline:13px; }
   #text p { max-width:980px; }
   #copy { min-width:144px; }
-  #speakerAction { display:none; }
-  #speakerShort { display:inline; }
-  #diarize { padding-inline:12px; }
 }
 @media (max-width:1024px) {
   .frame { width:calc(100% - 64px); }
@@ -525,9 +503,8 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
   .track { gap:13px; font-size:.765rem; }
   .document { margin-top:10px; }
   .tools { justify-content:space-between; gap:6px; padding:0 0 9px; }
-  #diarize { gap:6px; font-size:.84rem; min-height:40px; border-radius:11px; }
-  #diarize svg { width:17px; height:17px; }
   .text-info { display:none; }
+  #restoreNames span { display:none; }
   .actions { margin-left:auto; gap:8px; }
   .actions button { font-size:.84rem; padding-inline:12px; min-height:40px; border-radius:11px; }
   #text { font-size:1rem; line-height:1.65; padding-top:12px; }
@@ -545,10 +522,8 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
 @media (max-width:540px) {
   .above svg { display:none; }
   #copy { min-width:126px; gap:6px; padding-inline:8px; }
-  .tools:has(#diarize:not([hidden])) #copy { min-width:40px; }
-  .tools:has(#diarize:not([hidden])) #copy span { display:none; }
-  #diarize { padding-inline:9px; }
-  #diarize[data-state=ready] .voice-arrow { display:none; }
+  .tools:has(#restoreNames:not([hidden])) #copy { min-width:40px; }
+  .tools:has(#restoreNames:not([hidden])) #copy span { display:none; }
   #save { gap:6px; padding-inline:11px; }
   .actions { gap:6px; }
   #text p { padding:10px 14px 14px; }
@@ -561,8 +536,6 @@ progress:indeterminate::-webkit-progress-bar { background:linear-gradient(90deg,
   #jump { padding:15px; }
 }
 @media (max-width:380px) {
-  #diarize { padding-inline:6px; }
-  #diarize:not([data-state=busy]) svg { display:none; }
   #speakers { padding-inline:15px; }
   .frame { width:calc(100% - 28px); }
   .themes { --tab:30px; }
