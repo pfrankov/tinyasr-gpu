@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubModel } from './pinned.mjs';
+import { spec, stubAppModels } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, firefox, webkit })[process.env.BROWSER || 'chromium'];
@@ -20,7 +20,7 @@ try {
   const model = spec(en?'en':'ru');
   let downloads = 0;
   page.on('request', req => { if (req.url() === model.url) downloads++; });
-  await stubModel(page, model);
+  await stubAppModels(page, model);
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const el = id => page.locator('#' + id);
   const state = () => page.evaluate(() => {
@@ -71,8 +71,8 @@ try {
   assert.equal(ready.y,0);
   assert.ok(ready.scrollHeight>ready.h*10);
   assert.equal(await el('length').textContent(),'01:00:00');
-  assert.equal(await page.locator('#text p').count(),en?273:277);
-  assert.equal(await page.locator('#text time:visible').count(),en?273:277);
+  assert.equal(await page.locator('#text p').count(),en?274:277);
+  assert.equal(await page.locator('#text time:visible').count(),en?274:277);
   assert.ok(await page.locator('#text i').count()>7500);
   await el('play').click();
   assert.equal((await state()).nativePaused,true);

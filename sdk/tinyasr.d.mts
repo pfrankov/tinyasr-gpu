@@ -37,10 +37,14 @@ export interface Result {
   totalMs: number;
   backend: Segment['backend'];
   fallback?: string;
+  /** Shared decoder run. Words remain available if the voice model fails. */
+  diarization?: Diarization;
+  speakerError?: Error;
 }
 export type ModelProgress = { type:'download'; loaded:number; total:number }
   | { type:'verifying'; cached:boolean };
-export type Progress = ModelProgress | { type:'loading' }
+export type Progress = { type:'extracting'; total?:number } | ModelProgress | { type:'loading' }
+  | ({ type:'transcribed' } & Pick<Result, 'duration'|'computeMs'|'elapsedMs'|'backend'|'fallback'|'cpuWorkers'>)
   | { type:'ready'; total?:number; cpuWorkers:0|CpuWorkers; backend:Segment['backend']; fallback?:string }
   | (Segment & { type:'segment'; processedSeconds:number; computeMs:number; total?:number; cpuWorkers:0|CpuWorkers; levels:Uint8Array; fallback?:string });
 export interface RequestOptions<Event = Progress> {
@@ -48,13 +52,20 @@ export interface RequestOptions<Event = Progress> {
   onProgress?: (event:Event) => void;
 }
 export const languages: readonly string[];
+export interface TranscriptionOptions extends RequestOptions {
+  /** Run speaker analysis alongside transcription, sharing the decoded stream. */
+  diarization?: boolean;
+  onSpeakerProgress?: (event: SpeakerProgress) => void;
+  /** Original audio or a local PCM16 WAV. An interrupted movie can return its recognized prefix. */
+  onAudio?: (audio:Blob, partialSeconds?:number) => void;
+}
 export function modelFor(language:string): Model;
 export function modelState(language:string): Promise<'saved'|'session'|'missing'>;
 export function prepareModel(language:string, options?:RequestOptions<ModelProgress>): Promise<Model>;
 export function forgetModel(language:string): Promise<void>;
 export class Transcriber {
   constructor(options?: {language?:string; backend?:Backend; cpuWorkers?:CpuWorkers});
-  transcribe(file:Blob, options?:RequestOptions): Promise<Result>;
+  transcribe(file:Blob, options?:TranscriptionOptions): Promise<Result>;
   close(): void;
 }
 
@@ -97,6 +108,7 @@ export interface SpeakerOptions extends RequestOptions<SpeakerProgress> {
 }
 export const speakerModelBytes: number;
 export function speakerModelState(): Promise<'saved'|'session'|'partial'|'missing'>;
+export function prepareSpeakerModels(options?:RequestOptions<Extract<SpeakerProgress,{type:'download'}>>): Promise<void>;
 export function forgetSpeakerModels(): Promise<void>;
 export function diarize(file:Blob, options?:SpeakerOptions): Promise<Diarization>;
 export function labelSpeakers(segments:readonly Segment[], turns:readonly SpeakerTurn[]):

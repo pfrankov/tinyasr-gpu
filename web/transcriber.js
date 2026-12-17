@@ -1,8 +1,10 @@
 import { workerLimit } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
+import { isMovie, playbackWave } from './soundtrack.js';
+import { analyzeVoices } from './diarization.js';
 import { loadModel, modelFor } from './models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
-export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, forgetSpeakerModels } from './diarization.js';
+export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
 export async function prepareModel(language, options = {}) {
   modelFor(language);
@@ -16,6 +18,7 @@ export async function prepareModel(language, options = {}) {
 export class Transcriber {
   #worker;
   #helpers = [];
+  #voiceWorkers = [];
   #cpuWorkers;
   #backend;
   #language;
@@ -30,22 +33,24 @@ export class Transcriber {
     this.#backend = backend;
   }
 
-  async transcribe(file, { onProgress, signal } = {}) {
-    if (!(file instanceof Blob) || !file.size) throw new Error('Выберите непустой аудиофайл.');
+  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio } = {}) {
+    if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
+    if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
     signal?.throwIfAborted();
     const start = performance.now();
     const segments = [];
+    const parts = [];
     const fresh = !this.#worker;
     const controller = new AbortController();
     this.#active = { controller };
-    let worker;
+    let worker, voices;
     const preparation = [];
     const cancel = () => this.close();
     const { port1, port2 } = new MessageChannel();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
-      const runtime = await prepareRuntime(controller.signal);
+      const [runtime, movie] = await Promise.all([prepareRuntime(controller.signal), isMovie(file)]);
       controller.signal.throwIfAborted();
       worker = this.#worker ??= new Worker(runtime.worker);
       return await new Promise((resolve, reject) => {
@@ -55,6 +60,16 @@ export class Transcriber {
         worker.onmessage = ({ data }) => {
           try {
             if (data.type === 'error') throw new Error(data.message);
+            if (data.type === 'opened') {
+              if (!movie) onAudio?.(file);
+              else onProgress?.({ type: 'extracting', total: data.total });
+              return;
+            }
+            if (data.type === 'audio') {
+              if (data.part) parts.push(data.part);
+              else onAudio?.(playbackWave(parts.splice(0)));
+              return;
+            }
             if (data.type === 'cpu-helper') {
               // Helpers receive verified model bytes from the primary
               // worker. They never request the model or read the audio file.
@@ -72,9 +87,13 @@ export class Transcriber {
             }
             if (data.type === 'complete') {
               const { duration, computeMs, elapsedMs, backend, fallback, cpuWorkers } = data;
-              resolve({ text: segments.map(s => s.text).filter(Boolean).join(' '),
-                segments, duration, computeMs, elapsedMs, totalMs: performance.now() - start,
-                backend, fallback, cpuWorkers });
+              const metrics = {duration, computeMs, elapsedMs, backend, fallback, cpuWorkers};
+              const finish = extra => resolve({ text: segments.map(s => s.text).filter(Boolean).join(' '),
+                segments, ...metrics, ...extra, totalMs: performance.now() - start });
+              if (voices) {
+                onProgress?.({type:'transcribed', ...metrics});
+                voices.then(finish);
+              } else finish();
             } else {
               onProgress?.(data);
             }
@@ -96,22 +115,33 @@ export class Transcriber {
         port1.onmessage = serve(port1);
         let audioPorts;
         const transfers = [port2];
-        if (this.#backend !== 'cpu' && navigator.gpu && this.#cpuWorkers > 1 && file.size >= 1024 * 1024) {
+        if (movie || diarization ||
+            (this.#backend !== 'cpu' && navigator.gpu && this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
           const filePort = new MessageChannel();
           const control = new MessageChannel();
           const pcm = new MessageChannel();
           const input = new MessageChannel();
           filePort.port1.onmessage = serve(filePort.port1);
           preparation.push(() => filePort.port1.close());
-          const start = (type, ports) => {
-            const helper = new Worker(runtime.worker);
-            preparation.push(() => helper.terminate());
-            helper.onerror = helper.onmessageerror = e => reject(new Error(e.message || 'Audio worker failed'));
-            helper.onmessage = e => reject(new Error(e.data.message || 'Audio worker failed'));
-            helper.postMessage({type, wasm:runtime.wasm, size:file.size, ...ports}, Object.values(ports));
+          const helper = (type, ports, options) => {
+            const thread = new Worker(runtime.worker);
+            preparation.push(() => thread.terminate());
+            thread.onerror = thread.onmessageerror = e => reject(new Error(e.message || 'Audio worker failed'));
+            thread.onmessage = ({data}) => { if (data.type === 'error') reject(new Error(data.message)); };
+            thread.postMessage({type, wasm:runtime.wasm, size:file.size, ...ports, ...options}, Object.values(ports));
+            return thread;
           };
-          start('packets',{file:filePort.port2,control:control.port2,output:pcm.port1});
-          start('features',{input:pcm.port2,output:input.port1});
+          const reader = helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
+            {movie:movie ? file : undefined, playback:movie && Boolean(onAudio), diarization});
+          if (diarization) {
+            // Keep the speaker branch independent. Failure to get its weights
+            // or run its model must not discard recognized words.
+            voices = analyzeVoices(runtime, reader, {
+              backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
+              signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers
+            }, start).then(diarization => ({diarization}), speakerError => ({speakerError}));
+          }
+          helper('features',{input:pcm.port2,output:input.port1});
           audioPorts = {control:control.port1, input:input.port2};
           transfers.push(...Object.values(audioPorts));
         }
@@ -122,6 +152,10 @@ export class Transcriber {
       });
     } catch (error) {
       this.close();
+      if (segments.length && parts.length) {
+        const end = segments.at(-1).end;
+        onAudio?.(playbackWave(parts, end), end);
+      }
       throw error;
     } finally {
       for (const release of preparation) release();
@@ -133,6 +167,8 @@ export class Transcriber {
   }
 
   close() {
+    for (const worker of this.#voiceWorkers) worker.terminate();
+    this.#voiceWorkers.length = 0;
     for (const helper of this.#helpers) helper.terminate();
     this.#helpers.length = 0;
     this.#worker?.terminate();

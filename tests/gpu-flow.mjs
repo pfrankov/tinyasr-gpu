@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { processingRate } from '../web/export.js';
-import { stubModel, spec } from './pinned.mjs';
+import { stubAppModels, spec } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const {server,url}=await serve();
@@ -31,7 +31,7 @@ async function verify(limited) {
   const faults=[];
   page.on('pageerror',e=>faults.push(e.message));
   await page.addInitScript(silentMedia);
-  await stubModel(page,spec('ru'));
+  await stubAppModels(page,spec('ru'));
   await page.route(url+'worker.js',route=>route.fulfill({
     contentType:'text/javascript',
     body:`{
@@ -65,6 +65,7 @@ async function verify(limited) {
   await page.locator('#again').waitFor({timeout:180000});
   const log=await page.evaluate(()=>window.measurement);
   assert.ok(log,await page.locator('#notice').textContent());
+  assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
   assert.equal(log.backend,'WebGPU');
   assert.equal(log.duration,3600);
   assert.equal(log.events.length,277);

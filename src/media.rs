@@ -5,6 +5,7 @@ use audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{
     Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, SincInterpolationType,
     WindowFunction,
+    sinc_interpolator::{ScalarInterpolator, SincInterpolator},
 };
 use symphonia::core::{
     codecs::audio::{AudioDecoder, well_known::CODEC_ID_OPUS},
@@ -14,10 +15,26 @@ use symphonia::core::{
 
 const CHUNK: usize = 4096;
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod timeline;
+
+const TAPS: usize = 128;
+const PHASES: usize = 128;
+
+enum Filter {
+    Interpolate {
+        resampler: Box<Async<f32>>,
+        skip: usize,
+    },
+    Decimate {
+        step: usize,
+        taps: Box<[wide::f32x8]>,
+    },
+}
+
 struct Converter {
-    resampler: Async<f32>,
+    filter: Filter,
     buffered: Vec<f32>,
-    skip: usize,
     source_rate: u64,
     input: u64,
     output: u64,
@@ -25,8 +42,44 @@ struct Converter {
 
 impl Converter {
     fn new(rate: u32) -> Result<Self, String> {
-        let params = SincInterpolationParameters::new(128, WindowFunction::Blackman2)
-            .oversampling_factor(128)
+        // For integer downsampling (notably 48 -> 16 kHz) every output
+        // falls on the same phase. Rubato has no WASM SIMD backend. Keep
+        // its exact filter, phase and scalar summation order in eight lanes.
+        let (filter, buffered) =
+            if cfg!(target_arch = "wasm32") && (rate as usize).is_multiple_of(RATE) {
+                Self::integer_filter(rate as usize / RATE)
+            } else {
+                Self::interpolated_filter(rate)?
+            };
+        Ok(Self {
+            filter,
+            buffered,
+            source_rate: rate as u64,
+            input: 0,
+            output: 0,
+        })
+    }
+
+    fn integer_filter(step: usize) -> (Filter, Vec<f32>) {
+        let window = WindowFunction::Blackman2;
+        let cutoff = rubato::calculate_cutoff::<f32>(TAPS, window) * (1. / step as f32);
+        let table = ScalarInterpolator::<f32>::new(TAPS, PHASES, cutoff, window);
+        let taps = table.get_sincs()[0]
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|x| wide::f32x8::from(*x))
+            .collect();
+        // Initial source index is 1 - TAPS. Advance by one stride for
+        // each discarded delay sample and once for the first output.
+        let delay = TAPS / (2 * step);
+        let left = TAPS - 1 - (delay + 1) * step;
+        (Filter::Decimate { step, taps }, vec![0.; left])
+    }
+
+    fn interpolated_filter(rate: u32) -> Result<(Filter, Vec<f32>), String> {
+        let params = SincInterpolationParameters::new(TAPS, WindowFunction::Blackman2)
+            .oversampling_factor(PHASES)
             .interpolation(SincInterpolationType::Linear);
         let resampler = Async::new_sinc(
             RATE as f64 / rate as f64,
@@ -38,20 +91,40 @@ impl Converter {
         )
         .map_err(|e| e.to_string())?;
         let skip = resampler.output_delay();
-        Ok(Self {
-            resampler,
-            skip,
-            buffered: Vec::new(),
-            source_rate: rate as u64,
-            input: 0,
-            output: 0,
-        })
+        Ok((
+            Filter::Interpolate {
+                resampler: Box::new(resampler),
+                skip,
+            },
+            Vec::new(),
+        ))
     }
 
     fn push(&mut self, x: &[f32], dst: &mut Vec<f32>, finish: bool) -> Result<(), String> {
         self.input += x.len() as u64;
         self.buffered.extend_from_slice(x);
         let expected = (self.input * RATE as u64 + self.source_rate / 2) / self.source_rate;
+        let (resampler, skip) = match &mut self.filter {
+            Filter::Interpolate { resampler, skip } => (resampler, skip),
+            Filter::Decimate { step, taps } => {
+                let remaining = (expected - self.output) as usize;
+                if finish && remaining > 0 {
+                    self.buffered.resize((remaining - 1) * *step + TAPS, 0.);
+                }
+                let before = dst.len();
+                for window in self.buffered.windows(TAPS).step_by(*step).take(remaining) {
+                    let mut accum = wide::f32x8::ZERO;
+                    for (block, &tap) in window.as_chunks::<8>().0.iter().zip(taps.iter()) {
+                        accum += wide::f32x8::from(*block) * tap;
+                    }
+                    dst.push(accum.to_array().into_iter().sum());
+                }
+                let n = dst.len() - before;
+                self.buffered.drain(..n * *step);
+                self.output += n as u64;
+                return Ok(());
+            }
+        };
         // At EOF a partial block plus one zero block covers filter latency.
         let full = self.buffered.len() / CHUNK;
         let blocks = full + if finish { 2 } else { 0 };
@@ -64,13 +137,12 @@ impl Converter {
             let input = InterleavedSlice::new(&self.buffered[used..used + len], 1, len)
                 .map_err(|e| e.to_string())?;
             let index = Indexing::new().partial_len(len);
-            let y = self
-                .resampler
+            let y = resampler
                 .process(&input, Some(&index))
                 .map_err(|e| e.to_string())?
                 .take_data();
-            let start = self.skip.min(y.len());
-            self.skip -= start;
+            let start = (*skip).min(y.len());
+            *skip -= start;
             let count = (y.len() - start).min(expected.saturating_sub(self.output) as usize);
             dst.extend_from_slice(&y[start..start + count]);
             self.output += count as u64;
@@ -255,6 +327,42 @@ mod tests {
             assert_eq!(x.len(), (frames * RATE + rate as usize / 2) / rate as usize);
             assert!((x[x.len() / 2] - 0.25).abs() < 0.001);
             assert!(file.next_chunk().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn wasm_decimator_matches_polyphase_sinc_across_packet_boundaries() {
+        let signal = (0..96239)
+            .map(|i| (i as f32 * 0.27).sin() + (i as f32 * 1.39).cos() * 0.4)
+            .collect::<Vec<_>>();
+        for step in 2..=6 {
+            let rate = (RATE * step) as u32;
+            for len in [1, 43, 257, CHUNK, signal.len()] {
+                let convert = |(filter, buffered), packet| {
+                    let mut converter = Converter {
+                        filter,
+                        buffered,
+                        source_rate: rate as u64,
+                        input: 0,
+                        output: 0,
+                    };
+                    let mut samples = vec![];
+                    for x in signal[..len].chunks(packet) {
+                        converter.push(x, &mut samples, false).unwrap();
+                    }
+                    converter.push(&[], &mut samples, true).unwrap();
+                    samples
+                };
+                let reference = convert(Converter::interpolated_filter(rate).unwrap(), 1024);
+                let actual = convert(Converter::integer_filter(step), 733);
+                assert_eq!(actual.len(), reference.len());
+                for (a, b) in actual.iter().zip(reference) {
+                    assert!(
+                        (a - b).abs() < 0.000002,
+                        "rate={rate}, len={len}, {a} vs {b}"
+                    );
+                }
+            }
         }
     }
 

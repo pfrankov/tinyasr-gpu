@@ -6,7 +6,10 @@
     reason = "wasm-bindgen JSPI bindings for the browser reader"
 )]
 use crate::speaker::analysis::{Engine as VoiceEngine, Observations};
-use crate::{Decoder, Encoder, Fbank, media::Recording};
+use crate::{
+    Decoder, Encoder, Fbank,
+    media::{Recording, timeline::Timeline},
+};
 use std::io::{self, Read, Seek, SeekFrom};
 use symphonia::core::io::MediaSource;
 use wasm_bindgen::prelude::*;
@@ -316,7 +319,7 @@ impl Read for BlobSource {
 }
 
 #[wasm_bindgen]
-pub struct AudioFile(Recording, FeatureExtractor);
+pub struct AudioFile(Recording, FeatureExtractor, Option<Timeline>);
 
 #[wasm_bindgen]
 impl AudioFile {
@@ -328,12 +331,20 @@ impl AudioFile {
             pos: 0,
         };
         Recording::open(Box::new(src))
-            .map(|stream| Self(stream, FeatureExtractor::create()))
+            .map(|stream| Self(stream, FeatureExtractor::create(), None))
             .map_err(|e| JsError::new(&e))
     }
     #[wasm_bindgen(getter)]
     pub fn duration(&self) -> Option<f64> {
         self.0.duration
+    }
+
+    /// Pairs of source offsets and lengths on the 16 kHz presentation clock.
+    pub fn set_timeline(&mut self, edits: &[i32]) -> Result<(), JsError> {
+        let plan = Timeline::new(edits).map_err(JsError::new)?;
+        self.0.duration = Some(plan.duration());
+        self.2 = Some(plan);
+        Ok(())
     }
 
     #[wasm_bindgen(jspi)]
@@ -343,7 +354,11 @@ impl AudioFile {
 
     #[wasm_bindgen(jspi)]
     pub fn next_pcm(&mut self) -> Result<Option<Vec<f32>>, JsError> {
-        self.0.next_chunk().map_err(|e| JsError::new(&e))
+        match &mut self.2 {
+            Some(plan) => plan.next_chunk(&mut self.0),
+            None => self.0.next_chunk(),
+        }
+        .map_err(|e| JsError::new(&e))
     }
 }
 

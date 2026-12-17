@@ -1,10 +1,9 @@
-// End-to-end speaker controls, including the original transcript on error.
+// Automatic, shared-stream labeling, including a slow or broken voice download.
 // The public-site mode has no request stubs and uses a fresh browser context.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, firefox, webkit } from 'playwright';
 import { voiceModels } from '../web/voice-models.js';
 import { serve } from '../scripts/serve.mjs';
@@ -61,12 +60,16 @@ async function verify(ru) {
     };
   });
   let mode = 'normal';
+  const gate = Promise.withResolvers();
   if (!live) {
     await stubModel(page, asr);
     for (const [addr, body] of models)
       await page.route(addr, async route => {
         if (mode === 'broken') return reply(route, body.subarray(1));
-        if (mode === 'slow') await delay(600);
+        if (mode === 'slow') {
+          await gate.promise;
+          return route.abort().catch(() => {});
+        }
         return reply(route, body);
       });
   }
@@ -91,39 +94,49 @@ async function verify(ru) {
   const check = () => page.evaluate(() => window.jobs.filter(t => t === 'asr').length);
   await page.goto(url);
   await el('prepare').waitFor();
-  assert.ok(await el('diarize').isHidden());
+  assert.equal(await el('diarize').count(), 0);
+  assert.deepEqual(speakerTraffic, []);
+  assert.equal(requests, 0);
+  const monologue = () => el('audio').setInputFiles('tests/fixtures/ru.wav');
+  const firstName = page.locator('#text .speaker-name').first();
+  const speakerPane = () => firstName.click();
+  const stop = async () => {
+    await el('stop').click();
+    await el('again').waitFor();
+  };
+  const expected = '[00:00] Стоит уделить полчаса и прогуляться по необычной деревне.';
+  let timing = '',
+    before;
   if (ru) {
     await el('backend').selectOption('cpu');
-    await el('audio').setInputFiles('tests/fixtures/ru.wav');
-  } else await el('example').click();
-  await el('again').waitFor({ timeout: 180000 });
-  assert.ok(await el('diarize').isVisible(), await el('notice').textContent());
-  assert.deepEqual(speakerTraffic, []);
-  assert.equal(requests, 1);
-  assert.equal(await check(), 1);
-  const original = await copy(),
-    words = await text();
-  const factor = await el('factor').textContent();
-  const counters = await el('statistics').textContent();
-  assert.match(original, /^\[00:00\] /);
-  if (ru && !live) {
-    mode = 'slow';
-    await Promise.all([
-      page.waitForRequest(r => voiceModels.some(m => m.url === r.url())),
-      el('diarize').click()
-    ]);
-    await el('diarize').click();
-    await page.locator('#diarize:not([data-state])').waitFor();
-    assert.equal(await copy(), original);
-    mode = 'broken';
-    await el('diarize').click();
-    await el('notice').waitFor();
-    assert.match(await el('notice').textContent(), /Hugging Face/);
-    assert.equal(await copy(), original);
-    mode = 'normal';
-    speakerTraffic.length = 0;
-  }
-  if (!ru) {
+    if (!live) {
+      mode = 'slow';
+      await monologue();
+      await el('status')
+        .filter({ hasText: /Разделяем по голосам/ })
+        .waitFor();
+      // A held speaker download must not delay text or make a complete TXT partial.
+      assert.equal(await copy(), expected);
+      assert.equal(await save(), expected + '\n');
+      assert.equal(await check(), 1);
+      await stop();
+      gate.resolve();
+      assert.equal(await copy(), expected);
+      assert.ok(await el('notice').isHidden());
+      assert.match(await el('status').textContent(), /^Готово/);
+      mode = 'broken';
+      await monologue();
+      await el('again').waitFor();
+      assert.match(await el('notice').textContent(), /Hugging Face/);
+      assert.equal(await copy(), expected);
+      assert.equal(await check(), 2);
+      mode = 'normal';
+      speakerTraffic.length = 0;
+    }
+    await monologue();
+  } else {
+    await el('example').click();
+    await page.locator('#text p').first().waitFor({ timeout: 180000 });
     await el('seek').evaluate(x => {
       x.value = 1828;
       x.dispatchEvent(new Event('change'));
@@ -133,40 +146,47 @@ async function verify(ru) {
     await el('query').fill('night');
     await el('next').click();
     assert.ok(await el('follow').isVisible());
+    before = await media();
   }
-  const hit = await el('counter').textContent();
-  const before = await media();
-  await el('diarize').click();
-  await page.locator('#diarize[data-state="ready"],#notice:visible').waitFor({ timeout: 180000 });
+  await el('again').waitFor({ timeout: 180000 });
   assert.ok(await el('notice').isHidden(), await el('notice').textContent());
-  assert.deepEqual(speakerTraffic.sort(), voiceModels.map(m => m.url).sort());
-  assert.equal(await check(), 1);
-  assert.equal(await text(), words);
-  assert.equal(await el('factor').textContent(), factor);
-  assert.equal(await el('statistics').textContent(), counters);
-  assert.deepEqual(await media(), before);
-  assert.equal(await el('counter').textContent(), hit);
-  assert.equal(await page.locator('#text p').count(), await page.locator('#text .speaker-name').count());
-  assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(), 1);
-  if (!ru) {
+  assert.deepEqual(speakerTraffic.slice().sort(), voiceModels.map(m => m.url).sort());
+  assert.equal(requests, 1);
+  const runs = ru && !live ? 3 : 1;
+  assert.equal(await check(), runs);
+  const jobs = await page.evaluate(() => window.jobs);
+  assert.equal(jobs.filter(t => t === 'packets').length, runs);
+  assert.ok(!jobs.includes('voice-reader'));
+  assert.ok(jobs.includes('voice-ready'));
+  assert.ok(await el('restoreNames').isHidden());
+  const factor = await el('factor').textContent();
+  const counters = await el('statistics').textContent();
+  const words = await text();
+  const labels = await copy();
+  if (ru) {
+    assert.equal(labels, expected);
+    assert.equal(await page.locator('#text .speaker-name').count(), 0);
+    assert.equal(await page.locator('#speakerList input').count(), 0);
+    assert.equal(await save(), expected + '\n');
+  } else {
+    assert.deepEqual(await media(), before);
     assert.equal(await page.locator('#text mark.current').count(), 1);
     assert.ok(await el('follow').isVisible());
     await el('clearQuery').click();
     await el('play').click();
-  }
-  const labels = await copy();
-  assert.match(labels, ru ? /Участник 1 — / : /Speaker 1 — /);
-  if (!ru) assert.match(labels, /Speaker 2 — /);
-  await el('diarize').click();
-  await el('speakers').waitFor();
-  assert.equal(await page.locator('#speakerList input').count(), ru ? 1 : 2);
-  const timing = await el('speakerTiming').textContent();
-  assert.match(timing, ru ? /× · CPU$/ : /× · (WebGPU|CPU)$/);
-  await page.locator('#speakerList input').first().fill('Павел <QA>');
-  await el('closeSpeakers').click();
-  assert.match(await copy(), /Павел <QA> — /);
-  assert.equal(await page.locator('#text qa').count(), 0);
-  if (!ru) {
+    assert.equal(await page.locator('#text p').count(), await page.locator('#text .speaker-name').count());
+    assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(), 1);
+    assert.match(labels, /^\[00:00\] Speaker 1 — /);
+    assert.match(labels, /\[28:18\] Speaker 2 — /);
+    await speakerPane();
+    await el('speakers').waitFor();
+    assert.equal(await page.locator('#speakerList input').count(), 2);
+    timing = await el('speakerTiming').textContent();
+    assert.match(timing, /× · (WebGPU|CPU)$/);
+    await page.locator('#speakerList input').first().fill('Павел <QA>');
+    await el('closeSpeakers').click();
+    assert.match(await copy(), /Павел <QA> — /);
+    assert.equal(await page.locator('#text qa').count(), 0);
     await page.locator('#text .speaker-name').first().click();
     await el('turnSpeaker').selectOption('new');
     const added = page.locator('#speakerList input[data-id="3"]');
@@ -181,29 +201,36 @@ async function verify(ru) {
     assert.equal(await page.locator('#speakerList input').count(), 2);
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
-    await el('diarize').click();
+    await speakerPane();
     await el('speakerCount').selectOption('1');
     assert.equal(await page.locator('#speakerList input').count(), 1);
-    assert.doesNotMatch(await copy(), /Speaker 2|Павел/);
-    await el('diarize').click();
+    assert.equal(await page.locator('#text .speaker-name').count(), 0);
+    await el('closeSpeakers').click();
+    const original = await copy();
+    assert.doesNotMatch(original, /Speaker [12]|Павел/);
+    assert.equal(await text(), words);
+    await el('restoreNames').click();
     await el('speakerCount').selectOption('');
     await el('closeSpeakers').click();
     assert.match(await copy(), /^\[\d\d:\d\d\] Speaker 2 — /);
     assert.match(await copy(), /Павел <QA> — /);
+    await speakerPane();
+    await el('showSpeakers').uncheck();
+    await page.keyboard.press('Escape');
+    assert.equal(await copy(), original);
+    await el('restoreNames').click();
+    await el('showSpeakers').check();
+    await page.locator('#speakerList button').first().click();
+    await el('speakers').waitFor({ state: 'hidden' });
+    const exported = await copy();
+    assert.match(exported, /Павел <QA> — /);
+    assert.ok(exported.split('\n').every(line => /^\[\d\d:\d\d\] .+ — .+/.test(line)));
+    assert.equal(await save(), exported + '\n');
+    assert.equal(await text(), words);
+    assert.equal(await el('factor').textContent(), factor);
+    assert.equal(await el('statistics').textContent(), counters);
   }
-  await el('diarize').click();
-  await el('showSpeakers').uncheck();
-  await page.keyboard.press('Escape');
-  assert.equal(await copy(), original);
-  await el('diarize').click();
-  await el('showSpeakers').check();
-  await page.locator('#speakerList button').first().click();
-  await el('speakers').waitFor({ state: 'hidden' });
-  const exported = await copy();
-  assert.match(exported, /Павел <QA> — /);
-  assert.ok(exported.split('\n').every(line => /^\[\d\d:\d\d\] .+ — .+/.test(line)));
-  assert.equal(await save(), exported + '\n');
-  assert.equal(await check(), 1);
+  assert.equal(await check(), runs);
   assert.equal(requests, 1);
   assert.equal(speakerTraffic.length, 2);
   assert.ok((await media())[2]);
@@ -212,11 +239,10 @@ async function verify(ru) {
     await page.context().setOffline(true);
     await page.reload();
     await el('browse').waitFor();
-    await el('audio').setInputFiles('tests/fixtures/ru.wav');
+    await monologue();
     await el('again').waitFor();
-    await el('diarize').click();
-    await page.locator('#diarize[data-state="ready"]').waitFor();
     assert.equal(await copy(), labels);
+    assert.ok(await el('notice').isHidden());
     assert.equal(speakerTraffic.length, 2);
     assert.equal(requests, 1);
   }
@@ -230,7 +256,7 @@ async function verify(ru) {
   console.log(
     ru ? 'RU' : 'EN',
     timing,
-    'lazy, playback, text, edit, restore, copy, TXT and separate eviction passed'
+    'one shared stream, automatic labels, copy, TXT and separate eviction passed'
   );
   await page.close();
 }

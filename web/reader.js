@@ -250,10 +250,12 @@ function makeRow(part, edit) {
     name.lang = ui;
     name.dir = 'auto';
     name.title = strings.editTurn;
+    name.setAttribute('aria-controls','speakers');
+    name.setAttribute('aria-haspopup','dialog');
     name.textContent = part.speakerName;
     name.onclick = event => {
       event.stopPropagation();
-      edit(part);
+      edit(part, name);
     };
     line.append(name, node);
     row.append(line);

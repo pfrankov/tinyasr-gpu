@@ -4,6 +4,7 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 | Where the code ran | Reports |
 | --- | --- |
+| Combined ASR and speaker analysis | [MP4, Opus, first text and full-call timings](diarization.md#combined-processing) · [Per-run CSV](combined-runs.csv) |
 | Speaker diarization in the browser | [MacBook Pro, Windows with RTX 4090 and meeting accuracy](diarization.md) · [Raw timings](diarization-runs.csv) · [Per-recording error rates](diarization-quality.csv) |
 | Browser on MacBook Pro M4 Pro | [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
 | Browser on Windows with RTX 4090 | [Chrome, Edge and CPU](#browser-windows) · [Stage timings](#profile) · [Multi-file batches](#browser-corpora) |
@@ -213,6 +214,10 @@ Chrome reported 12 logical cores and 16 GB via its browser memory hint, allowing
 <a id="long-files"></a>
 ## Long files and export
 
+- `make test-video` checks MP4 and QuickTime MOV in the app, the standalone file and the SDK. The generated files cover H.264, HEVC, AAC-LC, Apple Lossless, PCM24, MP4 fragments with explicit and implicit offsets, a fragment timestamp gap, a delayed sound track and two audio tracks. It checks the waveform clock, muted native playback, search, copy, TXT, speaker analysis, unsupported sound and a video with no audio. See [the test](../tests/video.mjs).
+- `node tests/streaming.mjs` holds a 135-second WAV after 1 MiB until both ASR and voice models produce a result. The reader consumed exactly 4,320,044 bytes in reads of at most 512 KiB in Chrome on macOS and Windows and in Playwright WebKit and Firefox on macOS. A separate test holds the speaker weights until ASR has completed a 351-second WAV.
+- The [64-bit chunk tests](../tests/movie.test.mjs) cover offsets above 4 GiB, backwards physical seeks, truncated headers and overlapping ranges. In Chrome 159 on the M4 Pro, a one-hour MP4 with a sparse gap (4,535,517,684 logical bytes) and a second, fully populated H.264 video (4,641,252,315 bytes, 10.24 Mb/s video) produced the same text, word timing and speaker hashes as the 240 MB MP4 with identical AAC packets. Two warm SDK calls on the full file in the initial and repeat series took 5.876 s and 9.202 s, with the first words at 127 ms and 171 ms respectively. This local-file run could benefit from the OS disk cache.
+- The current app shows 274 timestamped lines for the English sample, including the change at 28:18 inside one of 273 ASR paragraphs. All 277 Russian paragraphs remain unlabelled. See [combined measurements](diarization.md#combined-processing). The following ASR-only checks predate automatic labeling.
 - In a signed-out Chrome session on the [public GitHub Pages site](https://pfrankov.github.io/tinyasr-gpu/), neither weights nor audio were fetched before the first click. We tested each language in a fresh profile with real model downloads. Both hours finished on WebGPU. Seeking to 30:28 kept the player paused and scrolled the transcript. All 273 English and 277 Russian timestamps and paragraphs matched both copy and TXT. With WebGPU disabled in Chrome, Auto transcribed the [5.4-second fixture](../tests/fixtures/ru.wav) on the CPU.
 - The [Russian sample](../web/example.opus) is a continuous excerpt from [LibriVox](https://librivox.org/557), 00:00:28.920–01:00:28.920. It is 2,432,266 bytes and decodes to 57,600,000 mono samples at 16 kHz. The [reproduction script](../scripts/verify_demo.py) uses the original M4B, FFmpeg 9.0.2 and libopus 1.6.1. The app generates all 277 paragraphs from audio.
 - The [English sample](../web/example-en.opus) is 2,487,574 bytes and has the same sample count. It joins two chapters of [Constance Garnett’s translation](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/). See [exact cuts](../NOTICE.md). Three-second Ogg pages saved 62,883 bytes without changing audio packet hashes or the Metal CLI transcript.
@@ -256,7 +261,7 @@ Text-only SHA-256 digests use one UTF-8 `filename<TAB>text<LF>` line per file, s
 - We checked the interface language, initial audio language and sample for `ru-RU`, `en-US`, `en-GB` and `fr-FR`. Opening the page did not fetch audio or weights. After the English hour in Chrome we selected Russian and transcribed a Russian WAV. The UI stayed in English and no extra model request occurred.
 - Tests covered the system theme and manual overrides, reduced motion, dropping files on the header, text and footer, busy-state handling, repeated jobs and keeping the previous result when a replacement file fails.
 - With a simulated clock, the standalone page released six workers after one idle minute. We then sought to 30:00 while paused, exported all 277 paragraphs and ran another file offline. Chrome, WebKit and Firefox postponed cleanup when a new job started.
-- The player tests used real metadata and paused seeks. They simulated Play, Pause and clock progression with native playback disabled. Tests covered highlighting, independent scrolling, returning to the current phrase, search, word clicks and the timeline. There was no listening test. Word timings are approximate.
+- The player regression tests use real metadata and paused seeks. They simulate Play, Pause and clock progression. The video tests additionally use native playback with the media element muted. Tests covered highlighting, independent scrolling, returning to the current phrase, search, word clicks and the timeline. There was no listening test. Word timings are approximate.
 - For Russian Ogg, WebKit reported 4,015.98 s, Chrome 3,600.0065 s and Firefox 3,600 s. For English Ogg, WebKit reported 3,687.3 s and Chrome 3,600.0065 s. The app uses the decoded sample count for the final timeline and export.
 - Chrome tests covered WebGPU and CPU, missing API, null adapter, timeout, denied device creation, device loss on the second window and during a batch, cancellation and partial TXT. The 37.8 s and 135 s fixtures matched uninterrupted CPU runs on segment boundaries and text. Strict WebGPU reported an error on device loss.
 - A test worker on real GPU hardware reported four logical cores, 4 GB RAM and a 128 MiB buffer limit, with GPU timestamp queries disabled. The Russian hour took 19 groups including the first segment, compared with four by default. The timed segment hash was unchanged. We did not use a physical 4 GB device.
@@ -274,6 +279,7 @@ Follow the [quick start](../README.md#quick-start), then install the test browse
 ```sh
 npx playwright install chromium firefox webkit
 CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web
+make test-video test-speakers
 PAGE_LANGUAGE=en node tests/long.mjs --example
 PAGE_LANGUAGE=en BROWSER=firefox node tests/long.mjs --example
 STANDALONE=1 REQUIRE_WEBGPU=1 node tests/long.mjs --example --example meeting.wav meeting.m4a

@@ -61,6 +61,42 @@ export TINYASR_MODELS_DIR="$PWD/.cache"
 
 Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
 
+## Combined speech and speaker processing
+
+Pass `--speakers` after the run count to measure the mode used by Instant Voice to Text. It decodes the recording once and requests the playback source. The optional final argument is a reference RTTM for scoring. Run from the repository root with the same Node, Rust and browser setup as above.
+
+```sh
+npm run sdk
+export CHROME_CHANNEL=chrome
+node scripts/benchmark.mjs webgpu web/example-en.opus en 3 --speakers
+node scripts/benchmark.mjs cpu meeting.mov en 1 --speakers
+node scripts/benchmark.mjs webgpu meeting.mp4 en 3 --speakers meeting.rttm
+```
+
+Without `TINYASR_MODELS_DIR` the browser downloads the language and voice models during warm-up. For local weights set that variable to the directory containing the verified language `.tzf.gz`, `segmentation.onnx` and `embedding.onnx`. See [speaker model preparation](#speaker-diarization).
+
+Measure from the call to `transcribe()`. `firstTextMs` is the first nonempty paragraph. `firstAnalysisMs` is the first completed voice-model batch. `soundtrackMs` marks the video WAV becoming available. `transcribedMs` records when the ASR text is complete. `computeMs` and `voiceMs` measure the two overlapping model workloads independently. Never add them. `totalMs` includes decoding, any remaining model setup, grouping and callbacks. The result contains stable voice IDs for the file.
+
+The [combined runs](diarization.md#combined-processing) used an hour of English, with a looping test pattern and the existing audio sample. To generate that MP4 locally with FFmpeg, run the following in an empty scratch directory with `REPO` set to the absolute path of the checkout. This is a fixture generator only.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=320x180:r=15:d=5.4 -an -c:v libx264 -g 15 -threads 2 -preset ultrafast -pix_fmt yuv420p silent.mp4
+ffmpeg -threads 2 -stream_loop -1 -i silent.mp4 -i "$REPO/web/example-en.opus" -t 3600 -map 0:v -map 1:a -c:v copy -c:a aac -ar 48000 -ac 1 -b:a 64k hour.mp4
+```
+
+To exercise offsets beyond 4 GiB with the same AAC packets, create a larger video track. Allow about 5 GB of extra disk space. Encoded sizes can vary by FFmpeg version.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=960x540:r=30:d=3 -an -c:v libx264 -preset ultrafast -crf 5 -threads 2 -g 30 -pix_fmt yuv420p dense-loop.mp4
+ffmpeg -stream_loop -1 -i dense-loop.mp4 -i hour.mp4 -t 3600 -map 0:v -map 1:a:0 -c copy dense.mp4
+```
+
+For each of the six [VoxConverse test files](diarization.md#accuracy-on-larger-groups), use the same reference with the original WAV and its AAC version. Substitute the recording ID for `nitgx`.
+
+```sh
+ffmpeg -f lavfi -i color=c=0x18274D:s=96x64:r=5 -i nitgx.wav -map 0:v -map 1:a -shortest -c:v libx264 -threads 2 -preset ultrafast -g 50 -c:a aac -ar 48000 -b:a 96k -movflags +faststart nitgx.mp4
+```
+
 ## Speaker diarization
 
 Run the [speaker benchmark](../scripts/benchmark-speakers.mjs) against the same `target/sdk/tinyasr.mjs` as above. It loads no ASR weights. An optional fourth argument supplies a single-recording [RTTM](https://github.com/nryant/dscore#rttm) reference for scoring after inference.

@@ -1,12 +1,66 @@
 # Speaker diarization in the browser
 
-[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Use the SDK](../README.md#label-speakers-on-demand) · [Repeat the benchmarks](benchmarks.md#speaker-diarization) · [Timing CSV](diarization-runs.csv) · [Quality CSV](diarization-quality.csv)
+[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Use the SDK](../README.md#automatic-speaker-labels) · [Repeat the benchmarks](benchmarks.md#speaker-diarization) · [Joint timings](combined-runs.csv) · [Speaker-only timings](diarization-runs.csv) · [Quality CSV](diarization-quality.csv)
 
-**Label speakers** runs after transcription. It analyzes the original recording on the device without repeating speech recognition. The two [pinned models](../web/voice-models.js) total 29,831,155 bytes. The first click downloads them from Hugging Face. The browser verifies each file and keeps its cache separate from language packages. Audio, text, names and speaker embeddings stay local. Changing files clears the current speaker list and edits.
+The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. No weights load on page open. After the first valid window or an explicit offline download, the browser verifies the language model and two [speaker models](../web/voice-models.js). The speaker models total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
 
-Click the count to name participants, jump to a first line or revise the expected number of speakers. Click a name in the transcript to reassign one line or choose **New speaker**. Names and corrections belong to the current grouping. Returning to **Auto** restores its edits. Hiding names restores the original paragraphs. Copy and TXT always include timestamps.
+Text appears as it is recognized. Once all voices have been compared, a conversation gets speaker labels. A monologue keeps its original paragraphs and timestamps. Select a name to rename a participant, jump to their first line, revise the count or correct a single line. **New speaker** adds a participant. Returning to **Auto** restores that grouping’s edits. Hide names to recover the original paragraphs, then select **Speakers** to bring them back. Copy and TXT include visible names and always include timestamps.
 
-## Speed
+## Combined processing
+
+The tables show the mode used in Instant Voice to Text. Each call transcribed an hour, analyzed speakers and, for video, produced a playable WAV. The English MP4 has a test pattern and AAC at 48 kHz, 64 kb/s. The Opus files are the two bundled recordings. The English files yielded two voices and the Russian file one. The same input produced identical text and turn hashes across devices. [All 32 runs](combined-runs.csv) · [Reproduce the experiment](benchmarks.md#combined-speech-and-speaker-processing).
+
+The first series (`joint` in the CSV) uses an empty browser page with the single-file SDK after a 5.4 s warm-up. Values are medians. **First text** and **First analysis** are times to the first nonempty paragraph and first completed speaker batch. **ASR** and **Voices** count active model work on overlapping timelines. **Total** is the full SDK call including file reads, decoding and grouping. It excludes UI rendering and the initial network download. Only ASR time enters the app’s speed multiplier.
+
+### MacBook Pro M4 Pro, Chrome 159
+
+| Backend | Input | Runs | First text | First analysis | ASR | Voices | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGPU | English MP4 | 3 | 49.5 ms | 60.7 ms | 4.529 s | 3.583 s | 5.159 s |
+| WebGPU | English Opus | 3 | 36.2 ms | 37.3 ms | 4.668 s | 3.748 s | 4.934 s |
+| WebGPU | Russian Opus | 3 | 42.6 ms | 38.5 ms | 4.880 s | 4.032 s | 5.133 s |
+| CPU | English MP4 | 2 | 543.2 ms | 155.5 ms | 33.032 s | 25.095 s | 33.068 s |
+
+### Windows with RTX 4090, Chrome 158
+
+| Backend | Input | Runs | First text | First analysis | ASR | Voices | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| WebGPU | English MP4 | 3 | 93.1 ms | 88.4 ms | 0.673 s | 1.148 s | 3.869 s |
+| WebGPU | English Opus | 3 | 74.2 ms | 62.4 ms | 0.795 s | 1.226 s | 1.554 s |
+| WebGPU | Russian Opus | 3 | 88.0 ms | 57.3 ms | 0.853 s | 1.267 s | 1.690 s |
+| CPU | English MP4 | 2 | 1034.7 ms | 347.8 ms | 66.027 s | 58.827 s | 66.110 s |
+
+The CPU rows used six ASR workers and two speaker workers. The Windows CPU was an i7-11700KF. [Device details](verification.md#test-machines). On both machines the speaker model can begin before the first paragraph appears. The timeline is finalized at end of input so that a returning participant retains the same ID.
+
+### MP4 repeat with partial playback
+
+We repeated the MP4 measurements after adding playable audio on cancellation and handling more fragmented layouts (`review` in the CSV). Background CPU activity was higher on the Mac in this series. The differences include both machine load and code changes, so they cannot isolate the cost of partial playback. The text, speaker turns and same-backend word timings remained identical in both series.
+
+| Machine | Backend | Runs | First text | First analysis | ASR | Voices | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M4 Pro | WebGPU | 3 | 67.0 ms | 73.2 ms | 6.305 s | 7.819 s | 8.001 s |
+| M4 Pro | CPU | 2 | 625.3 ms | 179.8 ms | 42.853 s | 32.961 s | 42.903 s |
+| Windows RTX 4090 | WebGPU | 3 | 97.3 ms | 90.3 ms | 0.852 s | 1.135 s | 3.929 s |
+| Windows RTX 4090 | CPU | 2 | 1022.6 ms | 337.6 ms | 66.330 s | 59.319 s | 66.414 s |
+
+### Audio conversion
+
+The browser reads container metadata and decodes only the sound track in a worker. Both models consume the same 16 kHz float samples. Integer downsampling, including 48 kHz to 16 kHz, uses a 128-tap SIMD filter with the same coefficients and delay as the general resampler. Other ratios, such as 44.1 kHz to 16 kHz, use the stateful polyphase filter.
+
+We compared that fixed-rate filter to an experimental WebGPU compute shader on the two machines above. The shader used the same coefficients. Timing included uploading input, submitting the compute pass, staging and [mapping the result for CPU use](https://www.w3.org/TR/webgpu/#buffer-mapping). A 16-second test signal differed from the WASM reference by at most 1.2 × 10⁻⁷ per sample. These are filter measurements, separate from file decoding.
+
+| Chrome, 48 → 16 kHz mono | Isolated 85 ms block, SIMD / GPU | Isolated 16 s block, SIMD / GPU | 16 s block with both models active, p95 SIMD / GPU |
+| --- | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | 0.010 / 0.186 ms | 1.90 / 1.44 ms | 4.1–4.9 / 105.2–137.7 ms |
+| Windows with RTX 4090 | 0.018 / 3.288 ms | 3.40 / 5.00 ms | 3.9–4.0 / 10.7–12.0 ms |
+
+Isolated timings were medians of seven groups of warm operations. For contention, an independent conversion job ran during English Opus transcription and speaker analysis, with a 12 ms pause between submissions and at most 225 submissions per run. Each p95 range spans two runs. A large isolated GPU dispatch was fast on Apple Silicon. The queueing delay with two active models favored WASM for streaming conversion on both devices. The app uses WebGPU for the models when available.
+
+### Effect of AAC compression
+
+The joint path reproduced all six previously recorded hashes of speaker turns on the original [VoxConverse WAVs](#accuracy-on-larger-groups). They contain 14–21 reference speakers. We repeated the test with those recordings converted to MP4 with 48 kHz mono AAC at 96 kb/s. The reference annotations and scoring procedure were unchanged. Aggregate speaker-time-weighted DER was **11.40% on WAV** and **13.00% on the transcoded MP4 files**. This comparison includes resampling and codec changes. It measures errors assigning speech to speakers, separately from transcription accuracy. [Per-file counts and error components](combined-quality.csv).
+
+## Speaker analysis alone
 
 Measured on December 17, 2026. All rows use the browser SDK in an otherwise empty page. The inputs are one hour each. The meeting is the same interval of AMI IN1014 on both machines. The English and Russian [LibriVox samples](../NOTICE.md#one-hour-recordings) have two readers and one reader respectively. See [machine specifications](verification.md#test-machines).
 
@@ -81,7 +135,7 @@ The CSV includes SHA-256 digests of the reference RTTM and the automatic JSON tu
 
 ## How it works and where it can fail
 
-The SDK decodes the original file again in a worker, retaining only bounded PCM batches. A [local segmentation model](../NOTICE.md#optional-speaker-models) tracks up to three voices in a ten-second window and up to two concurrent voices per frame. TitaNet-S projects isolated speech into 192-dimensional vectors. Overlapping windows are denser on short recordings and advance by 8.1 seconds on long ones. Rust SIMD and WGSL share the graph and weight layout. Each GPU dispatch stays within the adapter's buffer limits.
+The joint SDK path decodes once. It keeps up to 8 MiB of readily consumable samples in the speaker queue. If speaker model loading falls behind, additional windows wait in local Blobs. The queue applies backpressure at 64 MiB or 256 MiB when the browser reports at least 8 GB of memory. The movie player has its own PCM16 copy. A [local segmentation model](../NOTICE.md#speaker-models) tracks up to three voices in a ten-second window and up to two concurrent voices per frame. TitaNet-S projects isolated speech into 192-dimensional vectors. Overlapping windows are denser on short recordings and advance by 8.1 seconds on long ones. Rust SIMD and WGSL share the graph and weight layout. Each GPU dispatch stays within the adapter's buffer limits.
 
 The global clustering step compares at most 1,280 observations sampled across the recording and assigns all remaining tracks to the resulting voices. It supports up to 32 groups. The retained observations allow count changes after workers exit. The limit is not a claim of reliable separation of 32 people.
 

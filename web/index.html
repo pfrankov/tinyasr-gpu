@@ -14,7 +14,7 @@
   </script>
   <title>Instant Voice to Text</title>
   <meta name="application-name" content="Instant Voice to Text">
-  <meta name="description" content="Transcribe audio files in your browser. Review words against the recording and save text with timestamps. Your audio stays on your device.">
+  <meta name="description" content="Transcribe audio and video files in your browser. Review words against the audio and save text with timestamps. Your files stay on your device.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233342e8'/%3E%3Cpath stroke='white' stroke-width='3' stroke-linecap='round' d='M5 19l2-6m2 11 5-16m0 19 7-22m-1 19 5-16m0 11 2-6'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -120,7 +120,7 @@
             <select id="language" aria-describedby="modelStatus"></select>
             <svg aria-hidden="true"><use href="#icon-down"/></svg>
           </div>
-          <input type="file" id="audio" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,audio/ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4" hidden>
+          <input type="file" id="audio" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,.mp4,.mov,audio/ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4,video/mp4,video/quicktime" hidden>
           <button id="browse" class="primary" aria-describedby="hint formats">
             <svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="browse"></span>
           </button>
@@ -229,10 +229,9 @@
             <button id="clearQuery" data-label="clearSearch" data-title="clearSearch" hidden><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
           </div>
           <button id="searchAction" data-label="search" aria-controls="query" aria-expanded="false" hidden><svg aria-hidden="true"><use href="#icon-search"/></svg><svg aria-hidden="true"><use href="#icon-down"/></svg></button>
-          <button id="diarize" hidden class="outline" aria-describedby="speakerInfo">
+          <button id="restoreNames" class="link" hidden popovertarget="speakers" data-label="editSpeakers">
             <svg aria-hidden="true"><use href="#icon-people"/></svg>
-            <span id="speakerAction"></span><span id="speakerShort"></span>
-            <svg class="voice-arrow" aria-hidden="true"><use href="#icon-down"/></svg>
+            <span data-text="speakers"></span>
           </button>
           <span class="sr" id="speakerStatus" role="status"></span>
           <div class="actions">
@@ -249,7 +248,7 @@
       </div>
     </section>
   </main>
-  <section id="speakers" popover aria-labelledby="speakerTitle">
+  <section id="speakers" popover role="dialog" aria-labelledby="speakerTitle">
     <div class="voice-heading">
       <h2 id="speakerTitle" data-text="participants"></h2>
       <button id="closeSpeakers" data-label="closeSpeakers" popovertarget="speakers" popovertargetaction="hide"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
@@ -264,7 +263,7 @@
   <footer class="frame">
     <div class="footline">
       <p class="privacy"><svg aria-hidden="true"><use href="#icon-lock"/></svg><span data-text="privacy"></span></p>
-      <p class="formats" id="formats">WAV, MP3, M4A, FLAC, Ogg Opus</p>
+      <p class="formats" id="formats">WAV, MP3, M4A, FLAC, Ogg Opus, MP4, MOV</p>
     </div>
     <details>
       <summary><span id="about"></span> <svg aria-hidden="true"><use href="#icon-down"/></svg></summary>

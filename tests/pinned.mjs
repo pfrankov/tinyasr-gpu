@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { check, selectModel, download } from '../web/weights.js';
+import { voiceModels } from '../web/voice-models.js';
 
 export const catalog = JSON.parse(await readFile(new URL('../native/tinyasr_cuda/checkpoint.json', import.meta.url)));
 export const spec = code => selectModel(catalog, code);
@@ -34,12 +35,29 @@ export function stubModel(page, model) {
   return page.route(model.url, async route => reply(route, await archive(model)));
 }
 
+export const voiceUrls = voiceModels.map(m => m.url);
+const voices = new Map();
+export async function stubSpeakers(page) {
+  for (const model of voiceModels) {
+    await page.route(model.url, async route => {
+      if (!voices.has(model)) voices.set(model,voiceWeights(model));
+      await reply(route, await voices.get(model));
+    });
+  }
+}
+
+export async function stubAppModels(page, model) {
+  await stubModel(page, model);
+  await stubSpeakers(page);
+}
+
 export async function offlineAfterDownload(page, model) {
   const en = await page.locator('html').getAttribute('lang') === 'en';
-  const ready = page.getByText(en ? 'Model saved in this browser' : 'Модель в кеше браузера', {exact:true});
+  const ready = page.getByText(en ? 'Models saved in this browser' : 'Модели в кеше браузера', {exact:true});
   await page.locator('#prepare').click();
   await ready.waitFor({timeout:180000});
   await page.unroute(model.url);
+  for (const url of voiceUrls) await page.unroute(url);
   await page.context().setOffline(true);
   await page.reload();
   await ready.waitFor();

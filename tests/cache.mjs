@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { archive, reply, spec, stubModel } from './pinned.mjs';
+import { archive, reply, spec, stubAppModels, voiceUrls } from './pinned.mjs';
 
 const { server, url } = await serve();
 const browser = await chromium.launch({channel: process.env.CHROME_CHANNEL, args:['--mute-audio']});
@@ -74,11 +74,11 @@ try {
   assert.equal(await state(page),'missing');
   await page.unroute(ru.url);
 
-  await stubModel(page,ru);
+  await stubAppModels(page,ru);
   await prepare.click();
-  await page.getByText('Модель в кеше браузера',{exact:true}).waitFor();
+  await page.getByText('Модели в кеше браузера',{exact:true}).waitFor();
   const count = traffic.length;
-  assert.equal(count,4);
+  assert.equal(count,6);
   await select('uk');
   assert.equal(await state(page,'uk'),'saved');
   await select('en');
@@ -91,12 +91,12 @@ try {
   await page.locator('#forget').click();
   await prepare.waitFor();
   assert.equal(await state(page),'missing');
-  assert.deepEqual(traffic,Array(count).fill(ru.url));
+  assert.deepEqual(traffic.slice().sort(),[...Array(4).fill(ru.url),...voiceUrls].sort());
 
   // Evict a corrupt existing entry, never initialize the worker with it.
   await select('ru');
   await prepare.click();
-  await page.getByText('Модель в кеше браузера',{exact:true}).waitFor();
+  await page.getByText('Модели в кеше браузера',{exact:true}).waitFor();
   await page.evaluate(key => new Promise((ok,fail) => {
     const request = indexedDB.open('tinyasr-models');
     request.onsuccess = () => {
@@ -115,17 +115,18 @@ try {
   await page.close();
 
   const { page: limited, traffic: limitedTraffic } = await open(true);
-  await stubModel(limited,ru);
+  await stubAppModels(limited,ru);
   await limited.locator('#prepare').click();
   await limited.getByText(/до закрытия страницы/).waitFor();
   assert.equal(await state(limited,'uk'),'session');
   await limited.unroute(ru.url);
+  for (const link of voiceUrls) await limited.unroute(link);
   await limited.context().setOffline(true);
   await limited.locator('#backend').selectOption('cpu');
   await limited.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
   await limited.locator('#again').waitFor();
   assert.match(await limited.locator('#text').textContent(),/Стоит уделить полчаса/,await limited.locator('#notice').textContent());
-  assert.deepEqual(limitedTraffic,[ru.url]);
+  assert.deepEqual(limitedTraffic.sort(),[ru.url,...voiceUrls].sort());
   assert.deepEqual(failures,[]);
   console.log('No eager requests, failed download, cancellation, both corruption checks, shared cache, removal, and session-only storage passed.');
 } finally {

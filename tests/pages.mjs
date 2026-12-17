@@ -1,9 +1,9 @@
-// Exercise the real Pages assets and decoder. Only the model request is
-// intercepted, to check the localized offline error without any external I/O.
+// Exercise the real Pages assets and decoder. Intercept model requests
+// to check localized errors without any external I/O.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { spec } from './pinned.mjs';
+import { spec, voiceUrls } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const { server,url } = await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -14,7 +14,7 @@ async function check(locale, language) {
   const page = await browser.newPage({locale, reducedMotion:'reduce'});
   const local = [], errors = [];
   const model = spec(language);
-  let attempts = 0;
+  let attempts = 0, voices = 0;
   const el = id => page.locator('#'+id);
   await page.addInitScript(silentMedia);
   page.on('pageerror',e=>errors.push(e.message));
@@ -22,6 +22,10 @@ async function check(locale, language) {
   await page.route('**/*',route=>{
     const addr=route.request().url();
     if (addr.startsWith('blob:') || addr.startsWith('data:')) return route.continue();
+    if (voiceUrls.includes(addr)) {
+      voices++;
+      return route.abort('internetdisconnected');
+    }
     if (addr === model.url) {
       attempts++;
       return route.abort('internetdisconnected');
@@ -53,7 +57,11 @@ async function check(locale, language) {
   assert.equal(await el('play').getAttribute('aria-label'), en?'Play':'Воспроизвести');
   assert.equal(await el('query').getAttribute('placeholder'), en?'Find in transcript':'Найти в тексте');
   assert.equal(await el('browse').innerText(), en?'Choose file':'Выбрать файл');
-  assert.ok(await el('diarize').isHidden());
+  assert.equal(await el('diarize').count(),0);
+  const accept = (await el('audio').getAttribute('accept')).split(',');
+  for (const type of ['.mp4','.mov','video/mp4','video/quicktime']) assert.ok(accept.includes(type));
+  assert.match(await el('formats').textContent(),/MP4, MOV/);
+  assert.match(await el('hint').textContent(),en?/audio or video/:/аудио или видео/);
   assert.match(await el('speakerInfo').textContent(),en ? /Hugging Face \(29\.8 MB\)/ : /Hugging Face \(29,8 МБ\)/);
   assert.match(await el('credits').textContent(),en?/Constance Garnett/:/Валерий Яковлев/);
   const labels = await page.evaluate(() => Array.from(document.querySelectorAll('[data-text],[data-label],[data-title]'))
@@ -87,7 +95,20 @@ async function check(locale, language) {
   assert.deepEqual(checked,[true,0]);
   await el('again').click();
 
+  // A minimal movie clock with no sound track. No codec or model needed.
+  const movie = Buffer.alloc(36);
+  movie.writeUInt32BE(movie.length,0);
+  movie.write('moov',4);
+  movie.writeUInt32BE(28,8);
+  movie.write('mvhd',12);
+  movie.writeUInt32BE(1000,28);
+  movie.writeUInt32BE(5400,32);
+  await el('audio').setInputFiles({name:'silent.MOV',mimeType:'video/quicktime',buffer:movie});
+  await el('notice').waitFor();
+  assert.match(await el('notice').textContent(),en?/no audio track/:/нет звуковой дорожки/);
+  await el('again').click();
   assert.equal(attempts,0);
+  assert.equal(voices,0);
   const file = en?'example-en.opus':'example.opus';
   const response = page.waitForResponse(url+file);
   await el('example').click();

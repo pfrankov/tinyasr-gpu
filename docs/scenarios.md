@@ -20,8 +20,8 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Run `make test-gpu` with a local model archive. | Device setup time stays out of the multiplier. The first transcript segment appears before the first full batch finishes. The displayed rate matches the SDK. |
 | Change playback speed, then stop transcription or open another file. | Playback speed leaves the model rate unchanged. The previous rate disappears when processing stops or a new recording opens. |
 | In the English interface, select Russian, Japanese and then English. | The model label and sample change. Japanese has no sample. The UI stays in English. Changing the language alone fetches no audio or weights. |
-| Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one download. The other two show the package as saved. |
-| Prepare French, then select German. | Only the `fr-de` package downloads. German uses its own vocabulary slot. |
+| Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one language package. The app caches the two speaker models once. The other two languages show the models as saved. |
+| Prepare French, then select German. | Both languages use one `fr-de` package and the same speaker models. German uses its own vocabulary slot. |
 | Switch between simplified and traditional Chinese, then switch between Japanese scripts. | Each language shares one package across its scripts. The selected script reaches the engine. |
 | Download a fifth package, then remove one under **Models and sample audio**. | The least recently used package is evicted. Removing a package affects every language that shares it. |
 | Cancel a download, disconnect or change one archive byte in a test fixture. | Incomplete or altered data stays out of the cache. Retrying works. |
@@ -35,7 +35,13 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Open the standalone HTML, download English weights, disconnect and reopen the file. | The English hour works offline. It opens with *First Night* and changes readers partway through. **Save as TXT** produces `White Nights.txt`. |
 | After the English sample, select Russian and open a Russian recording. | The transcript is Russian. The player, search and controls stay in English. **New file** retains the audio language. The weights are reused. |
 | Run the Russian sample offline with that cached package. | The app processes exactly one hour. Both samples stay silent until the user presses Play. |
-| Drop WAV, FLAC, MP3, M4A or Ogg Opus on the title, header or footer. | A full-page drop hint appears. Dropping a file starts transcription. Reads are at most 512 KiB each. |
+| Drop WAV, FLAC, MP3, M4A, Ogg Opus, MP4 or MOV on the title, header or footer. | A full-page drop hint appears. Dropping a file starts transcription. Reads are at most 512 KiB each. |
+| Choose an H.264/AAC MP4, then drop an uppercase `.MOV` with HEVC video and no MIME type. | Each input starts automatically. The player uses the local audio track. Seek, play, pause, search and export work with the original filename. |
+| Open an MP4 with a disabled silent first track and an enabled second track with speech. | The spoken words on the selected second track appear in the reader. |
+| Stop a long movie after the first paragraph and before the end of decoding. | The partial WAV ends at the last recognized sample. Playback and the partial TXT remain available. |
+| Open a fragmented MP4 with implicit sample offsets, 1 s leading silence and a 0.5 s gap. | Speech moves by 1.5 s relative to the unedited clip. The text stays the same. |
+| Open a movie with a 1.4 s audio delay. | The original 5.4 s recording occupies a 6.8 s timeline. The first audible speech shifts by 1.4 s. |
+| Replace a valid transcript with a video without sound, a damaged MP4 or one with AC-3 audio. | The localized error explains the problem. The previous text, file name, labels and player stay available. Opening these files on an empty page requests no weights. |
 | Drag a file out, drop two files or drop a file while the app is busy. | The hint disappears on drag exit. Multiple files are rejected. An active job continues undisturbed. |
 | Drop a new recording on a completed transcript. | The hint names the language and warns about replacement. A valid file starts a new job. An empty file or unreadable first window preserves the previous text and player. |
 | Leave playback paused during a long transcription. | New paragraphs appear below without scrolling the reader away from the start. The word count and progress increase. |
@@ -59,16 +65,19 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 | Action | Expected result |
 | --- | --- |
-| Open the app, prepare a language, then transcribe a file. | There are no requests for speaker models. **Label speakers** becomes available when the complete transcript has text. |
-| Run the English sample, seek, start playback, find a word and label speakers. | Both models load on demand. The reader keeps the playback position, search and ASR speed. Two readers appear, with the change near `28:18`. The original words stay in order. |
-| Cancel model loading or return a damaged checkpoint. | The original transcript stays available for playback, copying and export. Retrying does not run ASR again. |
-| Open the speaker count and select a timestamp next to a name. | The player seeks to that speaker. A paused player stays paused. |
+| Open the app and change the language, then choose a valid file. | No weights load until audio is validated or the user clicks **Download now**. Transcription and speaker analysis start together. There is no button to start labeling. |
+| Run the Russian one-hour sample or a single-speaker MOV. | Timestamps remain visible. The transcript, clipboard and TXT have no participant labels or speaker controls. |
+| Run the English sample, seek, start playback and find a word while it is processing. | Text appears immediately as it is recognized. The final speaker labels preserve the words, playback position, search, ASR speed and original paragraph timing. The change of reader adds one line at `28:18`. |
+| Hold the rest of a 135 s WAV after the first MiB. Run on WebGPU and CPU. | A first ASR paragraph and a speaker analysis result arrive before the remaining bytes are available. Each path reads the WAV once. |
+| Delay speaker downloads until a 351 s recording has been transcribed. | Text and timed export are available while the speaker models are still pending. Releasing the downloads completes the same recording without repeating ASR. |
+| Stop after all words have arrived, or return a damaged speaker checkpoint. | A complete transcript, player, copy and TXT remain usable. The filename has no partial suffix. A subsequent valid recording can label speakers. |
+| Click a name and select a timestamp next to another participant. | The player seeks to that participant’s first line. A paused player stays paused. |
 | Enter a name, then click a name in the transcript and reassign that one line. | All uses of the edited name update. Only the selected line changes speaker. The same names and timestamps appear in the copy and the downloaded TXT. |
 | Choose **New speaker** for a line and type a name. | A new participant receives just that line. Assigning their last line to another speaker removes the unused manual entry. |
 | Change the expected speaker count and return to Auto. | Regrouping reads no audio, fetches no weights and starts no inference worker. The original grouping and its manual corrections return. |
-| Hide names, then show them again. | Original paragraphs and timestamps return while hidden. Names and corrections return when shown. |
+| Hide names, then open **Speakers** and show them again. | Original paragraphs and timestamps return while hidden. Names and corrections return when shown. |
 | Open another recording. | The previous speaker names, corrections, active analysis and transcript are cleared. No late result can overwrite the new file. |
-| Label the standalone sample, disconnect and reopen the HTML in the same browser profile. | With both sets of weights saved, transcription and speaker labeling work offline. Removing the speaker cache leaves language packages intact. |
+| Prepare the standalone app, disconnect and reopen the HTML in the same browser profile. | With both sets of weights saved, transcription and speaker labeling work offline. Removing the speaker cache leaves language packages intact. |
 | Deny IndexedDB or lose WebGPU during embedding extraction. | With storage denied, speaker models work for this tab. Auto completes on CPU. Explicit `webgpu` reports a failure. |
 | Call `diarize()` on silence, on overlapping speech and on an invalid file. | Silence has no speakers, simultaneous intervals may overlap, and an invalid file fails before requesting weights. |
 
@@ -80,6 +89,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Transcribe one file twice, then cancel a third request using `AbortController`. | The first two outputs match. No second download occurs. Cancellation raises `AbortError`. The next call succeeds. |
 | Transcribe a long WAV on the CPU with `cpuWorkers: 1` and `cpuWorkers: 2`. | The extra worker receives verified weights without a server request. Text, word timing and segment order agree. A short file uses one worker. |
 | On a machine with enough memory, run `TINYASR_TEST_LARGE=1 node tests/parallel.mjs`. | One instance handles jobs with 4, 6, 4 and 1 active workers in sequence. Text and word timing match single-worker results. |
+| Run `node scripts/benchmark.mjs webgpu meeting.mp4 en 3 --speakers`. | The report separates first text, first speaker analysis, video audio readiness, both model times and total time. Transcript and speaker hashes agree across repeats. |
 | Run `node scripts/benchmark.mjs webgpu web/example.opus`. | The SDK warms up on an otherwise empty page and reports median model and full-call times. Text and timed segment hashes agree across repeats. |
 | Run `node tests/gpu-batch.mjs samples` with local weights and an input for every language. | Across all 94 codes, batched and sequential runs agree on text, token frames, lengths and audio levels, including silence and window boundaries. |
 | Run `scripts/benchmark-batches.mjs` on a prepared corpus. | Each input WAV has a separate output line. The script checks durations, file order and transcript stability after warm-up. |

@@ -1,5 +1,4 @@
-import init, { AudioFile, SpeakerEngine } from './tinyasr.js';
-import { source } from './audio-worker.js';
+import init, { SpeakerEngine } from './tinyasr.js';
 import { InferenceTime } from './compute.js';
 import { voiceBatches, voiceGrid } from './voice-batches.js';
 import { buildGroups, regroup } from './speaker-groups.js';
@@ -7,10 +6,15 @@ import { buildGroups, regroup } from './speaker-groups.js';
 const stamp = () => performance.timeOrigin + performance.now();
 const failed = e => self.postMessage({ type: 'error', message: e.message || String(e) });
 
+let engine, activePort;
 export async function voiceModel({ wasm, backend, weights, port }) {
-  await init({ module_or_path: wasm });
-  const engine = await SpeakerEngine.load(...weights, backend);
-  weights = null;
+  if (!engine) {
+    await init({ module_or_path: wasm });
+    engine = await SpeakerEngine.load(...weights, backend);
+    weights = null;
+  }
+  activePort?.close();
+  activePort = port;
   const actual = () => ({ backend: engine.backend, fallback: engine.fallback });
   self.postMessage({ type: 'device', capacity: engine.capacity, ...actual() });
   // Never borrow the same WASM model twice while WebGPU is in flight.
@@ -34,88 +38,132 @@ export async function voiceModel({ wasm, backend, weights, port }) {
 }
 
 function lane(port) {
-  let waiting;
+  let waiting, fail;
   port.onmessage = ({ data }) => waiting(data);
-  port.onmessageerror = () => failed(Error('Invalid speaker inference reply'));
+  port.onmessageerror = () => fail(Error('Invalid speaker inference reply'));
   return ({ pcm, last }) =>
-    new Promise(resolve => {
+    new Promise((resolve, reject) => {
       waiting = resolve;
+      fail = reject;
       port.postMessage({ pcm, last }, [pcm.buffer]);
     });
 }
 
-export async function voiceReader({ wasm, port, size: bytes, speakers }) {
-  await init({ module_or_path: wasm });
-  const audio = await AudioFile.open(source(port, bytes), bytes);
-  try {
-    const first = await audio.next_pcm();
-    if (!first?.length) throw Error('Empty recording');
-    const total = audio.duration;
-    const { step, windows } = voiceGrid(total);
-    const pending = new Promise(resolve => {
-      self.onmessage = ({ data }) => resolve(data);
+export async function voiceReader(audio, speakers, cancel) {
+  const first = await audio.next_pcm();
+  if (!first?.length) throw Error('Empty recording');
+  const total = audio.duration;
+  const { step, windows } = voiceGrid(total);
+  const pending = new Promise(resolve => {
+    self.onmessage = ({ data }) => {
+      if (data.type === 'voice-cancel') {
+        cancel?.();
+        resolve(null);
+      } else resolve(data);
+    };
+  });
+  self.postMessage({ type: 'opened', windows });
+  const config = await pending;
+  if (!config) return;
+  const lanes = config.ports.map(lane);
+  let { backend, fallback } = config;
+  const active = () => ({ backend, fallback, cpuWorkers: backend === 'CPU' ? lanes.length : 0 });
+  self.postMessage({ type: 'ready', total, ...active() });
+  const started = performance.now();
+  const time = new InferenceTime();
+  let samples = 0;
+  const capacity = Math.min(config.width, windows ?? config.width);
+  const packets = [],
+    queue = [];
+  async function collect() {
+    const next = queue.shift();
+    const data = await next.reply;
+    if (data.backend === 'CPU') {
+      backend = 'CPU';
+      fallback ||= data.fallback;
+    }
+    const { activity, support, vectors } = data;
+    packets.push({ activity, support, vectors });
+    samples = next.samples;
+    time.add(data.start, data.end);
+    time.retireBefore(queue[0]?.submitted ?? data.end);
+    self.postMessage({
+      type: 'analyzing',
+      processedSeconds: samples / 16000,
+      total,
+      computeMs: time.ms,
+      ...active()
     });
-    self.postMessage({ type: 'opened', windows });
-    const config = await pending;
-    const lanes = config.ports.map(lane);
-    let { backend, fallback } = config;
-    const active = () => ({ backend, fallback, cpuWorkers: backend === 'CPU' ? lanes.length : 0 });
-    self.postMessage({ type: 'ready', total, ...active() });
-    const started = performance.now();
-    const time = new InferenceTime();
-    let samples = 0;
-    const capacity = Math.min(config.width, windows ?? config.width);
-    const packets = [],
-      queue = [];
-    async function collect() {
-      const next = queue.shift();
-      const data = await next.reply;
-      if (data.backend === 'CPU') {
-        backend = 'CPU';
-        fallback ||= data.fallback;
-      }
-      const { activity, support, vectors } = data;
-      packets.push({ activity, support, vectors });
-      samples = next.samples;
-      time.add(data.start, data.end);
-      time.retireBefore(queue[0]?.submitted ?? data.end);
-      self.postMessage({
-        type: 'analyzing',
-        processedSeconds: samples / 16000,
-        total,
-        computeMs: time.ms,
-        ...active()
-      });
-    }
-    let k = 0;
-    for await (const batch of voiceBatches(audio, first, capacity, step)) {
-      // The reader prepares the next job during inference. Each lane has
-      // one outstanding call. Retire in file order, not completion order.
-      if (queue.length === lanes.length) await collect();
-      const submit = lanes[k++ % lanes.length];
-      queue.push({ samples: batch.samples, submitted: stamp(), reply: submit(batch) });
-    }
-    while (queue.length) await collect();
-    const duration = samples / 16000;
-    self.postMessage({ type: 'grouping', duration });
-    const start = stamp();
-    const grouping = buildGroups(packets, duration, step);
-    const result = regroup(grouping, speakers && Math.min(speakers, grouping.limit));
-    time.add(start, stamp());
-    self.postMessage(
-      {
-        type: 'diarized',
-        ...result,
-        grouping,
-        duration,
-        computeMs: time.ms,
-        elapsedMs: performance.now() - started,
-        ...active()
-      },
-      [grouping.activity.buffer, grouping.support.buffer, grouping.vectors.buffer]
-    );
-  } finally {
-    audio.free();
-    port.close();
   }
+  let k = 0;
+  for await (const batch of voiceBatches(audio, first, capacity, step, Boolean(cancel))) {
+    // The reader prepares the next job during inference. Each lane has
+    // one outstanding call. Retire in file order, not completion order.
+    if (queue.length === lanes.length) await collect();
+    const submit = lanes[k++ % lanes.length];
+    queue.push({ samples: batch.samples, submitted: stamp(), reply: submit(batch) });
+    // Do not make the first progress event wait for another full batch.
+    if (k === 1 && cancel) await collect();
+  }
+  while (queue.length) await collect();
+  const duration = samples / 16000;
+  self.postMessage({ type: 'grouping', duration });
+  const start = stamp();
+  const grouping = buildGroups(packets, duration, step);
+  const result = regroup(grouping, speakers && Math.min(speakers, grouping.limit));
+  time.add(start, stamp());
+  self.postMessage(
+    {
+      type: 'diarized',
+      ...result,
+      grouping,
+      duration,
+      computeMs: time.ms,
+      elapsedMs: performance.now() - started,
+      ...active()
+    },
+    [grouping.activity.buffer, grouping.support.buffer, grouping.vectors.buffer]
+  );
+}
+
+// Decode once. The ASR feature worker takes ownership of the original
+// buffer. Keep up to 8 MiB of immediately consumable float samples. A
+// delayed first download can lag by many minutes, so hold additional
+// windows as browser-managed Blobs. Bound total storage even on long files.
+// Canceling the voice reader releases backpressure, including during load.
+export function speakerFeed(duration) {
+  const mib = 1024 * 1024;
+  const size = chunk => chunk.byteLength ?? chunk.size;
+  const highWaterMark = (navigator.deviceMemory >= 8 ? 256 : 64) * mib;
+  const { readable, writable } = new TransformStream(undefined, undefined, { highWaterMark, size });
+  const input = readable.getReader(),
+    output = writable.getWriter();
+  let closed = false,
+    queued = 0;
+  function cancel() {
+    closed = true;
+    input.cancel().catch(() => {});
+  }
+  const reader = {
+    duration,
+    async next_pcm() {
+      const { value } = await input.read();
+      if (!value) return;
+      queued -= size(value);
+      return value instanceof Blob ? new Float32Array(await value.arrayBuffer()) : value;
+    }
+  };
+  voiceReader(reader, undefined, cancel)
+    .catch(e => {
+      self.postMessage({ type: 'voice-error', message: e.message || String(e) });
+    })
+    .finally(cancel);
+  return pcm => {
+    if (closed) return;
+    if (pcm) queued += pcm.byteLength;
+    const chunk = pcm && (queued <= 8 * mib ? pcm.slice() : new Blob([pcm]));
+    return (pcm ? output.write(chunk) : output.close()).catch(error => {
+      if (!closed) throw error;
+    });
+  };
 }

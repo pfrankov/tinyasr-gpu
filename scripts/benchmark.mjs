@@ -2,15 +2,19 @@
 // network and setup. Each run receives the same local Blob, not a transcript.
 import { chromium, webkit, firefox } from 'playwright';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { serve } from './serve.mjs';
+import { readRttm, diarizationScore } from './diarization-score.mjs';
 
-const [backend, file, language = 'ru', repetitions = '3'] = process.argv.slice(2);
+const [backend, file, language = 'ru', repetitions = '3', mode, rttm] = process.argv.slice(2);
+const diarization = mode === '--speakers';
 const count = Number(repetitions);
-if (!['webgpu','cpu','auto'].includes(backend) || !file ||
+if (!['webgpu','cpu','auto'].includes(backend) || !file || (mode && !diarization) ||
     !Number.isInteger(count) || count<1 || count>10) {
-  throw Error('Usage: node scripts/benchmark.mjs webgpu|cpu|auto FILE [LANGUAGE] [RUNS 1..10]');
+  throw Error('Usage: node scripts/benchmark.mjs webgpu|cpu|auto FILE [LANGUAGE] [RUNS 1..10] [--speakers [REFERENCE.rttm]]');
 }
+const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
 const kind = ({chromium,firefox,webkit})[process.env.BROWSER ?? 'chromium'];
 const cpuWorkers = process.env.CPU_WORKERS ? Number(process.env.CPU_WORKERS) : undefined;
 const {server,url} = await serve(0,{sdk:true});
@@ -20,8 +24,9 @@ try {
   const page = await browser.newPage();
   await page.route(url+'bench',r=>r.fulfill({body:'<!doctype html><input type="file" multiple>',contentType:'text/html'}));
   if (process.env.TINYASR_MODELS_DIR) {
-    const {spec,stubModel} = await import('../tests/pinned.mjs');
+    const {spec,stubModel,stubSpeakers} = await import('../tests/pinned.mjs');
     await stubModel(page,spec(language));
+    if (diarization) await stubSpeakers(page);
   }
   await page.goto(url+'bench');
   await page.locator('input').setInputFiles([resolve('tests/fixtures/ru.wav'),resolve(file)]);
@@ -29,25 +34,54 @@ try {
     const { Transcriber } = await import('./tinyasr.mjs');
     const asr = new Transcriber(options);
     const [warmup,recording] = document.querySelector('input').files;
-    await asr.transcribe(warmup);
+    const warm=await asr.transcribe(warmup,{diarization:options.diarization});
+    if (warm.speakerError) throw warm.speakerError;
     window.measure = async () => {
-      const {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments} = await asr.transcribe(recording);
+      const marks = {};
+      const start=performance.now();
+      const elapsed=()=>performance.now()-start;
+      const result=await asr.transcribe(recording, options.diarization ? {
+        diarization:true,
+        onProgress(e) {
+          if (e.type==='segment' && e.text) marks.firstTextMs ??= elapsed();
+          if (e.type==='transcribed') marks.transcribedMs=elapsed();
+        },
+        onSpeakerProgress(e) {
+          if (e.type==='analyzing') marks.firstAnalysisMs ??= elapsed();
+        },
+        onAudio(audio) { if (audio!==recording) marks.soundtrackMs=elapsed(); }
+      } : {});
+      if (result.speakerError) throw result.speakerError;
+      const {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments,diarization:voices}=result;
+      if (voices) {
+        if (duration!==voices.duration) throw Error('Speaker timeline mismatch');
+        Object.assign(marks,{voiceBackend:voices.backend,voiceMs:voices.computeMs,
+          speakers:voices.speakerCount,turns:voices.turns});
+      }
       const bytes = new TextEncoder().encode(JSON.stringify(segments));
       const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
       const timingSha256 = Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
-      return {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments:segments.length,timingSha256};
+      return {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments:segments.length,timingSha256,...marks};
     };
     window.release = () => asr.close();
-  },{language,backend,cpuWorkers});
+  },{language,backend,cpuWorkers,diarization});
   const runs = [];
-  let digest, timingSha256;
+  let digest, timingSha256, turnsSha256;
   for (let i=0;i<count;i++) {
-    const {text,...sample} = await page.evaluate(()=>window.measure());
+    const {text,turns,...sample} = await page.evaluate(()=>window.measure());
     if (backend!=='auto' && sample.backend.toLowerCase()!==backend) throw Error('Unexpected backend');
     if (!(sample.computeMs>0 && sample.computeMs<=sample.elapsedMs+1 && sample.elapsedMs<=sample.totalMs+1)) {
       throw Error('Invalid inference timing');
     }
     const hash = createHash('sha256').update(text).digest('hex');
+    if (diarization) {
+      if (!turns || !(sample.voiceMs>0) || (backend!=='auto' && sample.voiceBackend.toLowerCase()!==backend))
+        throw Error('Missing speaker analysis or unexpected speaker backend');
+      const current = createHash('sha256').update(JSON.stringify(turns)).digest('hex');
+      if (turnsSha256 && turnsSha256!==current) throw Error('Speaker turns changed between runs');
+      turnsSha256 = current;
+      if (reference) sample.score=diarizationScore(reference,turns,sample.duration);
+    }
     if (digest && (digest!==hash || timingSha256!==sample.timingSha256)) {
       throw Error('Text, timing or backend changed between runs');
     }
@@ -63,7 +97,8 @@ try {
   const medianComputeMs=median('computeMs');
   console.log(JSON.stringify({browser:browser.version(),language,medianComputeMs,
     medianTotalMs:median('totalMs'),realtimeX:runs[0].duration*1000/medianComputeMs,
-    sha256:digest,timingSha256}));
+    ...(diarization ? {medianFirstTextMs:median('firstTextMs'), medianFirstAnalysisMs:median('firstAnalysisMs'),
+      medianVoiceMs:median('voiceMs'),turnsSha256} : {}), sha256:digest,timingSha256}));
   await page.evaluate(()=>window.release());
 } finally {
   await browser.close();

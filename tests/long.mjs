@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubModel, offlineAfterDownload } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, offlineAfterDownload } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 const en=process.env.PAGE_LANGUAGE==='en';
 const language=en?'en':'ru';
@@ -27,7 +27,7 @@ try {
   const problems=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{
-    if(req.method()!=='GET' || (req.url()!==model.url&&!req.url().startsWith(url)&&!req.url().startsWith('blob:')&&!req.url().startsWith('file:'))) {
+    if(req.method()!=='GET' || (req.url()!==model.url&&!voiceUrls.includes(req.url())&&!req.url().startsWith(url)&&!req.url().startsWith('blob:')&&!req.url().startsWith('file:'))) {
       problems.push(req.url().slice(0,100));
     }
   });
@@ -35,16 +35,42 @@ try {
     const slice=Blob.prototype.slice;
     globalThis.largestRead=0;
     Blob.prototype.slice=function(start,end,...args){
-      globalThis.largestRead=Math.max(globalThis.largestRead, end-start);
-      return slice.call(this,start,end,...args);
+      const part=slice.call(this,start,end,...args);
+      globalThis.largestRead=Math.max(globalThis.largestRead,part.size);
+      return part;
+    };
+    // Video inputs are read by the packet worker. Include those actual
+    // slices in the same limit check as audio reads served by the page.
+    function traceWorkerReads(){
+      const slice=File.prototype.slice;
+      let largest=0;
+      File.prototype.slice=function(...args){
+        const part=slice.apply(this,args);
+        if(part.size>largest) self.postMessage({testRead:largest=part.size});
+        return part;
+      };
+    }
+    const create=URL.createObjectURL.bind(URL);
+    URL.createObjectURL=blob=>create(blob.type==='text/javascript' ?
+      new Blob(['('+traceWorkerReads.toString()+')();\n',blob],{type:blob.type}) : blob);
+    window.Worker=class extends Worker{
+      constructor(...args){
+        super(...args);
+        this.addEventListener('message',e=>{
+          if(!e.data?.testRead)return;
+          e.stopImmediatePropagation();
+          globalThis.largestRead=Math.max(globalThis.largestRead,e.data.testRead);
+        },true);
+      }
     };
   });
-  await stubModel(page,model);
+  await stubAppModels(page,model);
   await page.goto(process.env.STANDALONE?pathToFileURL(resolve('target/instant-voice-to-text.html')).href:url);
   if(process.env.STANDALONE) await offlineAfterDownload(page,model);
   assert.equal(await page.locator('html').getAttribute('lang'),language);
   assert.equal(await page.locator('#language').inputValue(),language);
   for (const file of files) {
+    await page.evaluate(()=>{globalThis.largestRead=0});
     if (file === '--example') {
       await page.locator('#example').click();
     } else {
@@ -57,21 +83,25 @@ try {
     assert.match(status,en?/^Done/:/^Готово/);
     const backend=await page.locator('#engine').textContent();
     if(process.env.REQUIRE_WEBGPU==='1') assert.equal(backend,'WebGPU');
-    const rows=await page.locator('#text p').evaluateAll(list=>list.map(el=>({
-      time:el.querySelector('time').textContent, text:el.querySelector('span').textContent
-    })));
+    const rows=await page.locator('#text p').evaluateAll(list=>list.map(el=>{
+      const name=el.querySelector('.speaker-name');
+      return {time:el.querySelector('time').textContent,
+        text:name ? name.textContent + ' — ' + name.nextElementSibling.textContent.trim() : el.lastElementChild.textContent};
+    }));
     assert.ok(rows.length>1);
     if(file === '--example') {
       assert.match(status,en?/Done · 01:00:00/:/Готово · 01:00:00/);
       assert.equal(await page.locator('#text').getAttribute('lang'),language);
       if (en) {
-        assert.equal(rows.length,273);
+        assert.equal(rows.length,274);
+        assert.ok(rows.every(row=>row.text.startsWith((row.time < '28:18' ? 'Speaker 1' : 'Speaker 2')+' — ')));
         assert.match(rows[0].text,/It was a wonderful night/i);
         assert.match(rows.map(row=>row.text).join(' '),/you have survived/i);
         assert.match(rows.at(-1).text,/by day or by night/i);
         assert.equal(await page.locator('#filename').textContent(),'White Nights.opus');
       } else {
         assert.equal(rows.length,277);
+        assert.equal(await page.locator('.speaker-name').count(),0);
         assert.match(rows[0].text,/Ночь первая/i);
         assert.match(rows.at(-1).text,/как бабушка/i);
         assert.equal(await page.locator('#filename').textContent(),'Белые ночи.opus');

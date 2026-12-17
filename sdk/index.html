@@ -15,7 +15,7 @@
 </style>
 <h1>TinyASR в своём проекте</h1>
 <label>Язык <select id="lang"></select></label>
-<input type="file" id="input" accept="audio/*,.opus,.m4a,.flac,.ogg,.wav,.mp3">
+<input type="file" id="input" accept="audio/*,.opus,.m4a,.flac,.ogg,.wav,.mp3,.mp4,.mov,video/mp4,video/quicktime">
 <button id="stop" disabled>Остановить</button>
 <output id="status">Выберите файл или перетащите его на страницу.</output>
 <pre id="text" dir="auto"></pre>
@@ -42,6 +42,7 @@
     try {
       const result = await asr.transcribe(audio, {
         onProgress(event) {
+          if (event.type === 'extracting') status.textContent = 'Извлекаем звук…';
           if (event.type === 'download') status.textContent = 'Модель ' + Math.floor(event.loaded / event.total * 100) + '%';
           if (event.type === 'segment') {
             status.textContent = event.backend + ' · ' + event.end.toFixed(1) + ' с аудио';

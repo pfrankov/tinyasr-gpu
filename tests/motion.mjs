@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubModel } from './pinned.mjs';
+import { spec, stubAppModels } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
@@ -22,7 +22,7 @@ try {
     };
   });
   page.on('pageerror',e=>issues.push(e.message));
-  await stubModel(page,spec('ru'));
+  await stubAppModels(page,spec('ru'));
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const sampled = () => page.evaluate(() => window.lightFrames);
   const settled = async () => {

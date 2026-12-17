@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { movieAudio } from '../web/movie.js';
+import { packetEdits } from '../web/movie-fragments.js';
+import { movieTimeline, playbackPart, isMovie, playbackWave } from '../web/soundtrack.js';
+
+const ints = (...values) => {
+  const out = Buffer.alloc(4 * values.length);
+  values.forEach((n, i) => out.writeUInt32BE(n, 4 * i));
+  return out;
+};
+const long = n => {
+  const bytes = Buffer.alloc(8);
+  bytes.writeBigInt64BE(BigInt(n));
+  return bytes;
+};
+function box(type, ...parts) {
+  const payload = Buffer.concat(parts);
+  return Buffer.concat([ints(payload.length + 8), Buffer.from(type), payload]);
+}
+
+// A sparse movie with a trailing moov index, two sound chunks beyond
+// 4 GiB and a large gap. Unrelated reads are a test failure.
+const pos = 2 ** 32 + 256;
+const next = pos + 1_000_000;
+const end = next + 1024;
+function movie({ codec = 'mp4a', offset = next, rate = 65536, count = 4, silent = false } = {}) {
+  const stbl = box(
+    'stbl',
+    box('stsd', ints(0, 1), box(codec, Buffer.alloc(28))),
+    box('stsc', ints(0, 1, 1, 2, 1)),
+    box('stsz', ints(0, 0, count, 1, 4, 3, 1)),
+    box('co64', ints(0, 2), long(pos), long(offset))
+  );
+  const edts = box(
+    'edts',
+    box('elst', ints(1 << 24, 2), long(1500), long(-1), ints(rate), long(5000), long(1200), ints(rate))
+  );
+  const main = box('mvhd', ints(0, 0, 0, 1000, 7000));
+  const track = box(
+    'trak',
+    box('tkhd', ints(1, 0, 0, 3, 0, 6500)),
+    edts,
+    box(
+      'mdia',
+      box('hdlr', ints(0, 0), Buffer.from(silent ? 'vide' : 'soun')),
+      box('mdhd', ints(0, 0, 0, 48000, 241200)),
+      box('minf', stbl)
+    )
+  );
+  const index = box('moov', main, track);
+  const regions = [
+    [0, Buffer.concat([ints(1), Buffer.from('mdat'), long(end)])],
+    [pos - 8192, Buffer.from('back')],
+    [pos, Buffer.from('first')],
+    [next, Buffer.from('last')],
+    [end, index]
+  ];
+  const reads = [];
+  return {
+    reads,
+    size: end + index.length,
+    slice(start, stop) {
+      assert.ok(stop - start <= 524288);
+      const region = regions.find(([at, bytes]) => at <= start && at + bytes.length >= stop);
+      assert.ok(region, 'unexpected video read ' + start + '..' + stop);
+      reads.push([start, stop]);
+      return new Blob([region[1].subarray(start - region[0], stop - region[0])]);
+    }
+  };
+}
+
+test('co64 projection keeps large file offsets and edits on the sample clock', async () => {
+  const file = movie();
+  const info = await movieAudio(file);
+  assert.ok(file.reads.every(([p]) => p === 0 || p === end));
+  assert.deepEqual([...movieTimeline(info)], [-1, 24000, 400, 80000, -1, 8000]);
+  const { stream } = info;
+  assert.ok(stream.size < 512);
+  const all = Buffer.from(await stream.read(0, stream.size));
+  assert.equal(all.subarray(-9).toString(), 'firstlast');
+  assert.equal(Buffer.from(await stream.read(stream.size - 6, stream.size - 1)).toString(), 'stlas');
+  const index = all.indexOf('co64') + 12;
+  assert.equal(Number(all.readBigUInt64BE(index)), stream.size - 9);
+  assert.equal(Number(all.readBigUInt64BE(index + 8)), stream.size - 4);
+});
+
+test('a backwards disk seek does not change the audio presentation order', async () => {
+  const { stream } = await movieAudio(movie({ offset: pos - 8192 }));
+  const tail = await stream.read(stream.size - 9, stream.size);
+  assert.equal(Buffer.from(tail).toString(), 'firstback');
+});
+
+test('AAC clock jitter does not create a pause, but a stretched packet preserves reorder delay', () => {
+  const entry = Buffer.alloc(28);
+  entry.writeUInt16BE(48000, 24);
+  const clock = dt => {
+    const bytes = box(
+      'stbl',
+      box('stsd', ints(0, 1), box('mp4a', entry)),
+      box('stts', ints(0, 2, 1, dt, 100, 1024))
+    );
+    return packetEdits(bytes, { stbl: { start: 8, end: bytes.length }, timing: { scale: 48000 } }, []);
+  };
+  assert.deepEqual(clock(1048), []);
+  const cuts = clock(9600);
+  assert.deepEqual(
+    cuts.map(c => Math.round(c.length * 48000)),
+    [1024, 8576, 102400]
+  );
+  assert.equal(cuts[1].start, null);
+});
+
+test('invalid indexes, edits and missing tracks fail before reading packets', async () => {
+  for (const [options, reason] of [
+    [{ silent: true }, /No audio track/],
+    [{ codec: 'ac-3' }, /Unsupported audio codec/],
+    [{ rate: 32768 }, /movie edit rate/],
+    [{ count: 99 }, /Invalid movie/],
+    [{ offset: pos + 2 }, /Invalid movie/],
+    [{ offset: end + 65536 }, /Invalid movie/]
+  ]) {
+    const file = movie(options);
+    await assert.rejects(movieAudio(file), reason);
+    assert.ok(file.reads.every(([p]) => p === 0 || p === end));
+  }
+  for (const size of [1, 5, 101])
+    await assert.rejects(movieAudio(new Blob([ints(size), 'moov'])), /Invalid movie/);
+  assert.throws(() => movieTimeline({ duration: 140000, audioDuration: 140000, editList: [] }), /too long/);
+});
+
+test('movie detection covers nameless files without changing WAV or M4A streaming', async () => {
+  const header = box('ftyp', Buffer.from('isom'));
+  for (const f of [
+    new File(['x'], 'a.MOV'),
+    new File(['x'], 'x.mp4', { type: 'audio/mp4' }),
+    new Blob(['x'], { type: 'video/quicktime' }),
+    new Blob([header]),
+    new Blob([header], { type: 'audio/mp4' })
+  ])
+    assert.equal(await isMovie(f), true);
+  for (const f of [new Blob(['RIFFxxxxWAVE']), new File([header], 'audio.m4a'), new Blob(['OggSxxxx'])])
+    assert.equal(await isMovie(f), false);
+});
+
+test('the review WAV uses clipped PCM16 and a single header across windows', async () => {
+  const parts = [playbackPart(Float32Array.of(-1.1, -0.5, 0)), playbackPart(Float32Array.of(0.25, 1))];
+  const file = playbackWave(parts);
+  const partial = playbackWave(parts, 4 / 16000);
+  assert.equal(partial.size, 52);
+  assert.equal(Buffer.from(await partial.arrayBuffer()).readUInt32LE(40), 8);
+  const bytes = Buffer.from(await file.arrayBuffer());
+  assert.equal(file.type, 'audio/wav');
+  assert.equal(bytes.readUInt32LE(4), file.size - 8);
+  assert.equal(bytes.readUInt32LE(24), 16000);
+  assert.equal(bytes.readUInt32LE(40), 10);
+  assert.deepEqual(
+    Array.from({ length: 5 }, (_, i) => bytes.readInt16LE(44 + 2 * i)),
+    [-32768, -16384, 0, 8192, 32767]
+  );
+});

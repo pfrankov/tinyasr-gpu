@@ -15,15 +15,18 @@ export function voiceGrid(seconds) {
 // The ASR decoder's silence cuts are independent of speaker boundaries.
 // Reframe its PCM stream on an exact grid, keeping just the last overlap.
 // EOF at a window boundary must not create an extra all-padding window.
-export async function* voiceBatches(audio, first, width, step = maxStep) {
+export async function* voiceBatches(audio, first, width, step = maxStep, early = false) {
   const overlap = size - step * frameStep;
   let chunk = first,
     offset = 0,
     samples = 0;
   let history;
   while (true) {
-    const pcm = new Float32Array(size * width);
-    for (let i = 0; i < width; i++) {
+    // Start the first inference from the first ten seconds as the rest
+    // of the file decodes. Preserve exactly the same overlapping grid.
+    const count = early && !samples ? 1 : width;
+    const pcm = new Float32Array(size * count);
+    for (let i = 0; i < count; i++) {
       const at = i * size;
       let used = 0;
       if (history) {

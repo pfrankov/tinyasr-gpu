@@ -29,7 +29,7 @@ test('a private run only rehearses publishing, the public branch contains only s
     const site=mkdtempSync(join(dir,'site '));
     mkdirSync(join(site,'fonts'));
     for(const name of ['index.html','app.js','i18n.js','examples.js','speakers.js','diarization.js',
-      'speaker-groups.js','speaker-text.js','voice-models.js','worker.js','tinyasr_bg.wasm','example.opus',
+      'speaker-groups.js','speaker-text.js','voice-models.js','soundtrack.js','worker.js','tinyasr_bg.wasm','example.opus',
       'example-en.opus','LICENSE','NOTICE.md','fonts/OFL.txt',...extra]) {
       writeFileSync(join(site,name),tag);
     }

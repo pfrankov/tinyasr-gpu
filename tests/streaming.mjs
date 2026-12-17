@@ -1,0 +1,149 @@
+// Prove both models start before the decoder is allowed to finish.
+// Also hold both voice downloads until all words have already arrived.
+import assert from 'node:assert/strict';
+import { chromium, firefox, webkit } from 'playwright';
+import { serve } from '../scripts/serve.mjs';
+import { reply, spec, stubModel, voiceWeights } from './pinned.mjs';
+import { voiceModels } from '../web/voice-models.js';
+
+const { server, url } = await serve(0, { sdk: true });
+const kind = { chromium, firefox, webkit }[process.env.BROWSER || 'chromium'];
+const browser = await kind.launch(
+  kind === chromium ? { channel: process.env.CHROME_CHANNEL, args: ['--mute-audio'] } : {}
+);
+try {
+  const page = await browser.newPage();
+  const issues = [];
+  page.on('pageerror', e => issues.push(e.message));
+  const gate = Promise.withResolvers();
+  await page.exposeFunction('releaseDownloads', gate.resolve);
+  await stubModel(page, spec('ru'));
+  for (const model of voiceModels) {
+    const bytes = await voiceWeights(model);
+    await page.route(model.url, async route => {
+      await gate.promise;
+      return reply(route, bytes);
+    });
+  }
+  await page.goto(url);
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.id = 'source';
+    input.type = 'file';
+    document.body.append(input);
+  });
+  await page.locator('#source').setInputFiles('tests/fixtures/ru.wav');
+  const result = await page.evaluate(async () => {
+    const { Transcriber } = await import('./tinyasr.mjs');
+    const source = document.querySelector('#source').files[0];
+    const wav = new Uint8Array(await source.arrayBuffer());
+    function repeat(count) {
+      const bytes = wav.slice(0, 44);
+      const n = (wav.length - 44) * count;
+      const v = new DataView(bytes.buffer);
+      v.setUint32(4, 36 + n, true);
+      v.setUint32(40, n, true);
+      return new Blob([bytes, ...Array(count).fill(wav.subarray(44))], { type: 'audio/wav' });
+    }
+    const deadline = AbortSignal.timeout(120000);
+    const asr = new Transcriber({ language: 'ru', backend: 'auto' });
+    const events = [];
+    const delayed = await asr.transcribe(repeat(65), {
+      signal: deadline,
+      diarization: true,
+      onProgress(e) {
+        if (e.type === 'transcribed') {
+          events.push('text ready');
+          window.releaseDownloads();
+        }
+      },
+      onSpeakerProgress(e) {
+        if (e.type === 'ready') events.push('voices ready');
+      }
+    });
+    const runs = [];
+    for (const transcriber of [asr, new Transcriber({ language: 'ru', backend: 'cpu', cpuWorkers: 2 })]) {
+      try {
+        const audio = repeat(25),
+          read = audio.slice.bind(audio);
+        const first = Promise.withResolvers(),
+          voice = Promise.withResolvers();
+        const ready = Promise.all([first.promise, voice.promise]);
+        let consumed = 0,
+          maxRead = 0,
+          firstText,
+          firstVoice,
+          held = false;
+        audio.slice = (start, end) => {
+          const block = read(start, end);
+          const load = block.arrayBuffer.bind(block);
+          block.arrayBuffer = async () => {
+            if (start >= 1024 * 1024 && !held) {
+              held = true;
+              await ready;
+            }
+            maxRead = Math.max(maxRead, block.size);
+            consumed += block.size;
+            return load();
+          };
+          return block;
+        };
+        const r = await transcriber.transcribe(audio, {
+          signal: deadline,
+          diarization: true,
+          onProgress(e) {
+            if (e.type === 'segment' && e.text && !firstText) {
+              firstText = consumed;
+              first.resolve();
+            }
+          },
+          onSpeakerProgress(e) {
+            if (e.type === 'analyzing' && !firstVoice) {
+              firstVoice = consumed;
+              voice.resolve();
+            }
+          }
+        });
+        runs.push({
+          backend: r.backend,
+          firstText,
+          firstVoice,
+          held,
+          consumed,
+          maxRead,
+          size: audio.size,
+          duration: r.duration,
+          voiceDuration: r.diarization.duration,
+          words: r.text.length,
+          voices: r.diarization.speakerCount
+        });
+      } finally {
+        transcriber.close();
+      }
+    }
+    return { events, delayed: delayed.duration, voice: delayed.diarization.duration, runs };
+  });
+  assert.deepEqual(result.events, ['text ready', 'voices ready']);
+  assert.equal(result.delayed, 351);
+  assert.equal(result.voice, result.delayed);
+  for (const r of result.runs) {
+    assert.ok(r.held && r.firstText <= 1048576 && r.firstVoice <= 1048576);
+    assert.ok(r.words > 500);
+    assert.equal(r.duration, 135);
+    assert.equal(r.voices, 1);
+    assert.equal(r.duration, r.voiceDuration);
+    assert.ok(r.maxRead <= 524288);
+    assert.equal(r.size, r.consumed, 'one pass over the WAV');
+  }
+  if (process.env.REQUIRE_WEBGPU === '1') assert.equal(result.runs[0].backend, 'WebGPU');
+  assert.equal(result.runs[1].backend, 'CPU');
+  assert.deepEqual(issues, []);
+  console.log(
+    browser.version(),
+    'Full text before delayed speaker weights, both models before EOF',
+    result.runs
+  );
+} finally {
+  await browser.close();
+  server.close();
+}

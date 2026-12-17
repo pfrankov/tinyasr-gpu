@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubModel } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels } from './pinned.mjs';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
 const { server, url } = await serve();
@@ -26,11 +26,11 @@ try {
   page.on('pageerror', e=>issues.push(e.message));
   page.on('request', r=>{
     const u = r.url();
-    if (![url,'file:','blob:','data:',model.url].some(prefix=>u.startsWith(prefix)) || r.method()!=='GET') {
+    if (!(voiceUrls.includes(u) || [url,'file:','blob:','data:',model.url].some(prefix=>u.startsWith(prefix))) || r.method()!=='GET') {
       issues.push('Unexpected request '+r.method()+' '+u.slice(0,100));
     }
   });
-  await stubModel(page,model);
+  await stubAppModels(page,model);
   const local = process.env.STANDALONE;
   await page.goto(local ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const color = () => page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor);
@@ -133,8 +133,12 @@ try {
   const seconds = numeric(elapsed) / (ms ? 1000 : 1);
   const rounding = ms ? .00005 : .005;
   assert.ok(Math.abs(numeric(speed)-3600/seconds) <= .5+3600*rounding/(seconds-rounding)**2);
-  const rows = await page.locator('#text p span').allTextContents();
-  assert.equal(rows.length,en?273:277);
+  const lines = list => list.map(p => {
+    const name = p.querySelector('.speaker-name');
+    return name ? name.textContent + ' — ' + name.nextElementSibling.textContent.trim() : p.lastElementChild.textContent;
+  });
+  const rows = await page.locator('#text p').evaluateAll(lines);
+  assert.equal(rows.length,en?274:277);
   assert.equal(await page.locator('#seek').getAttribute('aria-valuetext'),
     en?'00:00 of 01:00:00':'00:00 из 01:00:00');
   assert.equal(await page.locator('#text .stamp').first().getAttribute('aria-label'),
@@ -181,7 +185,7 @@ try {
   await query.fill('[.*?]');
   assert.equal(await page.locator('#counter').textContent(),en?'None':'Нет');
   await query.fill(en?'night':'ночь');
-  assert.deepEqual(await page.locator('#text p span').allTextContents(),rows);
+  assert.deepEqual(await page.locator('#text p').evaluateAll(lines),rows);
   const times=await page.locator('#text time:visible').allTextContents();
   assert.equal(times.length,rows.length);
   assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(),1);
@@ -193,9 +197,9 @@ try {
   assert.equal(await query.inputValue(),'');
   await page.locator('#seek').press('End');
   assert.equal(await page.locator('#position').textContent(),en?'59:54':'59:44');
-  assert.equal(await page.locator('#text p.target span').textContent(),rows.at(-1));
+  assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-1));
   await page.locator('#seek').press('ArrowLeft');
-  assert.equal(await page.locator('#text p.target span').textContent(),rows.at(-2));
+  assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-2));
   await page.locator('#seek').press('Home');
   assert.equal(await page.locator('#position').textContent(),'00:00');
   await page.locator('#again').click();

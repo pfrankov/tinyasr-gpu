@@ -156,6 +156,15 @@ test('word alignment splits inside an ASR window without dropping punctuation, s
   assert.equal(transcript(input), '[01:00:00] ' + text);
 });
 
+test('speaker labels keep the whole paragraph available for seeking, including its opening pause', () => {
+  const input = [{ start:0, end:8, text:'Yes. No.', words:[
+    {start:1, end:1.5, from:0, to:3}, {start:5, end:6, from:5, to:7}
+  ] }];
+  const rows=labelSpeakers(input,[{start:1,end:2,speaker:1},{start:5,end:6,speaker:2}]);
+  assert.deepEqual(rows.map(({start,end})=>[start,end]),[[0,5],[5,8]]);
+  assert.deepEqual(rows.map(p=>p.words[0].start),[1,5]);
+});
+
 test('unvoiced windows and punctuation-only segments do not reset the nearest speaker', () => {
   const turns = [
     { start: 1, end: 3, speaker: 2 },

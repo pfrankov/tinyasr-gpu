@@ -1,11 +1,11 @@
-import { source, stream, packets, features } from './audio-worker.js';
+import { source, stream, packets, features, readVoices } from './audio-worker.js';
 import { InferenceTime } from './compute.js';
 import { gpuWindowLimit, workerCount } from './parallelism.js';
 import init, { TinyASR, AudioFile, Features } from './tinyasr.js';
 
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
-import { voiceModel, voiceReader } from './voice-worker.js';
+import { voiceModel } from './voice-worker.js';
 
 let engine, decoder, segmenter, cpuModel, searchWidth;
 const helpers = [];
@@ -80,6 +80,9 @@ async function parallelCPU(audio, first, workers, emit, time) {
       if (!extra) break;
       next.push(submit(extra));
     }
+    // The shared decoder and voice model can continue while the primary
+    // CPU encoder is synchronous. Hold at most one extra batch.
+    if (next.length === workers.length) audio.prefetch?.(workers.length + 1);
     for (const part of pending) emit(await part);
     // Previous replies are in. Only calls in the new batch can overlap now.
     time.retireBefore(batchStart);
@@ -177,20 +180,19 @@ async function pipelined(audio, first, emit, time) {
 }
 
 async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts }) {
-  if (typeof globalThis.WebAssembly?.Suspending !== 'function' || typeof WebAssembly.promising !== 'function') {
-    throw Error('Требуется браузер с поддержкой WebAssembly JSPI. Обновите браузер и повторите попытку.');
-  }
   if (!engine) await init({ module_or_path: wasm });
   const audio = audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
     const first = await audio.next_window();
     const total = audio.duration;
+    self.postMessage({type:'opened', total});
     // Avoid preparing a second program for a single window. Once it is
     // resident, the same transcriber can batch shorter recordings too.
     const long = total >= 120 || (searchWidth > 1 && total > 16) ||
       (!Number.isFinite(total) && size >= 262144);
     if (long && backend !== 'cpu') audio.prefetch?.(16);
+    else audio.prefetch?.(1);
     if (!engine) {
       const model = await new Promise(resolve => {
         port.onmessage = ({data}) => resolve(new Uint8Array(data));
@@ -229,7 +231,15 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         [levels.buffer]);
     }
     if (active > 1) {
-      await parallelCPU(audio, first, assistants(language, active, cpuWorkers), emit, time);
+      const lanes = assistants(language, active, cpuWorkers);
+      // Publish the first window while helpers start. Reading enough
+      // sound to fill every CPU lane can otherwise delay the first text.
+      audio.prefetch?.(active);
+      const head = decode(await encode(first));
+      emit(head);
+      time.retireBefore(head.decodeEnd);
+      const next = await audio.next_window();
+      if (next) await parallelCPU(audio, next, lanes, emit, time);
     } else if (width > 1) {
       await parallelGPU(audio, first, width, emit, time);
     } else {
@@ -249,6 +259,11 @@ function fail(error) {
 
 const tasks = new Map([
   ['cpu-helper', assist], ['packets', packets], ['features', features],
-  ['voice-model', voiceModel], ['voice-reader', voiceReader]
+  ['voice-model', voiceModel], ['voice-reader', readVoices]
 ]);
-self.onmessage = ({ data }) => (tasks.get(data.type) ?? run)(data).catch(fail);
+self.onmessage = ({ data }) => {
+  if (typeof globalThis.WebAssembly?.Suspending !== 'function' || typeof WebAssembly.promising !== 'function') {
+    return fail(Error('Требуется браузер с поддержкой WebAssembly JSPI. Обновите браузер и повторите попытку.'));
+  }
+  (tasks.get(data.type) ?? run)(data).catch(fail);
+};

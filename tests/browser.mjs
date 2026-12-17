@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubModel, offlineAfterDownload } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, offlineAfterDownload } from './pinned.mjs';
 const model = spec('ru');
 
 const EXPECTED = 'Стоит уделить полчаса и прогуляться по необычной деревне.';
@@ -21,7 +21,7 @@ async function open({standalone=false, patch='', locale='ru-RU'}={}) {
   page.on('pageerror', e => faults.push(e.message));
   page.on('request', req => {
     const uri = req.url();
-    if (!(uri === model.url || uri.startsWith('file:') || uri.startsWith('blob:') || (!standalone && uri.startsWith(url))) || req.method() !== 'GET') {
+    if (!(uri === model.url || voiceUrls.includes(uri) || uri.startsWith('file:') || uri.startsWith('blob:') || (!standalone && uri.startsWith(url))) || req.method() !== 'GET') {
       faults.push(`Unexpected request: ${req.method()} ${uri.slice(0, 100)}`);
     }
   });
@@ -32,7 +32,7 @@ async function open({standalone=false, patch='', locale='ru-RU'}={}) {
       contentType:'text/javascript', body: patch+'\n'+workerSource
     }));
   }
-  await stubModel(page, model);
+  await stubAppModels(page, model);
   await page.goto(standalone ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   if (standalone) await offlineAfterDownload(page, model);
   return page;

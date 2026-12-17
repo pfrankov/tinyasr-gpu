@@ -1,6 +1,6 @@
 # TinyASR GPU
 
-TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool or add speech recognition to a website with a single JavaScript module. The browser SDK uses WebGPU and falls back to the CPU through WebAssembly. Your audio and transcript stay on your device.
+TinyASR GPU transcribes long recordings locally. Use the Rust command-line tool or add speech recognition to a website with a single JavaScript module. The browser SDK uses WebGPU and falls back to the CPU through WebAssembly. Your files and transcript stay on your device.
 
 **[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/)** · [Quick start](#quick-start) · [JavaScript API](#javascript-api) · [Native builds](#native-builds) · [Benchmarks](#benchmarks)
 
@@ -10,15 +10,15 @@ Instant Voice to Text is an [example app](web/app.js) built with the TinyASR GPU
 
 https://github.com/user-attachments/assets/d0a3ee67-6fd8-4e18-8587-6766ebb54e7e
 
-Check **Audio language**, then **drop an audio file anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
+Check **Audio language**, then **drop audio or video anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
 
-**For meetings**, click **Label speakers** after transcription. The app analyzes the original recording locally, without repeating speech recognition. Open the speaker count to name participants, jump to their first lines or adjust how many voices to look for. Click a name in the text to correct just that line or add a missing participant with **New speaker**. Copy and TXT include the names you see and always include timestamps.
+**Speaker detection runs automatically** alongside transcription. One voice gives you plain text with timestamps. For a conversation, names appear after the app has compared voices across the recording. Select a name to rename a speaker, correct a line, add a participant, jump to a first turn or revise the total. Copy and TXT include timestamps and any visible names.
 
-The English sample has two readers. Try jumping to `28:18` after labeling. For real meetings, review short replies and overlapping speech against the audio. [Speaker benchmarks, error rates and limits](docs/diarization.md) cover recordings with up to 21 participants.
+The English sample changes readers near `28:18`. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
 
 If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
 
-Supported formats include WAV, FLAC, MP3, M4A (AAC or ALAC) and Ogg Opus, in mono or stereo at 8–96 kHz.
+**Supported inputs** include WAV, FLAC, MP3, M4A (AAC or ALAC), Ogg Opus, **MP4 and MOV**. Choose mono or stereo sound at 8–96 kHz. For video, the browser reads the audio track locally. There is no video preview or upload. You can listen to the extracted sound, search, seek and export the same way as for an audio file. See [video formats and limits](#video-inputs).
 
 ## Quick start
 
@@ -30,11 +30,9 @@ npm ci
 npm run standalone
 ```
 
-Open `target/instant-voice-to-text.html` directly in your browser. The file includes the app and both one-hour samples. It downloads the speech recognition model separately from GitHub on first use.
+Open `target/instant-voice-to-text.html` directly in the browser. It includes both one-hour samples. On first use the app downloads the selected language package from GitHub and two shared speaker models (29.8 MB) from Hugging Face.
 
-**To work offline**, select the audio language and click **Download now** while connected. Once you see **Model saved in this browser**, you can reopen the same HTML file offline in the same browser profile.
-
-Speaker labeling has its own optional download. Run **Label speakers** once while connected to cache both speaker models (29.8 MB from Hugging Face). These models work across languages. You can remove them separately under **Models and sample audio**.
+**To work offline**, select the audio language and click **Download now** while connected. Once you see **Models saved in this browser**, reopen the same HTML file offline in the same profile. You can remove speaker models independently under **Models and sample audio**. If speaker analysis fails, the transcript remains available without names.
 
 | Goal | Command | Output |
 | --- | --- | --- |
@@ -78,31 +76,50 @@ Pass a `File` or `Blob` directly to `transcribe()`. Reuse the same instance for 
 
 Run `npm run start:sdk` to serve just `target/sdk/` at [localhost](http://127.0.0.1:8787/). The [SDK guide in Russian](sdk/README.md) covers HTML and TypeScript examples, bundlers, progress events, cancellation, model caching and backend selection.
 
-### Label speakers on demand
+### Automatic speaker labels
 
-Keep the original `File` and the `segments` returned by `transcribe()`. Call this function from your speaker button.
+Instant Voice to Text enables the SDK’s joint mode for every file. When integrating the SDK, pass `diarization: true` to share one decoder across both models. Calling `transcribe(file)` alone only runs speech recognition.
 
 ```js
-import { diarize, labelSpeakers } from './tinyasr.mjs';
+import { Transcriber, labelSpeakers } from './tinyasr.mjs';
 
-export async function addSpeakers(file, segments, signal) {
-  const voices = await diarize(file, { signal });
-  return {
-    rows: labelSpeakers(segments, voices.turns),
-    speakerCount: voices.speakerCount,
-    maxSpeakers: voices.maxSpeakers,
-    changeCount: n => labelSpeakers(segments, voices.regroup(n).turns)
-  };
+const engine = new Transcriber({ language: 'en' });
+
+export async function transcribeMeeting(file, signal, onParagraph) {
+  const result = await engine.transcribe(file, {
+    signal,
+    diarization: true,
+    onProgress(event) {
+      if (event.type === 'segment' && event.text) onParagraph(event);
+    }
+  });
+  const voices = result.diarization;
+  const rows = voices?.speakerCount > 1
+    ? labelSpeakers(result.segments, voices.turns)
+    : result.segments;
+  return { rows, voices, speakerError: result.speakerError };
 }
+
+window.addEventListener('pagehide', () => engine.close());
 ```
 
-`diarize()` also works on its own. It returns speech intervals in seconds, including overlaps, with numeric speaker IDs local to this recording. `labelSpeakers()` splits the text at word boundaries and preserves word timings. `regroup(n)` revises the expected count without running a model or reading audio again. Omit `n` to restore automatic grouping. See the [API types](sdk/tinyasr.d.mts) and [measurement guide](docs/benchmarks.md#speaker-diarization).
+An early `segment` is ready to display. The `transcribed` event signals that all the words are available even if speaker analysis is still running. Use `onSpeakerProgress` for the second model pipeline. The resolved result contains the original segments and either `diarization` or `speakerError`. Build the final view from `rows` so a change inside a paragraph can start a new line. The original word times stay intact.
+
+`voices.regroup(n)` revises the expected count without reading the file or running a model again. Omit `n` to restore automatic grouping. Use `diarize(file)` on its own for speaker intervals without ASR. See the [API types](sdk/tinyasr.d.mts) and [benchmark guide](docs/benchmarks.md#speaker-diarization).
+
+### Video inputs
+
+The app and SDK read MP4 and QuickTime MOV, including files with H.264 or HEVC video. Only the sound is decoded. Tested audio formats include AAC-LC, Apple Lossless and linear PCM. In a file with several tracks the reader prefers the first enabled audio track in a supported format. It reads the movie index, skips unrelated tracks and applies normal-speed edits, leading gaps and encoder delay on the same 16 kHz clock used for recognition.
+
+Use `onAudio(blob)` in `transcribe` to request a playback source. For ordinary audio this is the input. For video the callback receives a local mono WAV when decoding finishes. Transcription and speaker analysis start on the first decoded samples. If decoding stops after a partial transcript, `onAudio(blob, partialSeconds)` returns the recognized prefix for review. Playback storage costs about **115 MB per hour** of video. Omit the callback for text-only integrations.
+
+A video without sound, an unsupported codec such as AC-3, surround audio, reverse edits or speed changes needs a new export. A standard MP4 with mono or stereo AAC is a good choice. Movie indexes are limited to 64 MiB and one million audio chunks. The fragmented MP4 reader accepts up to four million audio samples in the container’s sample tables. The review WAV is limited to 4 GiB. The app needs no FFmpeg installation.
 
 ## Benchmarks
 
 [Run the benchmarks](docs/benchmarks.md) · [Results by machine](docs/verification.md) · [Individual runs (CSV)](docs/benchmarks.csv) · [Accuracy](docs/verification.md#accuracy)
 
-**Browser SDK.** Each call transcribed a full hour from scratch after a short warm-up. The best column shows the fastest of six measured runs per language in Chrome. Model time, speed and full call are medians.
+**Browser SDK, ASR only.** For the current app, see [combined speech and speaker timings](docs/diarization.md#combined-processing). Each call in the table below transcribed a full hour from scratch after a short warm-up. The best column shows the fastest of six measured runs per language in Chrome. Model time, speed and full call are medians.
 
 | Machine | One-hour sample | Best | Model time | Median speed | Full SDK call |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -245,8 +262,9 @@ make test test-cli
 npx playwright install chromium
 make test-web
 make test-speakers
+make test-video
 ```
 
-To require hardware WebGPU in an installed Chrome browser, run `CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web`. For batch tests, [prepare the verified model archive](docs/verification.md#repeat) and run `make test-gpu`. The tests process recordings without playing audio. The [test scenarios](docs/scenarios.md) and [verification report](docs/verification.md) cover long files and timestamped exports.
+To require hardware WebGPU in an installed Chrome browser, run `CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web`. For batch tests, [prepare the verified model archive](docs/verification.md#repeat) and run `make test-gpu`. `make test-video` uses FFmpeg with libx264 and libx265 to create temporary test files and checks muted playback. The [test scenarios](docs/scenarios.md) and [verification report](docs/verification.md) cover long files and timestamped exports.
 
 The [TinyASR code and models](https://github.com/dkaraush/tinyasr/tree/fe093cb214523821999dc66caca0a5ba0d87c07e) are licensed under [GPL-3.0-or-later](LICENSE). See [NOTICE.md](NOTICE.md) for recording credits, sources and redistribution terms.

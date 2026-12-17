@@ -32,9 +32,11 @@ one immutable language package. Preserve notices, the license and access to
 corresponding source when redistributing builds. The source for this project is
 [pfrankov/tinyasr-gpu](https://github.com/pfrankov/tinyasr-gpu).
 
-## Optional speaker models
+## Speaker models
 
-The browser downloads the following files only when speaker labeling is requested.
+Instant Voice to Text downloads the following files when preparing models
+or processing a valid recording for the first time. The SDK loads them for
+joint transcription, a standalone speaker run or explicit preparation.
 The [manifest](https://github.com/pfrankov/tinyasr-gpu/blob/main/web/voice-models.js)
 pins the revisions, sizes and SHA-256 digests. The Rust and WGSL code implements
 the inference graphs directly. The web build contains neither ONNX Runtime nor

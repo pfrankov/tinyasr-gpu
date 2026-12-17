@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, reply, archive } from './pinned.mjs';
+import { spec, reply, archive, stubSpeakers, voiceUrls } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
@@ -23,6 +23,7 @@ try {
   page.on('pageerror', e=>failures.push(e.message));
   let requests = 0;
   const permit = Promise.withResolvers();
+  await stubSpeakers(page);
   await page.route(model.url, async route => {
     requests++;
     await permit.promise;
@@ -33,7 +34,7 @@ try {
   const drop = (s, files) => at(s).drop({ files });
   const cue = at('.drag-cue');
   await at('#prepare').waitFor();
-  assert.match(await at('#hint').innerText(),/Перетащите аудиофайл в любое место страницы/);
+  assert.match(await at('#hint').innerText(),/Перетащите аудио или видео в любое место страницы/);
   const dt = await page.evaluateHandle(()=>{
     const data = new DataTransfer();
     data.items.add(new File(['local'], 'voice.wav', { type:'audio/wav' }));
@@ -93,26 +94,27 @@ try {
   assert.equal(await at('#text p span').textContent(),text);
   // Reusing a warm engine resets the idle deadline. Releasing it later
   // must preserve the player, text, model cache and offline restart.
-  const [worker] = page.workers();
-  assert.ok(worker);
+  const workers = page.workers();
+  assert.equal(workers.length,2,'only the ASR and speaker engines stay warm');
   await page.clock.fastForward(31000);
   await drop('#text', wav('повтор.wav'));
   await at('#again').waitFor();
   const retained = await at('#player').getAttribute('src');
   await page.clock.fastForward(31000);
-  assert.equal(page.workers()[0],worker);
-  await Promise.all([worker.waitForEvent('close',{timeout:5000}),page.clock.fastForward(31000)]);
+  assert.deepEqual(page.workers(),workers);
+  await Promise.all([...workers.map(w=>w.waitForEvent('close',{timeout:5000})),page.clock.fastForward(31000)]);
   assert.equal(page.workers().length,0);
   assert.equal(await at('#player').getAttribute('src'),retained);
   assert.equal(await at('#text p span').textContent(),text);
   assert.ok(await at('#save').isEnabled());
   await page.unroute(model.url);
+  for (const link of voiceUrls) await page.unroute(link);
   await page.context().setOffline(true);
   await drop('#text', wav('офлайн.wav'));
   await at('#again').waitFor();
   assert.equal(await at('#filename').textContent(),'офлайн.wav');
   assert.equal(await at('#text p span').textContent(),text);
-  assert.equal(page.workers().length,1);
+  assert.equal(page.workers().length,2);
   assert.equal(requests,1);
   assert.equal(await page.evaluate(()=>previewOnly.starts),0);
   assert.deepEqual(failures,[]);
