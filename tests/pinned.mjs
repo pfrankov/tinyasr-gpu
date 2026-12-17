@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { check, selectModel, download } from '../web/weights.js';
 import { voiceModels } from '../web/voice-models.js';
+import { searchModelFor } from '../web/search-models.js';
 
 export const catalog = JSON.parse(await readFile(new URL('../native/tinyasr_cuda/checkpoint.json', import.meta.url)));
 export const spec = code => selectModel(catalog, code);
@@ -25,10 +26,22 @@ export function reply(route, body) {
 }
 
 export async function voiceWeights(model) {
+  return fixture(model, model.name + '.onnx');
+}
+
+export async function fixture(model, name = model.name) {
   const dir = process.env.TINYASR_MODELS_DIR;
-  const data = dir ? await readFile(join(dir, model.name + '.onnx')) : Buffer.from(await download(model));
+  const data = dir ? await readFile(join(dir, name)) : Buffer.from(await download(model));
   await check(data, model.size, model.sha256);
   return data;
+}
+
+// Tests for unrelated controls remain isolated from the network and can
+// exercise immediate in-text search with the optional model unavailable.
+export async function offlineSearch(page, code) {
+  const urls = searchModelFor(code).files.map(f => f.url);
+  for (const url of urls) await page.route(url, route => route.abort('internetdisconnected'));
+  return urls;
 }
 
 export function stubModel(page, model) {

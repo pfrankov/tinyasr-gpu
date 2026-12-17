@@ -9,10 +9,10 @@ case "${2:?Missing repository visibility}" in
   private) option=--dry-run ;;
   *) echo "Unexpected repository visibility" >&2; exit 1 ;;
 esac
-for path in index.html app.js i18n.js examples.js speakers.js diarization.js speaker-groups.js speaker-text.js voice-models.js soundtrack.js worker.js tinyasr_bg.wasm example.opus example-en.opus LICENSE NOTICE.md fonts/OFL.txt; do
+for path in index.html app.js i18n.js examples.js speakers.js diarization.js speaker-groups.js speaker-text.js voice-models.js soundtrack.js worker.js search.js search-models.js search-worker.js tinyasr_bg.wasm example.opus example-en.opus LICENSE NOTICE.md fonts/OFL.txt; do
   test -s "$site/$path" || { echo "Missing $path" >&2; exit 1; }
 done
-if [[ -e "$site/.git" || -n "$(find "$site" \( -type l -o -name '*.tzf*' -o -name '*.onnx*' -o -name '.*' \) -print -quit)" ]]; then
+if [[ -e "$site/.git" || -n "$(find "$site" \( -type l -o -name '*.tzf*' -o -name '*.onnx*' -o -name '*.safetensors*' -o -name 'tokenizer.json' -o -name '.*' \) -print -quit)" ]]; then
   echo "Expected only public web assets" >&2
   exit 1
 fi

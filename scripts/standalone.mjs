@@ -14,6 +14,7 @@ const bundle = async (entry, plugins = []) => {
 };
 
 const assets = runtimeAssets(await readFile('dist/worker.js'), await readFile('dist/tinyasr_bg.wasm'));
+assets['search-worker.js'] = ['text/javascript', await readFile('dist/search-worker.js')];
 for (const {file} of Object.values(examples)) {
   assets[file] = ['audio/ogg', await readFile('dist/' + file)];
 }

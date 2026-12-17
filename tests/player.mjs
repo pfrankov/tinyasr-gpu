@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubAppModels, waitForResult } from './pinned.mjs';
+import { spec, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, firefox, webkit })[process.env.BROWSER || 'chromium'];
@@ -21,6 +21,7 @@ try {
   let downloads = 0;
   page.on('request', req => { if (req.url() === model.url) downloads++; });
   await stubAppModels(page, model);
+  await offlineSearch(page, en?'en':'ru');
   await page.goto(process.env.STANDALONE ? pathToFileURL(resolve('target/instant-voice-to-text.html')).href : url);
   const el = id => page.locator('#' + id);
   const state = () => page.evaluate(() => {

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, waitForResult } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
 const { server, url } = await serve();
@@ -23,10 +23,11 @@ try {
     viewport:{width:1366,height:840}
   });
   page.setDefaultTimeout(45000);
+  const searchUrls = await offlineSearch(page, language);
   page.on('pageerror', e=>issues.push(e.message));
   page.on('request', r=>{
     const u = r.url();
-    if (!(voiceUrls.includes(u) || [url,'file:','blob:','data:',model.url].some(prefix=>u.startsWith(prefix))) || r.method()!=='GET') {
+    if (!(voiceUrls.includes(u) || searchUrls.includes(u) || [url,'file:','blob:','data:',model.url].some(prefix=>u.startsWith(prefix))) || r.method()!=='GET') {
       issues.push('Unexpected request '+r.method()+' '+u.slice(0,100));
     }
   });

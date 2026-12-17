@@ -1,5 +1,5 @@
 import catalog from './catalog.js';
-import { download, selectModel, unpack } from './weights.js';
+import { check, download, selectModel, unpack } from './weights.js';
 
 export const languages = Object.freeze(catalog.models.flatMap(m => m.languages));
 export const modelFor = language => selectModel(catalog, language);
@@ -88,7 +88,29 @@ export async function loadModel(language, options = {}) {
   return loadWeights(modelFor(language), 'recent', unpack, options);
 }
 
-export async function loadWeights(spec, group, verify, { signal, onProgress }) {
+async function verified(spec, bytes) {
+  await check(bytes, spec.size, spec.sha256);
+  return bytes;
+}
+
+// Both speaker analysis and semantic search load a pair of raw files.
+// Each file owns a cache slot, regardless of download completion order.
+export function loadFiles(files, signal, onProgress) {
+  const received = files.map(() => 0);
+  const total = files.reduce((n, file) => n + file.size, 0);
+  return Promise.all(files.map((file, i) => loadWeights(file, file.name, verified, {
+    signal,
+    onProgress(data) {
+      signal.throwIfAborted();
+      if (data.cached) received[i] = file.size;
+      if (data.type !== 'download') return;
+      received[i] = data.loaded;
+      onProgress?.({ type:'download', loaded:received.reduce((n, size) => n + size, 0), total });
+    }
+  })));
+}
+
+async function loadWeights(spec, group, verify, { signal, onProgress }) {
   const key = spec.gzipSha256 ?? spec.sha256;
   signal?.throwIfAborted();
   const local = sessions.has(key);

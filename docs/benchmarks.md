@@ -77,6 +77,23 @@ done
 
 Read `latencyMs` in each result. The test observes DOM changes from the click to the first paragraph, the seventh paragraph, **New file**, and final labels. Separate the first run and compare medians for each field. The sample and pinned weights are local. The test also compares every line with both copy and TXT. See [MacBook Pro measurements](verification.md#time-to-text).
 
+## Transcript search
+
+Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app.
+
+```sh
+npm run standalone
+CHROME_CHANNEL=chrome node tests/search.mjs --benchmark
+CHROME_CHANNEL=chrome node tests/search.mjs --standalone --benchmark
+CHROME_CHANNEL=chrome node tests/search.mjs --public --benchmark
+```
+
+For a local run with `TINYASR_MODELS_DIR` set, first [prepare the speech archive](#use-local-weights) and run `node scripts/cache-speakers.mjs --with-search`. Without that variable the test fetches the pinned files. The public run uses GitHub Pages with no request interception.
+
+Each JSON record gives the browser version, query count, median, 95th percentile and expected and actual timestamps per query. The test warms the index, disconnects the browser and repeats the [query set](../tests/fixtures/search.json) five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside the timer.
+
+For a positive query check whether any manually chosen target appears in the list. An empty target list means the query should return nothing. This small set was used during tuning. Report negative results separately and inspect the extra passages before drawing conclusions about quality. See [reference results](verification.md#transcript-search).
+
 ## Combined speech and speaker processing
 
 Pass `--speakers` after the run count to measure the mode used by Instant Voice to Text. It decodes the recording once and requests the playback source. The optional final argument is a reference RTTM for scoring. Run from the repository root with the same Node, Rust and browser setup as above.

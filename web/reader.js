@@ -2,6 +2,8 @@ import { strings, ui } from './i18n.js';
 import { clock } from './export.js';
 import { atTime, cueIndex } from './timing.js';
 import { initPlayer } from './player.js';
+import { meaningful, searchModelFor } from './search-models.js';
+import { createSearch } from './search.js';
 
 const $ = id => document.getElementById(id);
 const pane = $('text');
@@ -12,6 +14,8 @@ const compact = matchMedia('(max-width: 930px)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 let rows = [], hits = [], cursor = -1, pattern;
+let model, status, restoreTime, viewingMatch = false;
+const semantic = createSearch(searchUpdate);
 let current, spoken, tabStop, following = true;
 let seconds = 0;
 const player = initPlayer(sync, adjacent, excerpt);
@@ -55,6 +59,7 @@ function closeSearch() {
 }
 
 function follow(value) {
+  viewingMatch = false;
   following = value;
   $('follow').hidden = following || !rows.length;
 }
@@ -146,41 +151,114 @@ function render(item, hit) {
   return mark;
 }
 
+function unmark() {
+  const hit = hits[cursor];
+  if (!hit) return;
+  hit.item.row.classList.remove('found');
+  if (hit.start != null) render(hit.item);
+}
+
+function mark(hit) {
+  hit.item.row.classList.add('found');
+  return hit.start == null ? hit.item.row : render(hit.item, hit);
+}
+
 function selection() {
-  $('counter').textContent = pattern ? (hits.length ? (cursor+1) + ' / ' + hits.length : strings.noHits) : '';
+  const pending = status && !['ready','error'].includes(status.type);
+  const error = status?.type === 'error';
+  const counter = hits.length ? (cursor+1) + ' / ' + hits.length :
+    pending ? '…' : pattern && !error ? strings.noHits : '';
+  if ($('counter').textContent !== counter) $('counter').textContent = counter;
   $('prev').disabled = $('next').disabled = hits.length < 2;
   $('prev').hidden = $('next').hidden = hits.length < 2;
   $('clearQuery').hidden = !query.value;
+  $('retrySearch').hidden = !error;
+  find.setAttribute('aria-busy', String(Boolean(pending)));
+  const hint = error ? strings.searchError : status?.type === 'download' ? strings.searchLoad :
+    pending ? strings.searchIndex : '';
+  if ($('searchStatus').textContent !== hint) $('searchStatus').textContent = hint;
 }
 
 function move(to) {
   if (!hits.length) return;
-  const before = hits[cursor];
+  restoreTime = null;
+  unmark();
   cursor = (to + hits.length) % hits.length;
-  const hit = hits[cursor];
-  if (before && before.item !== hit.item) render(before.item);
   follow(false);
-  scrollToText(render(hit.item, hit), true);
+  viewingMatch = true;
   selection();
+  scrollToText(mark(hits[cursor]), true);
 }
 
 function index(item) {
+  item.matched = false;
   for (const match of item.text.matchAll(pattern)) {
+    item.matched = true;
     hits.push({ item, start:match.index, stop:match.index + match[0].length });
   }
 }
 
-function search() {
-  if (hits[cursor]) render(hits[cursor].item);
-  cursor = -1;
-  hits = [];
-  const term = query.value.trim();
-  pattern = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
-  if (pattern) {
-    rows.forEach(index);
-    move(0);
+function searchUpdate(data) {
+  const stage = status?.type;
+  status = data;
+  if (data.type === 'download') {
+    find.style.setProperty('--received', data.loaded / data.total);
+    if (stage === data.type) return;
+  } else find.style.removeProperty('--received');
+  if (data.type === 'ready') {
+    // Keep all occurrences in playback order. A later result can change
+    // the count, but must not pull the reader away from their selection.
+    const prior = hits[cursor];
+    const next = hits.filter(hit => hit.start != null);
+    for (const i of data.rows) {
+      const item = rows[i];
+      if (!item.matched) next.push({item});
+    }
+    next.sort((a, b) => a.item.start - b.item.start);
+    const position = restoreTime ?? prior?.item.start;
+    // During regrouping a literal occurrence may be ready before the
+    // previously selected paragraph has been re-encoded.
+    let index = restoreTime == null ? next.indexOf(prior) : -1;
+    if (index < 0 && position != null) {
+      index = next.findIndex(({item}) => item.start <= position && position < item.end);
+    }
+    restoreTime = null;
+    const same = index >= 0 && next[index].item === prior?.item;
+    if (!same) unmark();
+    hits = next;
+    cursor = index;
+    if (cursor < 0 && hits.length) return move(0);
+    if (cursor >= 0 && !same) {
+      const target = mark(hits[cursor]);
+      if (viewingMatch) scrollToText(target);
+    }
   }
   selection();
+}
+
+function requestRelated(term) {
+  if (model && meaningful(term) && rows.some(item => !item.matched)) {
+    status ??= {type:'waiting'};
+    semantic.request(model, term, rows);
+  } else {
+    status = null;
+    semantic.close();
+  }
+}
+
+function search() {
+  unmark();
+  cursor = -1;
+  hits = [];
+  restoreTime = null;
+  viewingMatch = false;
+  if (status?.type === 'ready') status = null;
+  const term = query.value.trim();
+  pattern = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
+  if (pattern) rows.forEach(index);
+  requestRelated(term);
+  if (hits.length) move(0);
+  else selection();
 }
 
 // Keep the whole transcript one tab stop away from its toolbar. Arrow keys
@@ -209,6 +287,8 @@ export function addWindow(part) {
   if (pattern) {
     index(item);
     if (cursor < 0 && hits.length) move(0);
+    if (status) semantic.request(model, query.value.trim(), rows, true);
+    else if (!item.matched) requestRelated(query.value.trim());
     selection();
   }
   // Fast GPUs can append dozens of paragraphs per second. Follow the
@@ -282,16 +362,16 @@ export function replaceTranscript(parts, edit) {
   const top = !following && pane.getBoundingClientRect().top;
   const anchor = !following && rows.find(r => r.row.getBoundingClientRect().bottom >= top + 12);
   const offset = anchor && anchor.row.getBoundingClientRect().top - top;
-  const selected = cursor;
+  const priorHit = hits[cursor];
+  const occurrence = priorHit?.start != null ? hits.slice(0, cursor).filter(h => h.start != null).length : -1;
   const hadFocus = pane.contains(document.activeElement);
   const prior = rows;
   let next = 0;
-  if (hits[cursor]) render(hits[cursor].item);
+  unmark();
   showWord(current, spoken, false);
   current?.row.classList.remove('target');
   if (tabStop) tabStop.tabIndex = -1;
   rows = [];
-  hits = [];
   current = spoken = tabStop = null;
   for (const part of parts) {
     if (!part.text) continue;
@@ -306,12 +386,24 @@ export function replaceTranscript(parts, edit) {
     rows.push(item);
     if (!tabStop) focusStamp(item.stamp);
     updateSpeaker(item, part, edit);
-    if (pattern) index(item);
   }
   while (next < prior.length) prior[next++].row.remove();
-  cursor = Math.min(selected, hits.length - 1);
-  const hit = hits[cursor];
-  if (hit) render(hit.item, hit);
+  if (pattern && (rows.length !== prior.length || rows.some((r, i) => r !== prior[i]))) {
+    // Regrouping may split a matching paragraph. Restore it by playback
+    // time instead of reusing an index from the old list.
+    hits = [];
+    rows.forEach(index);
+    if (priorHit && priorHit.start == null) restoreTime = priorHit.item.start;
+    cursor = priorHit ? hits.findIndex(h => h.item === priorHit.item && h.start === priorHit.start) : -1;
+    if (cursor < 0 && hits.length) {
+      // Splitting a speaker turn replaces its paragraph, not the occurrence
+      // in the underlying recording. Ignore semantic rows in that ordinal.
+      cursor = Math.max(0, Math.min(occurrence, hits.length - 1));
+    }
+    status = null;
+    requestRelated(query.value.trim());
+  }
+  if (hits[cursor]) mark(hits[cursor]);
   selection();
   sync(seconds, 'finish');
   if (anchor) {
@@ -343,6 +435,10 @@ export function finishReader(duration) {
 }
 
 export function resetReader() {
+  semantic.close();
+  status = restoreTime = null;
+  model = searchModelFor($('language').value);
+  find.style.removeProperty('--received');
   rows = [];
   hits = [];
   cursor = -1;
@@ -360,8 +456,10 @@ export function resetReader() {
 export function initReader() {
   // Lines reflow on rotation, when opening search or when a toolbar wraps.
   new ResizeObserver(() => {
-    if (!following || !pane.clientHeight) return;
-    if (current) scrollToText(current.node.querySelector('.spoken') ?? current.row, true);
+    if (!pane.clientHeight) return;
+    const found = hits[cursor]?.item;
+    if (viewingMatch && found) scrollToText(found.node.querySelector('mark') ?? found.row, true);
+    else if (following && current) scrollToText(current.node.querySelector('.spoken') ?? current.row, true);
   }).observe(pane);
   compact.addEventListener('change', () => {
     if (compact.matches && (query.value || find.contains(document.activeElement))) {
@@ -384,12 +482,18 @@ export function initReader() {
       closeSearch();
     }
   };
-  query.addEventListener('input', search);
+  query.addEventListener('input', event => { if (!event.isComposing) search(); });
+  query.addEventListener('compositionend', search);
   query.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); move(cursor + (event.shiftKey ? -1 : 1)); }
   });
   $('prev').onclick = () => move(cursor - 1);
   $('next').onclick = () => move(cursor + 1);
+  $('retrySearch').onclick = () => {
+    semantic.close();
+    requestRelated(query.value.trim());
+    query.focus({preventScroll:true});
+  };
   const detach = () => { if (pane.scrollHeight > pane.clientHeight) follow(false); };
   pane.addEventListener('wheel', detach, { passive:true });
   pane.addEventListener('touchmove', detach, { passive:true });

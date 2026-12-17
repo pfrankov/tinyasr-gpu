@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { voiceModels } from '../web/voice-models.js';
-import { spec, stubModel, reply, voiceWeights, waitForResult } from './pinned.mjs';
+import { spec, stubModel, reply, voiceWeights, waitForResult, offlineSearch } from './pinned.mjs';
 
 const live = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -389,6 +389,7 @@ try {
     };
   });
   if (!live) {
+    if (!sdk) await offlineSearch(page, 'ru');
     await stubModel(page, model);
     for (const m of voiceModels) {
       const body = await voiceWeights(m);

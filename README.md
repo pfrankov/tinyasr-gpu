@@ -20,6 +20,8 @@ Drop another recording directly onto the transcript to replace it. The app stops
 
 In the English sample, select **2 speakers**, choose **28:18** and press **Play** to hear the second reader. The Russian sample has one reader. Check short replies and overlapping speech against the audio. See [timings, error rates and limits](docs/diarization.md) for recordings with up to 21 participants.
 
+**Search the transcript** with `/`. Try `crying girl` in the English sample or `девочка осталась сиротой` in the Russian one. Search finds related passages even when the words differ. One counter and one pair of arrows take you through the results in recording order. Click a timestamp to listen.
+
 If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
 
 **Supported inputs** include WAV, FLAC, MP3, M4A (AAC or ALAC), Ogg Opus, **MP4 and MOV**. Choose mono or stereo sound at 8–96 kHz. For video, the browser reads the audio track locally. There is no video preview or upload. You can listen to the extracted sound, search, seek and export the same way as for an audio file. See [video formats and limits](#video-inputs).
@@ -37,6 +39,8 @@ npm run standalone
 Open `target/instant-voice-to-text.html` directly in the browser. It includes both one-hour samples. On first use the app downloads the selected language package from GitHub and two shared speaker models (29.8 MB) from Hugging Face.
 
 **To work offline**, select the audio language and click **Download now** while connected. Once you see **Models saved in this browser**, reopen the same HTML file offline in the same profile. You can remove speaker models independently under **Models and sample audio**. If speaker analysis fails, the transcript remains available without names.
+
+To include [semantic search](#transcript-search) offline, search a recording in that language once while online. The search model downloads on demand and has a separate cache.
 
 | Goal | Command | Output |
 | --- | --- | --- |
@@ -148,10 +152,24 @@ Performance depends on the recording, device and browser. See the [browser compa
 - **Jump to a passage.** Select a word or a paragraph timestamp. For an exact position, click the time to the left of the waveform and enter `12:34`, `1:02:03` or a number of seconds such as `754`. Word positions are approximate.
 - **Navigate the waveform.** Hover to preview the text at that point. With the timeline focused, use the arrow keys to move between segments, or Home and End to reach the first and last segments.
 - **Follow the audio.** The transcript scrolls independently while the player and export controls stay visible. Scrolling manually pauses tracking. Click **Follow playback** to return to the current phrase.
-- **Find a word.** Press `/` to search, Enter for the next match and Shift+Enter for the previous one. Esc clears the search and collapses it on mobile. Searching leaves the playback position unchanged.
+- **Find a passage.** Press `/` to search, Enter for the next result and Shift+Enter for the previous one. Esc clears the query and collapses search on mobile. Searching leaves playback in place.
 - **Copy or save.** Every paragraph shows its start time. **Copy** and **Save as TXT** put one paragraph on each line, prefixed with a timestamp such as `[00:12]` or `[01:06:25]`. You can export as soon as the first segment appears. **Stop** keeps the completed portion. Save the text before opening another recording. TXT files use UTF-8.
 - **Continue without labels.** At **Text ready**, the entire transcript is available. Speaker progress moves to the transcript toolbar. Select the × there to keep the text without names, or choose **New file** to move on. Wait for the speaker count if you want names in your export.
 - **Choose a theme.** The app follows the system theme by default and remembers manual light or dark overrides. The background stays still when reduced motion is enabled.
+
+### Transcript search
+
+Each timestamped paragraph is one search unit. Exact occurrences appear as you type. A CPU worker compares the query to the existing paragraphs and adds relevant passages to the same list. A paragraph with a literal hit never gets a second entry for similarity. If the model finishes while you are reading, the selected passage stays put.
+
+The recording language selects a [pinned model and vocabulary](web/search-models.js). Search uses no GPU, sends no text to a server and never stores the transcript index on disk. It releases the worker and index when you clear the field, change recordings, return home or leave search idle for a minute. The verified model files remain available until removed under **Models and sample audio**.
+
+| Recording | Model | First search download |
+| --- | --- | ---: |
+| Russian | [StaRSE](https://huggingface.co/BorisTM/starse) | 11.9 MB |
+| English | [Blink 8M INT8](https://huggingface.co/minishlab/blink-8M-int8) | 8.4 MB |
+| 64 other supported recording options | [Univo multilingual INT8](https://huggingface.co/univo-models/static-similarity-mrl-multilingual-int8-128) | 15.3 MB shared |
+
+The worker starts after a brief pause on a query of at least three letters, or two for Chinese, Japanese and Korean scripts. Numbers, punctuation and shorter input still find literal matches. The model is unnecessary when every paragraph already contains the text. The remaining 28 recording options use literal matching. If a download fails, the retry control appears in the same field. Search in the language of the recording and check the audio for context. A similar passage can still be the wrong one. See [measured latency and retrieval checks](docs/verification.md#transcript-search).
 
 ### One-hour samples
 
@@ -168,7 +186,7 @@ The hosted app fetches only the sample you select. The standalone HTML contains 
 
 The [catalog](native/tinyasr_cuda/checkpoint.json) maps **94 language, dialect and script options** to **37 model packages**. Each compressed download is 30.1–39.7 MB.
 
-- Building the app or changing languages downloads no weights. A download starts when you click **Download now** or after the engine reads the first valid audio segment. The model request sends no recording, filename or transcript.
+- Building the app or changing languages downloads no weights. Speech and speaker downloads start when you click **Download now** or after the engine reads the first valid audio segment. [Search](#transcript-search) downloads its own model on first use. The requests contain no recording, filename, transcript or search query.
 - English, Russian and Ukrainian share `en-ru-uk.tzf`. French and German share `fr-de.tzf`. Japanese also supports hiragana and katakana output.
 - Each language has one package assignment. English uses `en-ru-uk`, Persian uses `fa` and Bengali uses `bn`. The older `en-fa` package adds no unique languages.
 - All downloads use pinned upstream revisions. For transcription, the loader checks the byte length and SHA-256 of both the archive and the decompressed weights. Rust validates the language before parsing tensors.

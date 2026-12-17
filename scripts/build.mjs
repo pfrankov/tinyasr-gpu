@@ -48,7 +48,7 @@ if (!process.argv.includes('--sdk')) {
   await mkdir('dist', {recursive:true});
   await cp('web','dist',{
     recursive:true,
-    filter: path => !/\.(?:onnx|tzf)(?:\.|$)/i.test(path)
+    filter: path => !/\.(?:onnx|tzf|safetensors)(?:\.|$)|[/\\](?:tokenizer\.json|semantic-index\.js)$/i.test(path)
   });
   for (const name of ['tinyasr.js','tinyasr_bg.wasm','tinyasr.d.ts','tinyasr_bg.wasm.d.ts']) {
     await copyFile('target/pkg/'+name,'dist/'+name);
@@ -56,6 +56,7 @@ if (!process.argv.includes('--sdk')) {
   const catalog = JSON.parse(await readFile(manifest));
   await writeFile('dist/catalog.js','export default ' + JSON.stringify(catalog) + ';\n');
   await writeFile('dist/worker.js',worker);
+  await build({...options, entryPoints:['web/search-worker.js'], format:'iife', outfile:'dist/search-worker.js'});
   for (const name of ['LICENSE','NOTICE.md']) await copyFile(name,'dist/'+name);
   console.log('Built dist/');
 }

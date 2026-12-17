@@ -4,6 +4,7 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 | Where the code ran | Reports |
 | --- | --- |
+| Transcript search on MacBook Pro M4 Pro | [Browser latency and paraphrase checks](#transcript-search) |
 | Combined ASR and speaker analysis | [MP4, Opus, first text and full-call timings](diarization.md#combined-processing) · [Per-run CSV](combined-runs.csv) |
 | Speaker diarization in the browser | [MacBook Pro, Windows with RTX 4090 and meeting accuracy](diarization.md) · [Raw timings](diarization-runs.csv) · [Per-recording error rates](diarization-quality.csv) |
 | Browser on MacBook Pro M4 Pro | [Time to readable text](#time-to-text) · [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
@@ -228,6 +229,19 @@ The preview sent one segment, then up to 96, and waited for labels before enabli
 The final TXT hashes matched across all ten runs per language, with 274 lines in English and 277 in Russian. Neither build requested animation frames or called `putImageData` during unattended processing. These counters measure page activity and cannot estimate GPU utilization. See [how to measure the current build](benchmarks.md#reading-latency).
 
 <a id="long-files"></a>
+## Transcript search
+
+Chrome 159.0.8154.59 on the MacBook Pro M4 Pro ran the local app with the two one-hour samples. The CPU worker indexed existing timestamped paragraphs. After warm-up the browser was offline. These are input-to-layout measurements, separate from ASR time and the first download. [Repeat the benchmark](benchmarks.md#transcript-search).
+
+| Sample | Paragraphs | Query runs | Median | 95th percentile | Target present | Unrelated queries with no hits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Russian | 277 | 95 | 2.1 ms | 5.9 ms | 9/12 | 7/7 |
+| English | 274 | 90 | 2.7 ms | 6.8 ms | 10/12 | 6/6 |
+
+The [queries and target timestamps](../tests/fixtures/search.json) are a small diagnostic set used for tuning. A hit means that at least one target appeared anywhere in the chronological list. It says nothing about the relevance of the other entries. For example, `девочка осталась сиротой` found the reference to losing both parents at 57:56, while `an animal tormented by kids` missed the kitten at 37:34. This check cannot predict accuracy on unrelated recordings or languages.
+
+The [browser test](../tests/search.mjs) verifies one cursor, keyboard navigation in both directions, position retention while loading, responsive highlighting, seeking, byte-identical TXT, offline reuse, worker shutdown and independent cache removal. The [recovery test](../tests/search-recovery.mjs) covers cancelled and corrupted downloads, explicit retry, streaming, regrouping, rapid edits, simulated idle time and a German recording with persistent storage blocked.
+
 ## Long files and export
 
 - `node tests/motion.mjs` checks the opening lights, reduced motion and a stalled speech model download. The download lights stop when the speaker model starts, even with the speech request still pending. During unattended recognition the page requests no animation frames, makes no canvas image writes and runs no looping CSS animation. Returning through the logo releases the player URL and the workers.
@@ -303,7 +317,7 @@ Follow the [quick start](../README.md#quick-start), then install the test browse
 ```sh
 npx playwright install chromium firefox webkit
 CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web
-make test-video test-speakers
+make test-video test-speakers test-search
 PAGE_LANGUAGE=en node tests/long.mjs --example
 PAGE_LANGUAGE=en BROWSER=firefox node tests/long.mjs --example
 STANDALONE=1 REQUIRE_WEBGPU=1 node tests/long.mjs --example --example meeting.wav meeting.m4a

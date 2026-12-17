@@ -8,7 +8,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { voiceModels } from '../web/voice-models.js';
 import { serve } from '../scripts/serve.mjs';
 import { silentMedia } from './silent.mjs';
-import { spec, voiceWeights, reply, stubModel, waitForResult } from './pinned.mjs';
+import { spec, voiceWeights, reply, stubModel, waitForResult, offlineSearch } from './pinned.mjs';
 
 const live = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -64,6 +64,7 @@ async function verify(ru) {
   let mode = 'normal';
   const gate = Promise.withResolvers();
   if (!live) {
+    await offlineSearch(page, ru ? 'ru' : 'en');
     await stubModel(page, asr);
     for (const [addr, body] of models)
       await page.route(addr, async route => {

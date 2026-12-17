@@ -1,4 +1,4 @@
-.PHONY: web sdk standalone serve model cli cpu linux windows amd cuda metal coreml wheel test test-cli test-web test-gpu test-speakers test-video test-vendor
+.PHONY: web sdk standalone serve model cli cpu linux windows amd cuda metal coreml wheel test test-cli test-web test-gpu test-speakers test-video test-search test-vendor
 .DEFAULT_GOAL := web
 
 # Compilation never downloads a model. Fetch only the language you intend to run.
@@ -93,6 +93,12 @@ test-speakers: standalone
 	node tests/speaker-web.mjs
 	node tests/speaker-web.mjs --standalone
 	node tests/speaker-recovery.mjs
+
+test-search: standalone
+	node --test tests/search.test.mjs
+	node tests/search-recovery.mjs
+	node tests/search.mjs
+	node tests/search.mjs --standalone
 
 # FFmpeg generates short local fixtures. The browser needs no external codec.
 test-video: standalone
