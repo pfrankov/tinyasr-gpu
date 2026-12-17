@@ -9,6 +9,10 @@ const pick = (en, ru) => ui === 'ru' ? ru : en;
 const numbers = new Intl.NumberFormat(ui);
 const forms = new Intl.PluralRules(ui);
 const words = pick({ one:'word', other:'words' }, { one:'слово', few:'слова', many:'слов', other:'слова' });
+const voices = pick({ one:'speaker', other:'speakers' }, { one:'голос', few:'голоса', many:'голосов', other:'голоса' });
+const modelTime = ms => ms < 1000
+  ? ms.toLocaleString(ui, {maximumFractionDigits:1}) + pick(' ms', ' мс')
+  : (ms / 1000).toLocaleString(ui, {maximumFractionDigits:2}) + pick(' s', ' с');
 
 export const strings = {
   title: pick('Instant Voice to Text · Transcribe audio in your browser', 'Instant Voice to Text · Расшифровка аудио в браузере'),
@@ -58,15 +62,43 @@ export const strings = {
   done: pick('Done', 'Готово'),
   computeTime(ms) {
     if (!(ms > 0)) return [];
-    const time = ms < 1000
-      ? ms.toLocaleString(ui, {maximumFractionDigits:1}) + pick(' ms', ' мс')
-      : (ms / 1000).toLocaleString(ui, {maximumFractionDigits:2}) + pick(' s', ' с');
+    const time = modelTime(ms);
     const caption = document.createElement('span');
     caption.className = 'time-caption';
     caption.textContent = pick('Model time ', ' на распознавание');
     return pick([' · ',caption,time], [' · ',time,caption]);
   },
   wordCount: count => numbers.format(count) + ' ' + words[forms.select(count)],
+  labelSpeakers: pick('Label speakers', 'Разделить по голосам'),
+  speakers: pick('Speakers', 'Голоса'),
+  speaker: id => pick('Speaker ', 'Участник ') + id,
+  participants: pick('Speakers', 'Участники'),
+  speakerTotal: pick('Number of speakers', 'Сколько участников'),
+  speakerName: pick('Edit name', 'Изменить имя'),
+  firstLine: pick('First line', 'Первая реплика'),
+  turnAt: time => pick('Speaker at ', 'Реплика в ') + time,
+  detected: n => numbers.format(n) + ' ' + voices[forms.select(n)],
+  speakerTime: modelTime,
+  speakerInfo: pick(
+    'Label speakers after transcription. On first use, your browser downloads two models from Hugging Face (29.8 MB). Audio stays on your device.',
+    'После расшифровки можно разделить текст по голосам. При первом запуске браузер скачает две модели с Hugging Face (29,8 МБ). Запись останется на устройстве.'),
+  forgetSpeakers: pick('Remove speaker models', 'Удалить модели голосов из кеша'),
+  detecting: pick('Labeling speakers', 'Разделяем по голосам'),
+  speakerLoading: pick('Downloading models', 'Загружаем модели'),
+  cancelSpeakers: pick('Cancel speaker labeling', 'Остановить разметку голосов'),
+  closeSpeakers: pick('Close speaker list', 'Закрыть список участников'),
+  editSpeakers: pick('Edit speaker names and count', 'Изменить имена и число участников'),
+  editTurn: pick('Change the speaker for this line', 'Сменить автора реплики'),
+  newSpeaker: pick('New speaker', 'Новый участник'),
+  renameSpeaker: name => pick('Rename ', 'Переименовать «') + name + pick('', '»'),
+  firstTurn: (name, time) => pick('First turn by ', 'Первая реплика — ') + name + ' · ' + time,
+  showSpeakers: pick('Show names in transcript, copy and TXT', 'Показывать имена в тексте, копии и TXT'),
+  noSpeakers: pick('No distinct voices found. The transcript is unchanged.',
+    'Не удалось выделить голоса. Расшифровка сохранена без изменений.'),
+  speakerFailure: pick('Could not label speakers. Try again or keep the original transcript.',
+    'Не удалось разделить текст по голосам. Попробуйте ещё раз. Исходный текст сохранён.'),
+  speakerDownload: pick('Could not load speaker models from Hugging Face. Check your connection and try again.',
+    'Не удалось загрузить модели с Hugging Face. Проверьте соединение и попробуйте ещё раз.'),
   empty: pick(' · Segments without text — ', ' · Фрагментов без текста — '),
   again: pick('New file', 'Другой файл'),
   stop: pick('Stop', 'Остановить'),

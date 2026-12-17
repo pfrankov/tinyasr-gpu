@@ -55,6 +55,23 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Open a damaged file or a codec the browser cannot play. | A failed first read does not trigger a model download. If only the recognizer can decode the file, the app explains the playback limitation and keeps transcription and export available. |
 | Process another recording after 30 seconds. Wait a minute after completion, then repeat offline. | The first two jobs reuse the engine. After a minute of inactivity the workers exit. Playback, text and export stay available. The next recording uses cached weights. |
 
+## Speaker labeling
+
+| Action | Expected result |
+| --- | --- |
+| Open the app, prepare a language, then transcribe a file. | There are no requests for speaker models. **Label speakers** becomes available when the complete transcript has text. |
+| Run the English sample, seek, start playback, find a word and label speakers. | Both models load on demand. The reader keeps the playback position, search and ASR speed. Two readers appear, with the change near `28:18`. The original words stay in order. |
+| Cancel model loading or return a damaged checkpoint. | The original transcript stays available for playback, copying and export. Retrying does not run ASR again. |
+| Open the speaker count and select a timestamp next to a name. | The player seeks to that speaker. A paused player stays paused. |
+| Enter a name, then click a name in the transcript and reassign that one line. | All uses of the edited name update. Only the selected line changes speaker. The same names and timestamps appear in the copy and the downloaded TXT. |
+| Choose **New speaker** for a line and type a name. | A new participant receives just that line. Assigning their last line to another speaker removes the unused manual entry. |
+| Change the expected speaker count and return to Auto. | Regrouping reads no audio, fetches no weights and starts no inference worker. The original grouping and its manual corrections return. |
+| Hide names, then show them again. | Original paragraphs and timestamps return while hidden. Names and corrections return when shown. |
+| Open another recording. | The previous speaker names, corrections, active analysis and transcript are cleared. No late result can overwrite the new file. |
+| Label the standalone sample, disconnect and reopen the HTML in the same browser profile. | With both sets of weights saved, transcription and speaker labeling work offline. Removing the speaker cache leaves language packages intact. |
+| Deny IndexedDB or lose WebGPU during embedding extraction. | With storage denied, speaker models work for this tab. Auto completes on CPU. Explicit `webgpu` reports a failure. |
+| Call `diarize()` on silence, on overlapping speech and on an invalid file. | Silence has no speakers, simultaneous intervals may overlap, and an invalid file fails before requesting weights. |
+
 ## Standalone SDK
 
 | Action | Expected result |

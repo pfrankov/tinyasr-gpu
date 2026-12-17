@@ -14,7 +14,10 @@ export function parseTime(input) {
 }
 
 export function transcript(parts) {
-  return parts.filter(s => s.text).map(s => `[${clock(s.start)}] ${s.text}`).join('\n');
+  return parts.filter(s => s.text).map(s => {
+    const line = s.speakerName ? s.speakerName + ' — ' + s.text.trim() : s.text;
+    return `[${clock(s.start)}] ${line}`;
+  }).join('\n');
 }
 
 export function filename(name, partial, ui) {

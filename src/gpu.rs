@@ -4,6 +4,8 @@ mod batch;
 #[cfg(target_arch = "wasm32")]
 mod search;
 #[cfg(any(target_arch = "wasm32", test))]
+mod speaker;
+#[cfg(any(target_arch = "wasm32", test))]
 mod tune;
 use crate::{
     graph::{Op, Plan, Step},
@@ -303,8 +305,57 @@ async fn ready(queue: &w::Queue) -> Result<(), String> {
     rx.await.map_err(|e| e.to_string())
 }
 
+struct Program {
+    capacity: usize,
+    slots: usize,
+    kernels: BTreeSet<&'static str>,
+    output_bytes: usize,
+}
+
 impl Gpu {
     pub async fn new(model: &Weights, template: &Plan, preference: &str) -> Result<Self, String> {
+        Self::create(
+            preference,
+            "TinyASR encoder",
+            include_str!("encoder.wgsl"),
+            bytemuck::cast_slice(&model.packed),
+            |device| {
+                // Every language has a fixed operator sequence. The largest legal
+                // window bounds both reusable buffers, even after a very short file.
+                let capacity = if cfg!(target_arch = "wasm32") {
+                    Batch::capacity(template, device.limits().max_storage_buffer_binding_size)
+                } else {
+                    1
+                };
+                let slots = template.steps.len() + (capacity - 1) * template.front_end;
+                let empty = vec![0; template.sizes.len()];
+                let kernels: BTreeSet<_> = template
+                    .steps
+                    .iter()
+                    .map(|s| s.dispatch(&empty).name)
+                    .chain(
+                        (capacity > 1 && device.features().contains(w::Features::TIMESTAMP_QUERY))
+                            .then_some("staged"),
+                    )
+                    .collect();
+                Program {
+                    capacity,
+                    slots,
+                    kernels,
+                    output_bytes: template.output().len() * 4,
+                }
+            },
+        )
+        .await
+    }
+
+    async fn create(
+        preference: &str,
+        label: &str,
+        source: &str,
+        bytes: &[u8],
+        configure: impl FnOnce(&w::Device) -> Program,
+    ) -> Result<Self, String> {
         let adapter = adapter(preference).await?;
         let info = adapter.get_info();
         let name = match info.backend {
@@ -352,7 +403,7 @@ impl Gpu {
             count: None,
         };
         let layout = device.create_bind_group_layout(&w::BindGroupLayoutDescriptor {
-            label: Some("TinyASR encoder"),
+            label: Some(label),
             entries: &[
                 entry(0, Binding::Storage { read_only: false }, false),
                 entry(1, Binding::Storage { read_only: true }, false),
@@ -365,27 +416,15 @@ impl Gpu {
             immediate_size: 0,
         });
         let shader = device.create_shader_module(w::ShaderModuleDescriptor {
-            label: Some("TinyASR encoder"),
-            source: w::ShaderSource::Wgsl(include_str!("encoder.wgsl").into()),
+            label: Some(label),
+            source: w::ShaderSource::Wgsl(source.into()),
         });
-        // Every language has a fixed operator sequence. The largest legal
-        // window bounds both reusable buffers, even after a very short file.
-        let capacity = if cfg!(target_arch = "wasm32") {
-            Batch::capacity(template, device.limits().max_storage_buffer_binding_size)
-        } else {
-            1
-        };
-        let slots = template.steps.len() + (capacity - 1) * template.front_end;
-        let empty = vec![0; template.sizes.len()];
-        let kernels: BTreeSet<_> = template
-            .steps
-            .iter()
-            .map(|s| s.dispatch(&empty).name)
-            .chain(
-                (capacity > 1 && device.features().contains(w::Features::TIMESTAMP_QUERY))
-                    .then_some("staged"),
-            )
-            .collect();
+        let Program {
+            capacity,
+            slots,
+            kernels,
+            output_bytes,
+        } = configure(&device);
         let params = make_buffer(
             &device,
             "Parameters",
@@ -395,7 +434,7 @@ impl Gpu {
         let readback = make_buffer(
             &device,
             "Encoder output",
-            (template.output().len() * 4) as u64,
+            output_bytes as u64,
             Usage::MAP_READ | Usage::COPY_DST,
         );
         let pipelines = kernels
@@ -420,7 +459,6 @@ impl Gpu {
                 )
             })
             .collect();
-        let bytes = bytemuck::cast_slice(&model.packed);
         if bytes.len() > device.limits().max_storage_buffer_binding_size as usize {
             return Err("GPU storage binding too small for encoder weights".into());
         }
@@ -625,6 +663,7 @@ mod tests {
     fn all_compute_entry_points_translate_to_vulkan_and_direct3d() {
         translate(include_str!("encoder.wgsl"), &KERNELS);
         translate(include_str!("decoder.wgsl"), &["prepare", "search"]);
+        translate(include_str!("speaker.wgsl"), &super::speaker::KERNELS);
     }
 
     fn translate(shader: &str, kernels: &[&str]) {

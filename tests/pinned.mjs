@@ -23,6 +23,13 @@ export function reply(route, body) {
   return route.fulfill({ body, contentType: 'application/octet-stream', headers: { 'Access-Control-Allow-Origin': '*' } });
 }
 
+export async function voiceWeights(model) {
+  const dir = process.env.TINYASR_MODELS_DIR;
+  const data = dir ? await readFile(join(dir, model.name + '.onnx')) : Buffer.from(await download(model));
+  await check(data, model.size, model.sha256);
+  return data;
+}
+
 export function stubModel(page, model) {
   return page.route(model.url, async route => reply(route, await archive(model)));
 }

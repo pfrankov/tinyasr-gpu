@@ -186,14 +186,33 @@ function search() {
 // Keep the whole transcript one tab stop away from its toolbar. Arrow keys
 // move between timestamps without tabbing through hundreds of buttons.
 function focusStamp(stamp) {
-  if (tabStop) tabStop.tabIndex = -1;
+  const focus = (el, index) => {
+    el.tabIndex = index;
+    const voice = el.parentNode?.querySelector('.speaker-name');
+    if (voice) voice.tabIndex = index;
+  };
+  if (tabStop) focus(tabStop,-1);
   tabStop = stamp;
-  stamp.tabIndex = 0;
+  focus(stamp,0);
 }
 
 export function addWindow(part) {
   player.add(part);
   if (!part.text) return;
+  const item = makeRow(part);
+  pane.append(item.row);
+  if (rows.length === 1) arrangeSearch();
+  if (pattern) {
+    index(item);
+    if (cursor < 0 && hits.length) move(0);
+    selection();
+  }
+  // Fast GPUs can append dozens of paragraphs per second. Follow the
+  // playhead even while recognizing, so a paused reader never jumps ahead.
+  if (item.start <= seconds && seconds < item.end) sync(seconds, 'tick');
+}
+
+function makeRow(part, edit) {
   const row = document.createElement('p');
   const stamp = document.createElement('button');
   const time = document.createElement('time');
@@ -220,7 +239,25 @@ export function addWindow(part) {
   stamp.append(time);
   node.dir = 'auto';
   render(item);
-  row.append(stamp, node);
+  row.append(stamp);
+  if (part.speakerName) {
+    const line = document.createElement('span');
+    const name = document.createElement('button');
+    name.className = 'speaker-name';
+    name.dataset.speaker = part.speaker;
+    name.style.setProperty('--voice', part.speaker - 1);
+    name.tabIndex = stamp.tabIndex;
+    name.lang = ui;
+    name.dir = 'auto';
+    name.title = strings.editTurn;
+    name.textContent = part.speakerName;
+    name.onclick = event => {
+      event.stopPropagation();
+      edit(part);
+    };
+    line.append(name, node);
+    row.append(line);
+  } else row.append(node);
   row.addEventListener('click', event => {
     if (!event.target.closest('button') && !getSelection().isCollapsed) return;
     const start = event.target.dataset.word;
@@ -228,16 +265,46 @@ export function addWindow(part) {
     player.seekTo(word ? word.start : part.start);
   });
   rows.push(item);
-  pane.append(row);
-  if (rows.length === 1) arrangeSearch();
-  if (pattern) {
-    index(item);
-    if (cursor < 0 && hits.length) move(0);
-    selection();
+  return item;
+}
+
+// Rebuild only the text. The original ASR windows still own the waveform,
+// the media element, and the seek position. Keep manual reading and search.
+export function replaceTranscript(parts, edit) {
+  const top = pane.getBoundingClientRect().top;
+  const anchor = !following && rows.find(r => r.row.getBoundingClientRect().bottom >= top + 12);
+  const offset = anchor && anchor.row.getBoundingClientRect().top - top;
+  const selected = cursor;
+  const hadFocus = pane.contains(document.activeElement);
+  const fragment = document.createDocumentFragment();
+  rows = [];
+  hits = [];
+  current = spoken = tabStop = null;
+  for (const part of parts) {
+    if (!part.text) continue;
+    const item = makeRow(part, edit);
+    fragment.append(item.row);
+    if (pattern) index(item);
   }
-  // Fast GPUs can append dozens of paragraphs per second. Follow the
-  // playhead even while recognizing, so a paused reader never jumps ahead.
-  if (item.start <= seconds && seconds < item.end) sync(seconds, 'tick');
+  pane.replaceChildren(fragment);
+  cursor = Math.min(selected, hits.length - 1);
+  const hit = hits[cursor];
+  if (hit) render(hit.item, hit);
+  selection();
+  sync(seconds, 'finish');
+  if (anchor) {
+    const row = atTime(rows,anchor.start) ?? rows.find(r => r.start >= anchor.start) ?? rows.at(-1);
+    if (row) pane.scrollTop += row.row.getBoundingClientRect().top - top - offset;
+  }
+  if (hadFocus) tabStop?.focus({preventScroll:true});
+}
+
+export function renameSpeaker(id, name) {
+  for (const el of pane.querySelectorAll('[data-speaker="' + id + '"]')) el.textContent = name;
+}
+
+export function visitSpeaker(seconds) {
+  player.seekTo(seconds);
 }
 
 export function openReader(file) {
@@ -285,7 +352,7 @@ export function initReader() {
   document.addEventListener('keydown', event => {
     if (event.key !== '/' || !rows.length || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.altKey ||
-        event.target.closest('input,select,textarea,[contenteditable]')) return;
+        event.target.closest('#speakers,input,select,textarea,[contenteditable]')) return;
     event.preventDefault();
     openSearch();
   });

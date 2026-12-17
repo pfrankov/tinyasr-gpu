@@ -1,4 +1,4 @@
-.PHONY: web sdk standalone serve model cli cpu linux windows amd cuda metal coreml wheel test test-cli test-web test-gpu test-vendor
+.PHONY: web sdk standalone serve model cli cpu linux windows amd cuda metal coreml wheel test test-cli test-web test-gpu test-speakers test-vendor
 .DEFAULT_GOAL := web
 
 # Compilation never downloads a model. Fetch only the language you intend to run.
@@ -86,6 +86,12 @@ test-web: standalone
 test-gpu: web
 	TINYASR_MODELS_DIR="$${TINYASR_MODELS_DIR:-.cache}" node tests/gpu-flow.mjs
 	node tests/gpu-batch.mjs
+
+test-speakers: standalone
+	node tests/speaker-sdk.mjs
+	node tests/speaker-web.mjs
+	node tests/speaker-web.mjs --standalone
+	node tests/speaker-recovery.mjs
 
 test-vendor:
 	cd native && .venv/bin/python -m unittest discover -s tests

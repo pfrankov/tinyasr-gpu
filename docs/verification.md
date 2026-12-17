@@ -4,6 +4,7 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 | Where the code ran | Reports |
 | --- | --- |
+| Speaker diarization in the browser | [MacBook Pro, Windows with RTX 4090 and meeting accuracy](diarization.md) · [Raw timings](diarization-runs.csv) · [Per-recording error rates](diarization-quality.csv) |
 | Browser on MacBook Pro M4 Pro | [Chrome and WebKit](#browser-macbook) · [Stage timings](#profile) · [Earlier CPU and GPU builds](#early-mac) |
 | Browser on Windows with RTX 4090 | [Chrome, Edge and CPU](#browser-windows) · [Stage timings](#profile) · [Multi-file batches](#browser-corpora) |
 | Native on MacBook Pro M4 Pro | [MLX, Metal and Core ML](#native-macbook) · [Rust CLI](#rust-cli) |

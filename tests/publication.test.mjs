@@ -25,10 +25,12 @@ test('a private run only rehearses publishing, the public branch contains only s
     git('push','-q','origin','main');
     return git('rev-parse','HEAD');
   };
-  const run=(visibility,sha,tag)=>{
+  const run=(visibility,sha,tag,extra=[])=>{
     const site=mkdtempSync(join(dir,'site '));
     mkdirSync(join(site,'fonts'));
-    for(const name of ['index.html','app.js','i18n.js','examples.js','worker.js','tinyasr_bg.wasm','example.opus','example-en.opus','LICENSE','NOTICE.md','fonts/OFL.txt']) {
+    for(const name of ['index.html','app.js','i18n.js','examples.js','speakers.js','diarization.js',
+      'speaker-groups.js','speaker-text.js','voice-models.js','worker.js','tinyasr_bg.wasm','example.opus',
+      'example-en.opus','LICENSE','NOTICE.md','fonts/OFL.txt',...extra]) {
       writeFileSync(join(site,name),tag);
     }
     const output=join(site,'..','output');
@@ -38,6 +40,8 @@ test('a private run only rehearses publishing, the public branch contains only s
     return readFileSync(output,'utf8').trim();
   };
   const a=makeRevision('one');
+  for (const file of ['segmentation.onnx','weights.onnx.gz','speech.tzf.gz'])
+    assert.throws(()=>run('public',a,'a',[file]),/Expected only public web assets/);
   assert.equal(run('private',a,'a'),'');
   assert.equal(pages('branch','--list','gh-pages'),'');
   assert.equal(run('public',a,'a'),'published=true');

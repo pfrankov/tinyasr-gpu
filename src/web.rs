@@ -5,10 +5,63 @@
     deprecated,
     reason = "wasm-bindgen JSPI bindings for the browser reader"
 )]
+use crate::speaker::analysis::{Engine as VoiceEngine, Observations};
 use crate::{Decoder, Encoder, Fbank, media::Recording};
 use std::io::{self, Read, Seek, SeekFrom};
 use symphonia::core::io::MediaSource;
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct SpeakerEngine(VoiceEngine);
+
+#[wasm_bindgen]
+impl SpeakerEngine {
+    pub async fn load(
+        segmentation: Vec<u8>,
+        embedding: Vec<u8>,
+        backend: String,
+    ) -> Result<Self, JsError> {
+        VoiceEngine::new(&segmentation, &embedding, &backend)
+            .await
+            .map(Self)
+            .map_err(|e| JsError::new(&e))
+    }
+    #[wasm_bindgen(getter)]
+    pub fn backend(&self) -> String {
+        self.0.backend().into()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn fallback(&self) -> Option<String> {
+        self.0.fallback.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
+
+    pub async fn analyze(&mut self, pcm: Vec<f32>, last: usize) -> Result<SpeakerWindows, JsError> {
+        self.0
+            .analyze(&pcm, last)
+            .await
+            .map(SpeakerWindows)
+            .map_err(|e| JsError::new(&e))
+    }
+}
+
+#[wasm_bindgen]
+pub struct SpeakerWindows(Observations);
+#[wasm_bindgen]
+impl SpeakerWindows {
+    pub fn take_activity(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.0.activity)
+    }
+    pub fn take_support(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.0.support)
+    }
+    pub fn into_vectors(self) -> Vec<f32> {
+        self.0.vectors
+    }
+}
 
 #[wasm_bindgen]
 pub struct TinyASR {

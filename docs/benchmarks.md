@@ -61,6 +61,27 @@ export TINYASR_MODELS_DIR="$PWD/.cache"
 
 Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
 
+## Speaker diarization
+
+Run the [speaker benchmark](../scripts/benchmark-speakers.mjs) against the same `target/sdk/tinyasr.mjs` as above. It loads no ASR weights. An optional fourth argument supplies a single-recording [RTTM](https://github.com/nryant/dscore#rttm) reference for scoring after inference.
+
+```sh
+npm run sdk
+export CHROME_CHANNEL=chrome
+node scripts/cache-speakers.mjs
+export TINYASR_MODELS_DIR="$PWD/.cache"
+node scripts/benchmark-speakers.mjs webgpu web/example-en.opus 3
+node scripts/benchmark-speakers.mjs cpu web/example-en.opus 3
+node scripts/benchmark-speakers.mjs webgpu meeting.wav 3 meeting.rttm
+SPEAKERS=8 node scripts/benchmark-speakers.mjs webgpu meeting.wav 3 meeting.rttm
+```
+
+Use the last two commands with a local recording and matching reference. `SPEAKERS` is an explicit prior. Leave it unset for an automatic count. The reference is never passed to the SDK. Set `BROWSER=webkit` or `BROWSER=firefox` to test a Playwright engine. Choose `auto` to allow CPU recovery and record the actual `backend`. `CPU_WORKERS` limits the CPU worker pool, from 1 to 6.
+
+The runner warms the model cache with the short test WAV, then makes 1–10 independent SDK calls. It checks the hash of the speaker turns on every repeat. Compare median `computeMs` for model and clustering speed, `elapsedMs` for the worker pipeline, `totalMs` for the whole call and `regroupMs` for revising a count. The [diarization report](diarization.md) defines the error metric and lists the input sources.
+
+For an independent kernel check, run `uv run scripts/verify-speakers.py`. On a Mac, use `SPEAKER_GPU=metal uv run scripts/verify-speakers.py` to include the GPU. This optional test uses ONNX Runtime to generate reference outputs for the checked-in fixture. The browser runs the Rust and WGSL implementations directly.
+
 ## Native Rust CLI
 
 Build with `make cli` or use Cargo directly. The CLI caches missing weights in `.cache/`. These examples keep the warm-up and three measured calls in the same process.

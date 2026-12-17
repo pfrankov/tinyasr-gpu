@@ -7,6 +7,8 @@ mod fbank;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod graph;
+#[cfg(any(target_arch = "wasm32", test))]
+mod speaker;
 mod tzf;
 mod weights;
 

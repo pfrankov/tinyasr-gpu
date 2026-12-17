@@ -12,6 +12,10 @@ https://github.com/user-attachments/assets/d0a3ee67-6fd8-4e18-8587-6766ebb54e7e
 
 Check **Audio language**, then **drop an audio file anywhere on the page** or select **Choose file**. Transcription starts automatically. You can also select **Transcribe sample** to try one of the [one-hour recordings](#one-hour-samples).
 
+**For meetings**, click **Label speakers** after transcription. The app analyzes the original recording locally, without repeating speech recognition. Open the speaker count to name participants, jump to their first lines or adjust how many voices to look for. Click a name in the text to correct just that line or add a missing participant with **New speaker**. Copy and TXT include the names you see and always include timestamps.
+
+The English sample has two readers. Try jumping to `28:18` after labeling. For real meetings, review short replies and overlapping speech against the audio. [Speaker benchmarks, error rates and limits](docs/diarization.md) cover recordings with up to 21 participants.
+
 If your browser’s first language is Russian (`ru` or `ru-*`), the interface, audio language and sample start in Russian. Otherwise they start in English. You can choose from [94 audio language options](#languages-and-model-downloads) without changing the interface. The app does not detect the language from the recording.
 
 Supported formats include WAV, FLAC, MP3, M4A (AAC or ALAC) and Ogg Opus, in mono or stereo at 8–96 kHz.
@@ -26,9 +30,11 @@ npm ci
 npm run standalone
 ```
 
-Open `target/instant-voice-to-text.html` directly in your browser. The file includes the app and both one-hour samples. It downloads model weights separately from GitHub on first use.
+Open `target/instant-voice-to-text.html` directly in your browser. The file includes the app and both one-hour samples. It downloads the speech recognition model separately from GitHub on first use.
 
 **To work offline**, select the audio language and click **Download now** while connected. Once you see **Model saved in this browser**, you can reopen the same HTML file offline in the same browser profile.
+
+Speaker labeling has its own optional download. Run **Label speakers** once while connected to cache both speaker models (29.8 MB from Hugging Face). These models work across languages. You can remove them separately under **Models and sample audio**.
 
 | Goal | Command | Output |
 | --- | --- | --- |
@@ -46,6 +52,8 @@ npm start
 ```
 
 Open [localhost](http://127.0.0.1:8787/). Set `PORT` to change the development port. For deployment, serve `dist/` over HTTPS, use `application/wasm` for WASM files, allow `blob:` workers and allow downloads from `raw.githubusercontent.com`.
+
+For speaker labeling, allow `https://huggingface.co` and its signed download redirects to `https://*.hf.co` in `connect-src`. No audio, names or speaker embeddings are uploaded.
 
 The hosted app keeps its runtime in the open tab. Reloading the site or fetching a sample requires a connection. Use the standalone HTML file for offline sessions.
 
@@ -69,6 +77,26 @@ window.addEventListener('pagehide', () => asr.close());
 Pass a `File` or `Blob` directly to `transcribe()`. Reuse the same instance for successive files. For timed output, read `result.segments`. Each segment has `start` and `end` times in seconds, `text` and approximate word timings. To display text as it arrives, handle `segment` events in `onProgress` as the [example app](web/app.js) does.
 
 Run `npm run start:sdk` to serve just `target/sdk/` at [localhost](http://127.0.0.1:8787/). The [SDK guide in Russian](sdk/README.md) covers HTML and TypeScript examples, bundlers, progress events, cancellation, model caching and backend selection.
+
+### Label speakers on demand
+
+Keep the original `File` and the `segments` returned by `transcribe()`. Call this function from your speaker button.
+
+```js
+import { diarize, labelSpeakers } from './tinyasr.mjs';
+
+export async function addSpeakers(file, segments, signal) {
+  const voices = await diarize(file, { signal });
+  return {
+    rows: labelSpeakers(segments, voices.turns),
+    speakerCount: voices.speakerCount,
+    maxSpeakers: voices.maxSpeakers,
+    changeCount: n => labelSpeakers(segments, voices.regroup(n).turns)
+  };
+}
+```
+
+`diarize()` also works on its own. It returns speech intervals in seconds, including overlaps, with numeric speaker IDs local to this recording. `labelSpeakers()` splits the text at word boundaries and preserves word timings. `regroup(n)` revises the expected count without running a model or reading audio again. Omit `n` to restore automatic grouping. See the [API types](sdk/tinyasr.d.mts) and [measurement guide](docs/benchmarks.md#speaker-diarization).
 
 ## Benchmarks
 
@@ -119,7 +147,8 @@ The [catalog](native/tinyasr_cuda/checkpoint.json) maps **94 language, dialect a
 - Building the app or changing languages downloads no weights. A download starts when you click **Download now** or after the engine reads the first valid audio segment. The model request sends no recording, filename or transcript.
 - English, Russian and Ukrainian share `en-ru-uk.tzf`. French and German share `fr-de.tzf`. Japanese also supports hiragana and katakana output.
 - Each language has one package assignment. English uses `en-ru-uk`, Persian uses `fa` and Bengali uses `bn`. The older `en-fa` package adds no unique languages.
-- All downloads use a pinned upstream revision. The loader checks the byte length and SHA-256 of both the archive and the decompressed weights. Rust validates the language before parsing tensors.
+- All downloads use pinned upstream revisions. For transcription, the loader checks the byte length and SHA-256 of both the archive and the decompressed weights. Rust validates the language before parsing tensors.
+- For diarization, the loader checks the size and SHA-256 of each [speaker model](web/voice-models.js) before use. Their two cache entries are independent of the transcription language cache.
 - The browser keeps up to four recently used compressed packages in IndexedDB. If persistent storage is unavailable or full, the latest package remains available for the life of the tab. Clearing site data removes the cache. Removing a package under **Models and sample audio** affects every language that shares it.
 
 ## Browser execution
@@ -215,6 +244,7 @@ See [device setup in Russian](native/docs/ru.md), [Core ML profiles](native/docs
 make test test-cli
 npx playwright install chromium
 make test-web
+make test-speakers
 ```
 
 To require hardware WebGPU in an installed Chrome browser, run `CHROME_CHANNEL=chrome REQUIRE_WEBGPU=1 make test-web`. For batch tests, [prepare the verified model archive](docs/verification.md#repeat) and run `make test-gpu`. The tests process recordings without playing audio. The [test scenarios](docs/scenarios.md) and [verification report](docs/verification.md) cover long files and timestamped exports.

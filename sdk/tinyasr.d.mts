@@ -57,3 +57,47 @@ export class Transcriber {
   transcribe(file:Blob, options?:RequestOptions): Promise<Result>;
   close(): void;
 }
+
+export interface SpeakerTurn {
+  /** Absolute seconds. Different speakers' intervals may overlap. */
+  start: number;
+  end: number;
+  /** One-based, local to this recording and grouping. */
+  speaker: number;
+}
+export interface SpeakerGrouping {
+  turns: SpeakerTurn[];
+  speakerCount: number;
+}
+export interface Diarization extends SpeakerGrouping {
+  duration: number;
+  backend: Segment['backend'];
+  fallback?: string;
+  cpuWorkers: 0 | CpuWorkers;
+  /** Union of active inference intervals plus global clustering. */
+  computeMs: number;
+  /** Reader and inference pipeline after loading the speaker engines. */
+  elapsedMs: number;
+  /** Entire diarize() call, including model preparation. */
+  totalMs: number;
+  /** Upper bound for regroup(), capped at 32. Zero for silence. */
+  maxSpeakers: number;
+  /** Omit speakers for automatic grouping. Does not use the file or rerun a model. */
+  regroup(speakers?: number): SpeakerGrouping;
+}
+export type SpeakerProgress = Extract<Progress, {type:'download'|'loading'|'ready'}>
+  | { type:'analyzing'; processedSeconds:number; computeMs:number; total?:number;
+      cpuWorkers:0|CpuWorkers; backend:Segment['backend']; fallback?:string }
+  | { type:'grouping'; duration:number };
+export interface SpeakerOptions extends RequestOptions<SpeakerProgress> {
+  backend?: Backend;
+  cpuWorkers?: CpuWorkers;
+  /** Expected number of speakers, 1–32. Omit to estimate. */
+  speakers?: number;
+}
+export const speakerModelBytes: number;
+export function speakerModelState(): Promise<'saved'|'session'|'partial'|'missing'>;
+export function forgetSpeakerModels(): Promise<void>;
+export function diarize(file:Blob, options?:SpeakerOptions): Promise<Diarization>;
+export function labelSpeakers(segments:readonly Segment[], turns:readonly SpeakerTurn[]):
+  (Segment & {speaker?:number})[];

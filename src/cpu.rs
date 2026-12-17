@@ -31,20 +31,21 @@ static HALF: std::sync::LazyLock<Vec<f32>> = std::sync::LazyLock::new(|| {
 });
 
 #[inline]
-fn gemm<const M: usize, const V: usize>(
+pub(crate) fn gemm<const M: usize, const V: usize>(
     x: &[f32],
-    w: &[[f32x4; V]],
+    stride: usize,
+    w: &[[impl Copy + Into<f32x4>; V]],
     bias: [f32x4; V],
     dst: &mut [f32],
     n: usize,
 ) {
     let mut sum = [bias; M];
-    let inputs: [&[f32]; M] = std::array::from_fn(|a| &x[a * w.len()..(a + 1) * w.len()]);
+    let inputs: [&[f32]; M] = std::array::from_fn(|a| &x[a * stride..][..w.len()]);
     for (i, cols) in w.iter().enumerate() {
         for a in 0..M {
             let v = f32x4::splat(inputs[a][i]);
             for (s, c) in sum[a].iter_mut().zip(cols) {
-                *s += v * (*c);
+                *s += v * (*c).into();
             }
         }
     }
@@ -70,11 +71,11 @@ fn linear<const V: usize>(x: &[f32], w: &[u16], bias: &[f32], dst: &mut [f32], k
         let b = std::array::from_fn::<_, V, _>(|v| load(&bias[j + v * 4..]));
         let mut i = 0;
         while (i + 4) * n <= dst.len() {
-            gemm::<4, V>(&x[i * k..], &panel, b, &mut dst[i * n + j..], n);
+            gemm::<4, V>(&x[i * k..], k, &panel, b, &mut dst[i * n + j..], n);
             i += 4;
         }
         while i * n < dst.len() {
-            gemm::<1, V>(&x[i * k..], &panel, b, &mut dst[i * n + j..], n);
+            gemm::<1, V>(&x[i * k..], k, &panel, b, &mut dst[i * n + j..], n);
             i += 1;
         }
     }
@@ -108,7 +109,7 @@ fn swoosh(x: f32x4, left: bool) -> f32x4 {
 }
 
 #[inline]
-fn apply4(data: &mut [f32], f: impl Fn(f32x4) -> f32x4) {
+pub(crate) fn apply4(data: &mut [f32], f: impl Fn(f32x4) -> f32x4) {
     debug_assert!(data.len().is_multiple_of(4));
     for a in data.as_chunks_mut::<4>().0 {
         *a = f(f32x4::from(*a)).to_array();

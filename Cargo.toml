@@ -46,6 +46,7 @@ serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 hound = "3.5"
+pollster = "0.4"
 naga = { version = "31", features = ["wgsl-in", "spv-out", "hlsl-out"] }
 
 [profile.release]

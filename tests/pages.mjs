@@ -53,6 +53,8 @@ async function check(locale, language) {
   assert.equal(await el('play').getAttribute('aria-label'), en?'Play':'Воспроизвести');
   assert.equal(await el('query').getAttribute('placeholder'), en?'Find in transcript':'Найти в тексте');
   assert.equal(await el('browse').innerText(), en?'Choose file':'Выбрать файл');
+  assert.ok(await el('diarize').isHidden());
+  assert.match(await el('speakerInfo').textContent(),en ? /Hugging Face \(29\.8 MB\)/ : /Hugging Face \(29,8 МБ\)/);
   assert.match(await el('credits').textContent(),en?/Constance Garnett/:/Валерий Яковлев/);
   const labels = await page.evaluate(() => Array.from(document.querySelectorAll('[data-text],[data-label],[data-title]'))
     .flatMap(el=>[

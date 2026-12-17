@@ -135,7 +135,7 @@ impl Fbank {
         out
     }
 
-    fn fft(&self, re: &mut [f32x4; FFT], im: &mut [f32x4; FFT]) {
+    pub(crate) fn fft(&self, re: &mut [f32x4; FFT], im: &mut [f32x4; FFT]) {
         let mut len = 2;
         while len <= FFT {
             let step = FFT / len;

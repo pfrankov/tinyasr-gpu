@@ -46,7 +46,10 @@ if (!process.argv.includes('--sdk')) {
   // Never retain obsolete modules, examples or weights from a previous build.
   await rm('dist', {recursive:true,force:true});
   await mkdir('dist', {recursive:true});
-  await cp('web','dist',{recursive:true});
+  await cp('web','dist',{
+    recursive:true,
+    filter: path => !/\.(?:onnx|tzf)(?:\.|$)/i.test(path)
+  });
   for (const name of ['tinyasr.js','tinyasr_bg.wasm','tinyasr.d.ts','tinyasr_bg.wasm.d.ts']) {
     await copyFile('target/pkg/'+name,'dist/'+name);
   }

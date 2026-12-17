@@ -105,18 +105,18 @@ pub enum Op {
 }
 
 #[derive(Clone, Copy)]
-pub struct Step {
-    pub op: Op,
+pub struct Step<T = Op> {
+    pub op: T,
     pub x: Tensor,
     pub y: Tensor,
     pub z: Tensor,
     pub out: Tensor,
 }
 
-pub struct Plan {
+pub struct Plan<T = Op> {
     #[cfg(feature = "gpu")]
     pub front_end: usize,
-    pub steps: Vec<Step>,
+    pub steps: Vec<Step<T>>,
     pub sizes: Vec<usize>,
 }
 
@@ -215,10 +215,6 @@ impl Plan {
             front_end: self.front_end,
         }
     }
-
-    pub fn output(&self) -> Tensor {
-        self.steps.last().unwrap().out
-    }
 }
 
 struct Graph<'a> {
@@ -226,10 +222,14 @@ struct Graph<'a> {
     steps: Vec<Step>,
 }
 
-impl Graph<'_> {
-    fn emit<const N: usize>(
-        &mut self,
-        op: Op,
+impl<T> Plan<T> {
+    pub fn output(&self) -> Tensor {
+        self.steps.last().unwrap().out
+    }
+
+    pub fn push<const N: usize>(
+        steps: &mut Vec<Step<T>>,
+        op: T,
         sources: [Tensor; N],
         rows: usize,
         cols: usize,
@@ -238,20 +238,25 @@ impl Graph<'_> {
         let mut src = [Tensor::default(); 3];
         src[..N].copy_from_slice(&sources);
         let out = Tensor {
-            id: self.steps.len() + 1,
+            id: steps.len() + 1,
             rows,
             cols,
         };
         let [x, y, z] = src;
-        self.steps.push(Step { op, x, y, z, out });
+        steps.push(Step { op, x, y, z, out });
         out
     }
 
     // Reuse a storage slot only after its last reader has finished. Both
     // backends use the same lifetimes. The GPU places slots in one buffer.
-    fn allocate(mut self, input: Tensor, _front_end: usize) -> Plan {
-        let mut last = vec![0; self.steps.len() + 1];
-        for (i, step) in self.steps.iter().enumerate() {
+    pub fn layout(
+        input: Tensor,
+        mut steps: Vec<Step<T>>,
+        _front_end: usize,
+        isolate: impl Fn(&T) -> bool,
+    ) -> Self {
+        let mut last = vec![0; steps.len() + 1];
+        for (i, step) in steps.iter().enumerate() {
             for t in [step.x, step.y, step.z].into_iter().filter(|t| t.rows > 0) {
                 last[t.id] = i + 1;
             }
@@ -262,10 +267,10 @@ impl Graph<'_> {
         // Attention layers can share one slot for their large score matrices.
         // Each layer consumes its own scores before the next one starts.
         let mut scores = None;
-        for step in &mut self.steps {
+        for step in &mut steps {
             let id = step.out.id;
             let size = step.out.len();
-            let attention = matches!(step.op, Op::Scores { .. });
+            let attention = isolate(&step.op);
             let slot = (0..sizes.len())
                 .filter(|&i| busy[i] < id && scores.is_none_or(|id| (id == i) == attention))
                 .min_by_key(|&i| sizes[i].abs_diff(size))
@@ -287,9 +292,27 @@ impl Graph<'_> {
         Plan {
             #[cfg(feature = "gpu")]
             front_end: _front_end,
-            steps: self.steps,
+            steps,
             sizes,
         }
+    }
+}
+
+impl Graph<'_> {
+    fn emit<const N: usize>(
+        &mut self,
+        op: Op,
+        sources: [Tensor; N],
+        rows: usize,
+        cols: usize,
+    ) -> Tensor {
+        Plan::push(&mut self.steps, op, sources, rows, cols)
+    }
+
+    fn allocate(self, input: Tensor, front_end: usize) -> Plan {
+        Plan::layout(input, self.steps, front_end, |op| {
+            matches!(op, Op::Scores { .. })
+        })
     }
 
     fn linear(&mut self, x: Tensor, key: &str, act: Act, residual: Option<Tensor>) -> Tensor {

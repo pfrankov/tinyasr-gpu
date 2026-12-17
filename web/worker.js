@@ -5,6 +5,7 @@ import init, { TinyASR, AudioFile, Features } from './tinyasr.js';
 
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
+import { voiceModel, voiceReader } from './voice-worker.js';
 
 let engine, decoder, segmenter, cpuModel, searchWidth;
 const helpers = [];
@@ -246,8 +247,8 @@ function fail(error) {
   self.postMessage({ type:'error', message:error.message || String(error) });
 }
 
-self.onmessage = ({ data }) => {
-  const task = data.type === 'cpu-helper' ? assist : data.type === 'packets' ? packets :
-    data.type === 'features' ? features : run;
-  task(data).catch(fail);
-};
+const tasks = new Map([
+  ['cpu-helper', assist], ['packets', packets], ['features', features],
+  ['voice-model', voiceModel], ['voice-reader', voiceReader]
+]);
+self.onmessage = ({ data }) => (tasks.get(data.type) ?? run)(data).catch(fail);

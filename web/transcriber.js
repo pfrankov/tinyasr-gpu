@@ -2,6 +2,7 @@ import { workerLimit } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
 import { loadModel, modelFor } from './models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
+export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, forgetSpeakerModels } from './diarization.js';
 
 export async function prepareModel(language, options = {}) {
   modelFor(language);
