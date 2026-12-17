@@ -1,0 +1,337 @@
+import { strings, ui } from './i18n.js';
+import { clock } from './export.js';
+import { atTime } from './timing.js';
+import { initPlayer } from './player.js';
+
+const $ = id => document.getElementById(id);
+const pane = $('text');
+const query = $('query');
+const find = document.querySelector('.find');
+const toggle = $('searchAction');
+const compact = matchMedia('(max-width: 930px)');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+let rows = [], hits = [], cursor = -1, pattern;
+let current, spoken, tabStop, following = true;
+let seconds = 0;
+const player = initPlayer(sync, adjacent, excerpt);
+
+function excerpt(t) {
+  const row = atTime(rows, t);
+  if (!row?.words.length) return '';
+  const index = Math.max(0, row.words.findLastIndex(word => word.start <= t));
+  const first = Math.max(0, index - 2);
+  const last = Math.min(row.words.length - 1, index + 3);
+  return row.text.slice(row.words[first].from, row.words[last].to);
+}
+
+function arrangeSearch() {
+  const expanded = toggle.getAttribute('aria-expanded') === 'true';
+  toggle.hidden = !compact.matches || !rows.length;
+  find.hidden = !rows.length || (compact.matches && !expanded);
+  toggle.title = expanded ? strings.closeSearch : strings.search;
+  toggle.setAttribute('aria-label',toggle.title);
+}
+
+function openSearch() {
+  if (!rows.length) return;
+  toggle.setAttribute('aria-expanded','true');
+  arrangeSearch();
+  query.focus({preventScroll:true});
+  query.select();
+}
+
+function clearSearch() {
+  query.value = '';
+  search();
+  query.focus({preventScroll:true});
+}
+
+function closeSearch() {
+  clearSearch();
+  toggle.setAttribute('aria-expanded','false');
+  arrangeSearch();
+  if (!toggle.hidden) toggle.focus({preventScroll:true});
+}
+
+function follow(value) {
+  following = value;
+  $('follow').hidden = following || !rows.length;
+}
+
+function scrollToText(element, force = false, smooth = false) {
+  if (!element) return;
+  const view = pane.getBoundingClientRect();
+  const rect = element.getBoundingClientRect();
+  const height = Math.min(rect.height, view.height * .6);
+  const top = rect.top - view.top;
+  if (!force && top >= view.height * .11 && top + height <= view.height * .82) return;
+  const offset = Math.max(0, (view.height - height) * .38);
+  const distance = top - offset;
+  // A distant seek must not animate through hundreds of paragraphs.
+  const glide = smooth && !reduced.matches && Math.abs(distance) < view.height;
+  pane.scrollTo({ top:pane.scrollTop + distance, behavior:glide ? 'smooth' : 'instant' });
+}
+
+function showWord(item, word, enabled) {
+  if (!item || !word) return;
+  // Search can split a word around a mark. Both parts refer to the same cue.
+  for (const el of item.node.querySelectorAll('[data-word="' + word.from + '"]')) {
+    el.classList.toggle('spoken', enabled);
+  }
+}
+
+function sync(t, action) {
+  seconds = t;
+  const seek = action === 'seek';
+  if (seek) follow(true);
+  const row = atTime(rows, seconds);
+  const word = row && atTime(row.words, seconds);
+  const changed = current !== row;
+  if (!changed && word === spoken && !seek && action !== 'play') return;
+  showWord(current, spoken, false);
+  if (changed) {
+    current?.row.classList.remove('target');
+    row?.row.classList.add('target');
+    if (row) focusStamp(row.stamp);
+    current = row;
+  }
+  spoken = word;
+  showWord(current, spoken, true);
+  if (!following || !row) return;
+  const target = row.node.querySelector('.spoken') ?? row.row;
+  scrollToText(target, changed || seek, action === 'tick');
+}
+
+function adjacent(t, key) {
+  if (!rows.length) return;
+  const index = Math.max(0, rows.findLastIndex(item => item.start <= t));
+  const delta = { ArrowLeft:-1, ArrowRight:1, ArrowDown:-1, ArrowUp:1, Home:-rows.length,
+    End:rows.length, PageUp:10, PageDown:-10 }[key];
+  if (delta !== undefined) return rows[Math.max(0, Math.min(rows.length-1, index+delta))].start;
+}
+
+function render(item, hit) {
+  const { node, words, text } = item;
+  const frag = document.createDocumentFragment();
+  const mark = hit && document.createElement('mark');
+  if (mark) mark.className = 'current';
+  let offset = 0;
+  function add(to, word) {
+    while (offset < to) {
+      let parent = frag, limit = to;
+      if (hit && offset < hit.start) limit = Math.min(limit, hit.start);
+      else if (hit && offset < hit.stop) {
+        if (!mark.parentNode) frag.append(mark);
+        parent = mark;
+        limit = Math.min(limit, hit.stop);
+      }
+      const s = text.slice(offset, limit);
+      if (word) {
+        const el = document.createElement('i');
+        el.dataset.word = word.from;
+        el.textContent = s;
+        if (word === spoken) el.className = 'spoken';
+        parent.append(el);
+      } else parent.append(s);
+      offset = limit;
+    }
+  }
+  for (const word of words) {
+    add(word.from);
+    add(word.to, word);
+  }
+  add(text.length);
+  node.replaceChildren(frag);
+  return mark;
+}
+
+function selection() {
+  $('counter').textContent = pattern ? (hits.length ? (cursor+1) + ' / ' + hits.length : strings.noHits) : '';
+  $('prev').disabled = $('next').disabled = hits.length < 2;
+  $('prev').hidden = $('next').hidden = hits.length < 2;
+  $('clearQuery').hidden = !query.value;
+}
+
+function move(to) {
+  if (!hits.length) return;
+  const before = hits[cursor];
+  cursor = (to + hits.length) % hits.length;
+  const hit = hits[cursor];
+  if (before && before.item !== hit.item) render(before.item);
+  follow(false);
+  scrollToText(render(hit.item, hit), true);
+  selection();
+}
+
+function index(item) {
+  for (const match of item.text.matchAll(pattern)) {
+    hits.push({ item, start:match.index, stop:match.index + match[0].length });
+  }
+}
+
+function search() {
+  if (hits[cursor]) render(hits[cursor].item);
+  cursor = -1;
+  hits = [];
+  const term = query.value.trim();
+  pattern = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
+  if (pattern) {
+    rows.forEach(index);
+    move(0);
+  }
+  selection();
+}
+
+// Keep the whole transcript one tab stop away from its toolbar. Arrow keys
+// move between timestamps without tabbing through hundreds of buttons.
+function focusStamp(stamp) {
+  if (tabStop) tabStop.tabIndex = -1;
+  tabStop = stamp;
+  stamp.tabIndex = 0;
+}
+
+export function addWindow(part) {
+  player.add(part);
+  if (!part.text) return;
+  const row = document.createElement('p');
+  const stamp = document.createElement('button');
+  const time = document.createElement('time');
+  const node = document.createElement('span');
+  const item = { ...part, row, node, stamp };
+  const ix = rows.length;
+  stamp.tabIndex = -1;
+  if (!tabStop) focusStamp(stamp);
+  stamp.onkeydown = event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const next = rows[ix + (event.key === 'ArrowUp' ? -1 : 1)];
+    if (!next) return;
+    follow(false);
+    focusStamp(next.stamp);
+    next.stamp.focus({ preventScroll:true });
+    scrollToText(next.stamp);
+  };
+  time.dateTime = 'PT' + part.start + 'S';
+  time.textContent = clock(part.start);
+  stamp.lang = ui;
+  stamp.setAttribute('aria-label', strings.jump + time.textContent);
+  stamp.className = 'stamp';
+  stamp.append(time);
+  node.dir = 'auto';
+  render(item);
+  row.append(stamp, node);
+  row.addEventListener('click', event => {
+    if (!event.target.closest('button') && !getSelection().isCollapsed) return;
+    const start = event.target.dataset.word;
+    const word = start != null && part.words.find(w => w.from === Number(start));
+    player.seekTo(word ? word.start : part.start);
+  });
+  rows.push(item);
+  pane.append(row);
+  if (rows.length === 1) arrangeSearch();
+  if (pattern) {
+    index(item);
+    if (cursor < 0 && hits.length) move(0);
+    selection();
+  }
+  // Fast GPUs can append dozens of paragraphs per second. Follow the
+  // playhead even while recognizing, so a paused reader never jumps ahead.
+  if (item.start <= seconds && seconds < item.end) sync(seconds, 'tick');
+}
+
+export function openReader(file) {
+  player.open(file);
+}
+
+export function setTotal(duration) {
+  player.duration(duration);
+}
+
+export function finishReader(duration) {
+  player.finish(duration);
+  sync(seconds, 'finish');
+}
+
+export function resetReader() {
+  rows = [];
+  hits = [];
+  cursor = -1;
+  pattern = current = spoken = tabStop = null;
+  seconds = 0;
+  pane.replaceChildren();
+  query.value = '';
+  toggle.setAttribute('aria-expanded','false');
+  arrangeSearch();
+  selection();
+  follow(true);
+  player.reset();
+}
+
+export function initReader() {
+  // Lines reflow on rotation, when opening search or when a toolbar wraps.
+  new ResizeObserver(() => {
+    if (!following || !pane.clientHeight) return;
+    if (current) scrollToText(current.node.querySelector('.spoken') ?? current.row, true);
+  }).observe(pane);
+  compact.addEventListener('change', () => {
+    if (compact.matches && (query.value || find.contains(document.activeElement))) {
+      toggle.setAttribute('aria-expanded','true');
+    }
+    arrangeSearch();
+  });
+  toggle.onclick = () => find.hidden ? openSearch() : closeSearch();
+  $('clearQuery').onclick = clearSearch;
+  document.addEventListener('keydown', event => {
+    if (event.key !== '/' || !rows.length || event.defaultPrevented ||
+        event.ctrlKey || event.metaKey || event.altKey ||
+        event.target.closest('input,select,textarea,[contenteditable]')) return;
+    event.preventDefault();
+    openSearch();
+  });
+  find.onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSearch();
+    }
+  };
+  query.addEventListener('input', search);
+  query.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); move(cursor + (event.shiftKey ? -1 : 1)); }
+  });
+  $('prev').onclick = () => move(cursor - 1);
+  $('next').onclick = () => move(cursor + 1);
+  const detach = () => { if (pane.scrollHeight > pane.clientHeight) follow(false); };
+  pane.addEventListener('wheel', detach, { passive:true });
+  pane.addEventListener('touchmove', detach, { passive:true });
+  pane.addEventListener('pointerdown', e => {
+    if (e.target === pane || e.shiftKey) detach();
+  });
+  pane.addEventListener('pointermove', e => {
+    if (e.buttons === 1 && !getSelection().isCollapsed) detach();
+  });
+  pane.addEventListener('keydown', e => {
+    if (e.target !== pane || e.defaultPrevented) return;
+    if (![' ','PageUp','PageDown','ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
+    if (pane.scrollHeight <= pane.clientHeight) return;
+    follow(false);
+    // Leave selection and system shortcuts to the browser.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.startsWith('Arrow') || (e.shiftKey && e.key !== ' ')) return;
+    // A pending native page scroll can resume after Follow and a resize,
+    // displacing the active phrase. Keep page turns inside this pane.
+    e.preventDefault();
+    if (e.key === 'Home' || e.key === 'End') {
+      pane.scrollTop = e.key === 'Home' ? 0 : pane.scrollHeight;
+    } else {
+      const direction = e.key === 'PageUp' || e.shiftKey ? -1 : 1;
+      const top = direction * pane.clientHeight * 7 / 8;
+      pane.scrollBy({ top, behavior:reduced.matches ? 'instant' : 'smooth' });
+    }
+  });
+  $('follow').onclick = () => {
+    follow(true);
+    const item = current ?? rows.find(item => item.start >= seconds) ?? rows.at(-1);
+    scrollToText(item?.node.querySelector('.spoken') ?? item?.row, true, true);
+  };
+  return player.paint;
+}
