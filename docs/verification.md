@@ -1,5 +1,7 @@
 # Benchmark results and verification
 
+**December 18, 2026** · [Current browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
+
 Measurements from December 16–17, 2026 and the separately identified reference runs. See [how to run the benchmarks](benchmarks.md), [individual runs (CSV)](benchmarks.csv), [how to recalculate the tables](benchmarks.md#recalculate-the-results) and [test scenarios](scenarios.md).
 
 | Where the code ran | Reports |
@@ -306,7 +308,7 @@ Text-only SHA-256 digests use one UTF-8 `filename<TAB>text<LF>` line per file, s
 - Tests covered the system theme and manual overrides, reduced motion, dropping files on the header, text and footer, busy-state handling, repeated jobs and keeping the previous result when a replacement file fails.
 - With a simulated clock, the standalone page released six workers after one idle minute. We then sought to 30:00 while paused, exported all 277 paragraphs and ran another file offline. Chrome, WebKit and Firefox postponed cleanup when a new job started.
 - The player regression tests use real metadata and paused seeks. They simulate Play, Pause and clock progression. The video tests additionally use native playback with the media element muted. Tests covered highlighting, independent scrolling, returning to the current phrase, search, word clicks and the timeline. Word timings are approximate.
-- For the [recorded demo](../README.md#instant-voice-to-text), we downloaded all three model files in a fresh Chrome session, selected the second reader at 28:18 and captured the player's audio. We listened to the two spoken lines and verified that the exported MP4 was silent before Play and after Pause.
+- For the [recorded demo](../README.md), we downloaded all three model files in a fresh Chrome session, selected the second reader at 28:18 and captured the player's audio. We listened to the two spoken lines and verified that the exported MP4 was silent before Play and after Pause.
 - In Chrome, the player height and waveform position stayed fixed from the speech model download through the final transcript. The controls fit at viewport widths from 320 to 1,920 px. With the Russian interface and the English sample, the full language and word count fit on one line at desktop widths.
 - For Russian Ogg, WebKit reported 4,015.98 s, Chrome 3,600.0065 s and Firefox 3,600 s. For English Ogg, WebKit reported 3,687.3 s and Chrome 3,600.0065 s. The app uses the decoded sample count for the final timeline and export.
 - Chrome tests covered WebGPU and CPU, missing API, null adapter, timeout, denied device creation, device loss on the second window and during a batch, cancellation and partial TXT. The 37.8 s and 135 s fixtures matched uninterrupted CPU runs on segment boundaries and text. Strict WebGPU reported an error on device loss.

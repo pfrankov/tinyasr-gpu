@@ -1,5 +1,7 @@
 # Running the benchmarks
 
+[Latest browser comparison](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
+
 [Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
 
 Run commands from the repository root. Shell examples use Bash. On Windows, use PowerShell for the browser and Rust CLI, and a Linux shell in WSL2 for CUDA. Keep other GPU jobs idle. Record the commit, the actual backend, driver, model, input SHA-256 and repeat count.
@@ -42,7 +44,9 @@ CPU_WORKERS=1 node scripts/benchmark.mjs cpu web/example.opus ru 1
 
 The [runner](../scripts/benchmark.mjs) imports only the SDK in an empty page and warms it with a 5.4-second WAV. Pass `webgpu`, `cpu` or `auto`, a path, a language code and 1–10 repeats. Strict modes require that backend. Check `backend` and `cpuWorkers` in the run records. The final JSON line reports `medianComputeMs`, `medianTotalMs`, `realtimeX`, `sha256` and `timingSha256`. Only the model time contributes to the app's speed indicator.
 
-The [paired comparison](verification.md#browser) used two series of three passes in Chrome and Edge, reversing version and language order for the second series. WebKit used three passes per version and language. To repeat the new-build half, restart the command for each series. Do not discard the first long call after the short warm-up.
+The [latest browser comparison](web-performance.md) used `CPU_WORKERS=6`. Run each WebGPU case in four fresh browsers, first two calls on the control, then three and two on the optimized build, then three on the control. Run each CPU case once per browser in the same order. Use the same runner for both SDKs. Do not discard the first long call after the short warm-up.
+
+The [earlier comparison](verification.md#browser) used two series of three passes in Chrome and Edge, reversing version and language order for the second series. WebKit used three passes per version and language.
 
 ### Use local weights
 
@@ -75,7 +79,16 @@ do
 done
 ```
 
-Read `latencyMs` in each result. The test observes DOM changes from the click to the first paragraph, the seventh paragraph, **New file**, and final labels. Separate the first run and compare medians for each field. The sample and pinned weights are local. The test also compares every line with both copy and TXT. See [MacBook Pro measurements](verification.md#time-to-text).
+Read `latencyMs` in each result. The test observes DOM changes from the click to the first, seventh and twentieth paragraphs, **New file** and final labels. Separate the first run and compare medians for each field. The sample and pinned weights are local. A DOM update can precede the next screen refresh. The test also compares every line with both copy and TXT.
+
+To isolate the effect of opening a picker or focusing the sample, use a fresh offline page with saved weights for each call. Compare the reported `focusBeforeClick` separately from click-to-text time. The second command deliberately gives the app 1.5 seconds of lead time. Include that time when comparing from first intent.
+
+```sh
+STANDALONE=1 PAGE_LANGUAGE=en node tests/long.mjs --example
+STANDALONE=1 PAGE_LANGUAGE=en SAMPLE_LEAD_MS=1500 node tests/long.mjs --example
+```
+
+To include the real network in a first visit, run `PAGE_LANGUAGE=en node tests/long.mjs --public --example --example`. This opens GitHub Pages in a new profile with no request interception. Wall times start at the click and include the sample and model transfers on the first call. The second call reuses the engine. The test checks that each model downloads once. Report these measurements separately from the offline series.
 
 ## Transcript search
 
@@ -90,7 +103,9 @@ CHROME_CHANNEL=chrome node tests/search.mjs --public --benchmark
 
 For a local run with `TINYASR_MODELS_DIR` set, first [prepare the speech archive](#use-local-weights) and run `node scripts/cache-speakers.mjs --with-search`. Without that variable the test fetches the pinned files. The public run uses GitHub Pages with no request interception.
 
-Each JSON record gives the browser version, query count, median, 95th percentile and expected and actual timestamps per query. The test warms the index, disconnects the browser and repeats the [query set](../tests/fixtures/search.json) five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside the timer.
+Each JSON record gives the browser version, query count, sorted `times` in milliseconds, median, 95th percentile and expected and actual timestamps per query. The test warms the index, disconnects the browser and repeats the [query set](../tests/fixtures/search.json) five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside this timer.
+
+The separate `startup` array covers six searches from a cleared field with a new worker and saved weights. The test focuses the field, then pastes a paraphrase immediately or after 300 ms. Compare `answerMs` for each condition. Add the actual `focusMs` to time from focus. Each Russian run must land on 57:56, each English run on 12:38.
 
 For a positive query check whether any manually chosen target appears in the list. An empty target list means the query should return nothing. This small set was used during tuning. Report negative results separately and inspect the extra passages before drawing conclusions about quality. See [reference results](verification.md#transcript-search).
 
@@ -108,7 +123,9 @@ node scripts/benchmark.mjs webgpu meeting.mp4 en 3 --speakers meeting.rttm
 
 Without `TINYASR_MODELS_DIR` the browser downloads the language and voice models during warm-up. For local weights set that variable to the directory containing the verified language `.tzf.gz`, `segmentation.onnx` and `embedding.onnx`. See [speaker model preparation](#speaker-diarization).
 
-Measure from the call to `transcribe()`. `firstTextMs` is the first nonempty paragraph. `firstAnalysisMs` is the first completed voice-model batch. `soundtrackMs` marks the video WAV becoming available. `transcribedMs` records when the ASR text is complete. `computeMs` and `voiceMs` measure the two overlapping model workloads independently. Never add them. `totalMs` includes decoding, any remaining model setup, grouping and callbacks. The result contains stable voice IDs for the file.
+Measure from the call to `transcribe()`. `firstTextMs`, `sevenPhrasesMs` and `twentyPhrasesMs` mark the first, seventh and twentieth nonempty text events. Short files can omit later marks. These measurements also work without speakers. `firstAnalysisMs` is the first completed voice-model batch. `soundtrackMs` marks the video WAV becoming available. `transcribedMs` records when the ASR text is complete. `computeMs` and `voiceMs` measure the two overlapping model workloads independently. Never add them. `totalMs` includes decoding, any remaining model setup, grouping and callbacks.
+
+For a version comparison, run the same benchmark script against each built `target/sdk/tinyasr.mjs`. Use identical input bytes, backend and worker limits. Restart the browser between series and reverse the order of the builds in the second series. Check `sha256`, `timingSha256` and `turnsSha256` for the same device and backend. They cover the transcript, the segment and word timing JSON, and the complete list of speaker turns. Hashing runs outside the timer.
 
 The [combined runs](diarization.md#combined-processing) used an hour of English, with a looping test pattern and the existing audio sample. To generate that MP4 locally with FFmpeg, run the following in an empty scratch directory with `REPO` set to the absolute path of the checkout. This is a fixture generator only.
 
@@ -172,7 +189,7 @@ Choose `cpu` for a CPU run or `amd` to require an AMD Vulkan adapter. Discard th
 
 ## Specialized native backends
 
-The Russian package requires Python 3.12 and [uv](https://docs.astral.sh/uv/). Choose one of `make cuda` on Linux x86-64 with NVIDIA, `make metal` on Apple Silicon or `make coreml` for Metal plus Core ML. These targets install the pinned package, prepare `.cache/en-ru-uk.tzf` and check a short fixture. See the [platform requirements](../README.md#cuda-metal-and-core-ml-for-russian-speech).
+The Russian package requires Python 3.12 and [uv](https://docs.astral.sh/uv/). Choose one of `make cuda` on Linux x86-64 with NVIDIA, `make metal` on Apple Silicon or `make coreml` for Metal plus Core ML. These targets install the pinned package, prepare `.cache/en-ru-uk.tzf` and check a short fixture. See the [platform requirements](../native/README.md).
 
 Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
 

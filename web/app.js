@@ -1,7 +1,7 @@
-import { initDisplay } from './display.js';
+import { initDisplay, showResult } from './display.js';
 import { initSpeakers } from './speakers.js';
 import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader } from './reader.js';
-import { bytes } from './resource.js';
+import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
 import { cachedSearchFiles, forgetSearchFiles } from './search.js';
 import {
@@ -68,6 +68,20 @@ function resetEngine() {
   clearTimeout(idleTimer);
   engine?.close();
   engine = null;
+}
+
+function recognizer() {
+  return engine ??= new Transcriber({ backend:backend.value, language:language.value });
+}
+
+function warmSpeech() {
+  if (current || preparing || engine || !$('result').hidden) return;
+  const candidate = recognizer();
+  idleTimer = setTimeout(resetEngine, 60000);
+  const release = () => {
+    if (engine === candidate && !current) resetEngine();
+  };
+  candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
 }
 
 const searchDetails = $('searchInfo').closest('details');
@@ -295,9 +309,10 @@ function showRecording(file) {
   resetCopy();
   $('text').lang = locale(language.value);
   language.disabled = $('forget').hidden = true;
-  $('choose').hidden = $('notice').hidden = $('problem').hidden = $('engine').hidden = true;
+  showResult(true);
+  $('notice').hidden = $('problem').hidden = $('engine').hidden = true;
   $('again').hidden = $('copy').disabled = $('save').disabled = backend.disabled = true;
-  $('result').hidden = $('stop').hidden = $('waiting').hidden = progress.hidden = false;
+  $('stop').hidden = $('waiting').hidden = progress.hidden = false;
   $('waiting').textContent = strings.waiting;
   setStatus(file ? strings.readAudio : strings.readExample);
   $('windowTime').textContent = '';
@@ -406,18 +421,19 @@ async function recognize(file, signal) {
   else showRecording(file);
   try {
     if (!file) {
-      const source = await bytes(examples[language.value].file, signal);
+      const [source] = await Promise.all([
+        bytes(examples[language.value].file, signal), prepareRuntime(signal)
+      ]);
       file = new File([source], $('filename').textContent, {type: 'audio/ogg'});
       signal.throwIfAborted();
       setTotal(3600);
     }
-    engine ??= new Transcriber({ backend:backend.value, language:language.value });
     function accept() {
       if (!restore) return;
       showRecording(file);
       restore = null;
     }
-    const result = await engine.transcribe(file, {
+    const result = await recognizer().transcribe(file, {
       signal,
       diarization: true,
       onWaveform(block) {
@@ -491,13 +507,15 @@ async function recognize(file, signal) {
   }
 }
 
-$('browse').onclick = () => audio.click();
+$('browse').onclick = () => { warmSpeech(); audio.click(); };
 audio.onchange = () => {
   const file = audio.files[0];
   audio.value = '';
   if (file) transcribe(file);
 };
 $('example').onclick = () => transcribe();
+$('example').addEventListener('pointerenter', warmSpeech);
+$('example').addEventListener('focus', warmSpeech);
 let entered = 0;
 function endDrag() {
   entered = 0;
@@ -510,6 +528,7 @@ function showDrag(event) {
   if (event.type === 'dragenter') entered++;
   const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
   const busy = Boolean(preparing);
+  if (event.type === 'dragenter' && entered === 1 && !multiple) warmSpeech();
   transfer.dropEffect = busy || multiple ? 'none' : 'copy';
   const title = busy ? strings.wait : multiple ? strings.chooseOne : strings.drop;
   if (cue.hidden || $('dropTitle').textContent !== title) {
@@ -552,13 +571,13 @@ $('home').onclick = $('again').onclick = async event => {
   if (request !== navigation) return;
   if (home) resetEngine();
   speakers.reset();
-  $('result').hidden = true;
+  showResult(false);
   showRate(0, 0);
   resetReader();
   resetCopy();
   segments = [];
   window.scrollTo(0, 0);
-  $('choose').hidden = backend.disabled = language.disabled = false;
+  backend.disabled = language.disabled = false;
   refreshModel();
   speakers.refreshCache();
   $('browse').focus({ preventScroll: true });

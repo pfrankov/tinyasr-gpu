@@ -1,33 +1,48 @@
 //! Decoder parameters for the WebGPU token search. Keep input components
 //! in groups of four in the same order as the SIMD dot products. Neighbouring
-//! GPU lanes then read neighbouring output rows. No precision conversion.
+//! GPU lanes then read neighbouring output rows. Checkpoint matrices are
+//! already rounded to binary16 by the loader. Only the gated projection
+//! has been rescaled since then and must stay in f32.
 use super::{D, Decoded, Decoder};
+use half::f16;
 
 pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
 pub(crate) const TOKEN_STRIDE: usize = MAX_FRAMES * 5 + 1;
 
 #[derive(Default)]
 pub(crate) struct Tables {
-    pub data: Vec<f32>,
+    pub data: Vec<u32>,
     pub offsets: [u32; 24],
 }
 
 impl Tables {
     fn vector(&mut self, values: &[f32]) -> u32 {
         let start = self.data.len();
-        self.data.extend_from_slice(values);
-        self.data.resize(self.data.len().next_multiple_of(4), 0.);
+        self.data.extend_from_slice(bytemuck::cast_slice(values));
+        self.data.resize(self.data.len().next_multiple_of(4), 0);
         start as u32
     }
 
     fn matrix(&mut self, rows: &[f32], width: usize) -> u32 {
+        self.blocks(rows, width, |v| {
+            let [a, b, c, d] = v.map(|x| u32::from(f16::from_f32(x).to_bits()));
+            [a | (b << 16), c | (d << 16)]
+        })
+    }
+
+    fn blocks<const WORDS: usize>(
+        &mut self,
+        rows: &[f32],
+        width: usize,
+        pack: impl Fn([f32; 4]) -> [u32; WORDS],
+    ) -> u32 {
         let start = self.data.len();
         let height = rows.len() / width;
-        self.data.resize(start + rows.len(), 0.);
+        self.data.resize(start + rows.len() / 4 * WORDS, 0);
         for (r, row) in rows.chunks_exact(width).enumerate() {
             for (i, block) in row.as_chunks::<4>().0.iter().enumerate() {
-                let offset = start + 4 * (i * height + r);
-                self.data[offset..offset + 4].copy_from_slice(block);
+                let offset = start + WORDS * (i * height + r);
+                self.data[offset..offset + WORDS].copy_from_slice(&pack(*block));
             }
         }
         start as u32
@@ -38,7 +53,7 @@ impl Decoder {
     pub(crate) fn tables(&self) -> Tables {
         let mut table = Tables::default();
         let mut offsets = [0u32; 24];
-        // See Layout in decoder.wgsl. All offsets are measured in f32.
+        // See Layout in decoder.wgsl. All offsets count 32-bit words.
         offsets[0] = self.ids.len() as u32;
         offsets[1] = table.matrix(&self.logits.rows, D);
         if let Some(d) = &self.durations {
@@ -47,7 +62,7 @@ impl Decoder {
         }
         if let Some(rnn) = &self.lstm {
             offsets[3] = table.matrix(&rnn.recurrent, D);
-            offsets[4] = table.matrix(&rnn.projection.rows, D);
+            offsets[4] = table.blocks(&rnn.projection.rows, D, |v| v.map(f32::to_bits));
             offsets[8] = table.vector(&rnn.projection.bias);
             offsets[13] = table.matrix(&rnn.input.rows, D);
             offsets[14] = table.vector(&rnn.input.bias);
@@ -61,7 +76,9 @@ impl Decoder {
         offsets[12] = table.data.len() as u32;
         let embeddings = self.embedding.as_chunks::<D>().0;
         for &id in &self.ids {
-            table.data.extend_from_slice(&embeddings[id]);
+            table
+                .data
+                .extend_from_slice(bytemuck::cast_slice(&embeddings[id]));
         }
         if let Some(conv) = &self.conv2 {
             offsets[15] = 2;
@@ -104,7 +121,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoder::Matrix;
+    use crate::decoder::{Lstm, Matrix};
 
     fn model() -> Decoder {
         let mut pieces = vec![String::new(); 13];
@@ -136,13 +153,40 @@ mod tests {
         assert_eq!(t.offsets[15], 0);
         for r in 0..4 {
             for k in 0..D {
-                let loc = t.offsets[1] as usize + ((k / 4) * 4 + r) * 4 + k % 4;
-                assert_eq!(t.data[loc], d.logits.rows[r * D + k]);
+                let loc = t.offsets[1] as usize + ((k / 4) * 4 + r) * 2 + k % 4 / 2;
+                let bits = (t.data[loc] >> (16 * (k % 2))) as u16;
+                assert_eq!(f16::from_bits(bits).to_f32(), d.logits.rows[r * D + k]);
                 let embed = t.offsets[12] as usize + r * D + k;
-                assert_eq!(t.data[embed], d.embedding[d.ids[r] * D + k]);
+                assert_eq!(f32::from_bits(t.data[embed]), d.embedding[d.ids[r] * D + k]);
             }
         }
     }
+    #[test]
+    fn packed_pairs_are_lossless_and_gated_projection_keeps_full_precision() {
+        let mut d = model();
+        let values = [0x8000, 1, 0x7bff, 0xd123];
+        d.logits.rows[..4].copy_from_slice(&values.map(|v| f16::from_bits(v).to_f32()));
+        let row = || Matrix {
+            rows: vec![0.; D],
+            bias: vec![0.],
+        };
+        let mut projection = row();
+        let scaled = f16::from_bits(0x3c01).to_f32().powi(2);
+        assert_ne!(scaled, f16::from_f32(scaled).to_f32());
+        projection.rows[3] = scaled;
+        d.lstm = Some(Lstm {
+            input: row(),
+            recurrent: vec![0.; D],
+            projection,
+            gates: Vec::new(),
+        });
+        d.durations = Some(row());
+        let t = d.tables();
+        let logits = t.offsets[1] as usize;
+        assert_eq!(&t.data[logits..logits + 2], &[0x0001_8000, 0xd123_7bff]);
+        assert_eq!(t.data[t.offsets[4] as usize + 3], scaled.to_bits());
+    }
+
     #[test]
     fn token_readback_enforces_bounds_and_preserves_utf16_frames() {
         let d = model();

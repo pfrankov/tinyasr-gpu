@@ -28,9 +28,9 @@ async function setup(code, blocked = false) {
   await page.locator('#language').selectOption(code);
   await page.evaluate(async()=>{
     window.reader = await import('./reader.js');
+    const {showResult} = await import('./display.js');
     window.start = lines=>{
-      document.getElementById('choose').hidden = true;
-      document.getElementById('result').hidden = false;
+      showResult(true);
       document.getElementById('waiting').hidden = true;
       reader.resetReader();
       window.parts = [];
@@ -71,9 +71,22 @@ try {
     });
   }
   await page.evaluate(lines=>start(lines),docs);
+  await query.focus();
+  await page.clock.fastForward(1000);
+  assert.equal(requests,0,'Focusing a search field must not download a model');
+  assert.equal(page.workers().length,0);
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+2000)));
+  await query.pressSequentially('abc');
+  await query.fill('');
+  assert.equal(requests,0,'A transient prefix can still be cancelled');
   const waiting = Promise.all(files.map(f=>page.waitForRequest(f.url)));
-  await query.fill(term);
+  // A paste is complete even with the typing timer paused.
+  await query.evaluate((field,term)=>{
+    field.value = term;
+    field.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',data:term}));
+  },term);
   await waiting;
+  await page.clock.resume();
   await el('home').click();
   gate.resolve();
   await el('browse').waitFor();
@@ -131,6 +144,34 @@ try {
   await done();
   await page.clock.resume();
   assert.equal(requests,settled);
+  // A saved model indexes the current paragraphs while the field is
+  // empty. Typing a short prefix must keep this work for the real query.
+  await el('clearQuery').click();
+  await query.blur();
+  await page.evaluate(()=>{
+    const send = Worker.prototype.postMessage;
+    window.indexed = [];
+    Worker.prototype.postMessage = function(data, ...rest) {
+      if (data.paragraphs) indexed.push([data.from ?? 0, data.paragraphs.length,
+        data.paragraphs.filter(Number.isInteger)]);
+      return send.call(this, data, ...rest);
+    };
+  });
+  await query.focus();
+  await page.waitForFunction(()=>indexed.length===1);
+  assert.equal(await el('counter').textContent(),'');
+  assert.equal(await active.count(),0);
+  await query.fill('со');
+  await query.fill(term);
+  await done();
+  assert.deepEqual(await page.evaluate(()=>indexed),[[0,6,[]],[6,0,[]]]);
+  assert.equal(requests,settled);
+  // Undo the earlier speaker split. Every remaining paragraph has a
+  // vector already, even though its index in the timeline changed.
+  await page.evaluate(()=>reader.replaceTranscript(parts,()=>{}));
+  await done();
+  assert.deepEqual(await page.evaluate(()=>indexed.at(-1)),[0,5,[0,2,3,4,5]]);
+  assert.equal(await active.innerText(),'00:30');
   // Keep appending real rows before each worker response arrives. The
   // first result must be usable without waiting for the end of the stream.
   await page.evaluate(()=>{

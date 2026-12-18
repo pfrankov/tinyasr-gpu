@@ -536,7 +536,7 @@ fn specialize_all_lengths() {
             .take(100_000_000)
             .read_to_end(&mut data)
             .unwrap();
-        let (w, _) = crate::Weights::load(&data, lang).unwrap();
+        let (w, _) = pollster::block_on(crate::Weights::load(&data, lang)).unwrap();
         let last = crate::fbank::Fbank::num_frames(crate::audio::WINDOW);
         let max = Plan::new(&w.index, last);
         for frames in crate::fbank::Fbank::num_frames(crate::audio::MIN_SAMPLES)..=last {

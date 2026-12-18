@@ -20,6 +20,11 @@ try {
   await stubModel(page,model);
   await page.goto(url);
   await page.waitForFunction(()=>document.querySelectorAll('#lang option').length===94);
+  assert.equal(await page.evaluate(async()=>{
+    const {Transcriber}=await import('./tinyasr.mjs');
+    const asr = new Transcriber();
+    try { return await asr.warmup(); } finally { asr.close(); }
+  }),false);
   assert.deepEqual(traffic,[url,url+'tinyasr.mjs']);
   await page.locator('body').drop({files:'tests/fixtures/ru.wav'});
   await page.locator('#status').filter({hasText:/Готово/}).waitFor({timeout:90000});
@@ -47,15 +52,18 @@ try {
     view.setUint32(40,size,true);
     const asr=new Transcriber();
     try {
+      const warm = Promise.all([asr.warmup(), asr.warmup()]);
       const recording=new Blob([header,...Array(4).fill(pcm.subarray(44))],{type:'audio/wav'});
       const ticks = [];
       const result = await asr.transcribe(recording, {onProgress(event) {
+        if (event.type==='loading' || event.type==='verifying') throw Error('Duplicate setup');
         if (event.type==='segment') ticks.push(event.computeMs);
       }});
-      return {...result, ticks};
+      return {...result, ticks, warm:await warm};
     } finally { asr.close(); }
   });
   assert.equal(multi.duration,21.6);
+  assert.deepEqual(multi.warm,[true,true]);
   assert.equal(multi.ticks.length,multi.segments.length);
   assert.ok(multi.ticks.every((ms,i)=>ms>0 && (!i || ms>=multi.ticks[i-1])));
   assert.equal(multi.ticks.at(-1),multi.computeMs);
@@ -67,6 +75,10 @@ try {
     const {Transcriber,languages,modelFor,modelState}=await import('./tinyasr.mjs');
     const file=document.getElementById('sample').files[0];
     const asr=new Transcriber({language:'ru',backend:'cpu'});
+    const warming = asr.warmup();
+    asr.close();
+    if (await warming.then(()=>'',e=>e.name) !== 'AbortError') throw Error('Warmup survived close');
+    if (!await asr.warmup()) throw Error('Warmup did not reuse a saved model');
     const steps=[];
     const r=await asr.transcribe(file,{onProgress:e=>steps.push(e.type)});
     const preview=[];
@@ -91,6 +103,7 @@ try {
   assert.equal(data.same,true);
   assert.equal(data.uk,'saved');
   assert.equal(data.r.backend,'CPU');
+  assert.deepEqual(data.steps,['ready','segment']);
   assert.equal(data.r.text,first);
   assert.equal(data.repeat,first);
   assert.deepEqual(data.preview,[['wave',0,5.4,54],['segment',0,5.4,54]]);

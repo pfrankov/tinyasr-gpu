@@ -1,4 +1,4 @@
-// Full local regression suite. Supply the 37 pinned .tzf.gz archives and a
+// Supply the 37 pinned .tzf.gz archives, both speaker checkpoints and a
 // folder with one 16 kHz speech recording per language code, e.g. ru.wav.
 // No weights or speech samples are downloaded or published by this test.
 import { chromium } from 'playwright';
@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { catalog, spec, stubModel } from './pinned.mjs';
+import { catalog, spec, stubModel, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 
 const [samples, ...only] = process.argv.slice(2);
 if (!samples || !process.env.TINYASR_MODELS_DIR) {
@@ -23,28 +23,32 @@ const browser = await chromium.launch({channel:process.env.CHROME_CHANNEL,args:[
 try {
   const page = await browser.newPage();
   const requests = [];
+  const voices = [];
   const faults = [];
   page.setDefaultTimeout(90000);
   page.on('pageerror',error=>faults.push(error.message));
   page.on('request',r=>{
     if (r.method() !== 'GET') faults.push(r.method());
-    if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) requests.push(r.url());
+    if (voiceUrls.includes(r.url())) voices.push(r.url());
+    else if (!r.url().startsWith(url) && !r.url().startsWith('blob:')) requests.push(r.url());
   });
   for (const {model} of models) await stubModel(page, model);
+  await stubSpeakers(page);
   await page.goto(url);
   assert.equal(await page.locator('#language option').count(),94);
   assert.deepEqual(requests,[]);
+  assert.deepEqual(voices,[]);
   async function transcribe(tag,backend) {
     const file = resolve(samples,tag+'.wav');
     await access(file);
     await page.locator('#backend').selectOption(backend);
     await page.locator('#audio').setInputFiles(file);
-    await page.locator('#again').waitFor();
+    await waitForResult(page);
     assert.equal(await page.locator('#notice').isVisible(),false,tag+' '+await page.locator('#notice').textContent());
     const device = await page.locator('#engine').textContent();
     if (backend === 'auto') assert.equal(device,'WebGPU',tag);
     else assert.equal(device,'CPU · WASM',tag);
-    const text = (await page.locator('#text p span').allTextContents()).join(' ');
+    const text = (await page.locator('#text p bdi').allTextContents()).join(' ');
     await page.locator('#again').click();
     return text;
   }
@@ -57,6 +61,7 @@ try {
       console.log(JSON.stringify({tag,text,cpu}));
       assert.equal(cpu,text,tag);
       assert.deepEqual(requests.slice(before),[model.url],tag);
+      assert.deepEqual([...voices].sort(),[...voiceUrls].sort(),tag);
       assert.deepEqual(faults,[]);
     }
   }

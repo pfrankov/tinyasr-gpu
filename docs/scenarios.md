@@ -29,6 +29,9 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Download a fifth package, then remove one under **Models and sample audio**. | The least recently used package is evicted. Removing a package affects every language that shares it. |
 | Cancel a download, disconnect or change one archive byte in a test fixture. | Incomplete or altered data stays out of the cache. Retrying works. |
 | Change a byte in a previously cached package. | Verification rejects and removes the corrupted entry before loading the model. |
+| Open a saved compressed speech package offline. Reopen it after one transcription. | The browser verifies both digests during migration. It reuses one verified, unpacked copy under the same cache key. |
+| Focus the sample or open the file picker with saved models, then leave the page idle for a minute or change languages. | Cached weights can initialize the workers. No weights download. The old workers exit on timeout or language change. |
+| Call `warmup()` twice and immediately submit a recording. Cancel a separate preparation with `close()`. | One initialization serves both calls and the file. The cancelled preparation rejects with `AbortError` and leaves no live worker. |
 | Block IndexedDB, then prepare a model. | The app reports that the package is available for the current tab only. You can select a file and change the backend without downloading the model again. |
 
 ## Recordings, playback and export
@@ -63,6 +66,8 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | On a one-hour sample, enter `1:99` and then `1:00:01`. Press Esc. | The app explains the invalid format and the recording limit. Playback position stays unchanged. |
 | Search the English sample for `night`. Press Enter and Shift+Enter, then enter `[.*?]`. | One counter tracks all results in playback order. Punctuation is literal. The playhead stays in place. |
 | Search the Russian sample for `мебель` and press Enter. | The same field visits 04:41 and 07:21. A paragraph containing a literal match has no additional similarity entry. |
+| Focus the empty search field with an incomplete cache, then paste a multiword query. | Focus downloads no weights. Pasting starts a single lookup immediately and literal hits remain usable while the model loads. |
+| Repeat a search after speaker labels split a paragraph. | The index reuses unaffected rows. All hits remain in playback order and the selected passage stays in view. |
 | Enter `девочка осталась сиротой` in the Russian sample or `crying girl` in the English one. Resize to phone width. | The highlighted passage stays visible at 57:56 or 12:38, respectively. Clicking the timestamp seeks there. The query is absent from the recording. |
 | Delay the first search download, type another query and wait for more transcript rows. | Exact matches work immediately. Results apply only to the latest query. New paragraphs extend the index without delaying results for earlier text. |
 | Change speaker grouping while reviewing a search hit. Then open another file. | Splitting a paragraph preserves the selected occurrence. The new recording has a blank search and no previous index. |
@@ -79,11 +84,12 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 | Action | Expected result |
 | --- | --- |
-| Open the app and change the language, then choose a valid file. | No weights load until audio is validated or the user clicks **Download now**. Transcription and speaker analysis start together. There is no button to start labeling. |
+| Open the app and change the language, then choose a valid file. | Model downloads start only after audio validation or **Download now**. Transcription and speaker analysis share the decoded sound. Labeling starts automatically. |
 | Run the Russian one-hour sample or a single-speaker MOV. | Timestamps remain visible. The transcript, clipboard and TXT have no participant labels or speaker controls. |
 | Run the English sample, seek, start playback and find a word while it is processing. | Text appears immediately as it is recognized. The final speaker labels preserve the words, playback position, search, ASR speed and original paragraph timing. The change of reader adds one line at `28:18`. |
 | Hold the rest of a 135 s WAV after the first MiB. Run on WebGPU and CPU. | A first ASR paragraph and a speaker analysis result arrive before the remaining bytes are available. Each path reads the WAV once. |
 | Delay speaker downloads until a 351 s recording has been transcribed. | Text and timed export are available while the speaker models are still pending. Releasing the downloads completes the same recording without repeating ASR. |
+| Hold the cached speaker worker during `warmup({diarization:true})`, then submit a file. | The speech worker delivers the text before the speaker worker is ready. Releasing the latter completes speaker analysis on the same audio. |
 | Click × next to speaker progress, or return a damaged speaker checkpoint. | A complete transcript, player, copy and TXT remain usable. The filename has no partial suffix. A subsequent valid recording can label speakers. |
 | While the speaker download is stalled, choose **New file** or drop another recording. | The app stops the old analysis and keeps the speech model available for the next file for up to one idle minute. Old labels cannot appear in the next recording. |
 | Open the English sample on a phone or desktop. Select **2 speakers** above the transcript, then **28:18**. | The list shows both participants and **Auto (2)**. Selecting the second reader’s timestamp moves playback to their first line. A paused player stays paused. |
@@ -107,6 +113,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Run `node scripts/benchmark.mjs webgpu meeting.mp4 en 3 --speakers`. | The report separates first text, first speaker analysis, video audio readiness, both model times and total time. Transcript and speaker hashes agree across repeats. |
 | Run `node scripts/benchmark.mjs webgpu web/example.opus`. | The SDK warms up on an otherwise empty page and reports median model and full-call times. Text and timed segment hashes agree across repeats. |
 | Run `node tests/gpu-batch.mjs samples` with local weights and an input for every language. | Across all 94 codes, batched and sequential runs agree on text, token frames, lengths and audio levels, including silence and window boundaries. |
+| Run `node tests/speaker-batch.mjs` on hardware WebGPU. | For 13–16 windows, voice activity, support and embedding digests match with and without timestamp queries. The grouped recurrent probe runs only when supported. |
 | Run `scripts/benchmark-batches.mjs` on a prepared corpus. | Each input WAV has a separate output line. The script checks durations, file order and transcript stability after warm-up. |
 | Run the hour with four logical cores, 4 GB of memory, a 128 MiB buffer limit and no `timestamp-query`. | The GPU completes the recording in groups of at most 16 windows without requesting unavailable features. |
 
@@ -116,7 +123,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | --- | --- |
 | Select **Auto** with an available hardware adapter. | The app reports WebGPU. |
 | Simulate missing WebGPU, a null adapter, a timeout or a denied device request. | **Auto** uses the CPU. An explicit `webgpu` request from the SDK returns an error. |
-| Lose the GPU during the second window of a short file or a batch of a long file. | **Auto** preserves delivered text and processes remaining windows on the CPU without gaps or duplicates. Boundaries and text match the uninterrupted CPU run. Strict WebGPU mode returns an error. |
+| Lose the GPU during the second window of a short file or a batch of a long file. | **Auto** preserves delivered text and processes remaining windows on the CPU without gaps or duplicates. With cached weights and two configured workers, the long file and the next call use both workers. Boundaries and text match the uninterrupted CPU run. Strict WebGPU mode returns an error. |
 | Select **CPU only**. | WASM handles the file without an adapter request. |
 | Pass several recordings, including silence, to the CLI with `--jsonl`. | Each row reports its own `segments` count and `compute_s`. Model time is positive and at most `elapsed_s`. Silence yields no words. |
 | Run the CLI with `--lang ja --fetch`, then pass a file with `--lang ja-Hira`. | One Japanese package downloads. The second run uses hiragana. |

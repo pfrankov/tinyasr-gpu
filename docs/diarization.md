@@ -1,14 +1,16 @@
 # Speaker diarization in the browser
 
-[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Use the SDK](../README.md#automatic-speaker-labels) · [Repeat the benchmarks](benchmarks.md#speaker-diarization) · [Joint timings](combined-runs.csv) · [Speaker-only timings](diarization-runs.csv) · [Quality CSV](diarization-quality.csv)
+[Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Use the SDK](../README.md#javascript-api) · [Repeat the benchmarks](benchmarks.md#speaker-diarization) · [Joint timings](combined-runs.csv) · [Speaker-only timings](diarization-runs.csv) · [Quality CSV](diarization-quality.csv)
 
-The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. No weights load on page open. After the first valid window or an explicit offline download, the browser verifies the language model and two [speaker models](../web/voice-models.js). The speaker models total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
+The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. No weights load on page open. Opening the picker, dragging a file onto the start page or focusing the example can prepare saved weights. Downloads begin after the first valid window or an explicit offline download. The two [speaker models](../web/voice-models.js) total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
 
 Text appears as it is recognized. A monologue keeps its original paragraphs and timestamps without speaker labels or controls. When the app finds multiple voices, a button above the transcript shows the count. Select **2 speakers** in the English sample to see both readers. The timestamps in the list take you to each reader’s first line.
 
 Use the list to edit names or adjust the count. Select a name in the transcript to correct one line or add a **New speaker**. Hiding names restores the original paragraphs and leaves the count button available. If you manually merge the voices into one, select **Speakers** to return to **Auto** with your previous edits. Copy and TXT include visible names and always include timestamps.
 
 ## Combined processing
+
+See the [December 18 before-and-after results](web-performance.md) for the current pipeline. The following December 17 measurements remain available for comparison.
 
 The tables show the mode used in Instant Voice to Text. Each call transcribed an hour, analyzed speakers and, for video, produced a playable WAV. The English MP4 has a test pattern and AAC at 48 kHz, 64 kb/s. The Opus files are the two bundled recordings. The English files yielded two voices and the Russian file one. The same input produced identical text and turn hashes across devices. [All 32 runs](combined-runs.csv) · [Reproduce the experiment](benchmarks.md#combined-speech-and-speaker-processing).
 
@@ -136,6 +138,10 @@ The CSV includes SHA-256 digests of the reference RTTM and the automatic JSON tu
 - **Russian.** [mexus/ru-book-mix-10h](https://huggingface.co/datasets/mexus/ru-book-mix-10h/tree/18655c48833c5acfcd868a36eb38465712d15f1c) test split. Decode each selected one-minute FLAC to mono PCM16 and use its provided RTTM. These are synthetic mixtures of narrators, not a meeting-room microphone.
 
 ## How it works and where it can fail
+
+Packet decoding runs ahead of the feature worker by at most four windows. The feature worker keeps the original mono samples for speaker analysis, builds the playback track for video when requested and transfers the filter-bank features to the speech worker. A slow speaker model can consume the queued sound independently of the text. The first ten seconds can start speaker analysis before the full recording has decoded.
+
+The engine checks silence against valid samples before normalization. It leaves silent positions on the timeline and skips their network calls. For active windows, independent sums run together without changing their order within each window. On adapters with GPU timestamp queries the first suitable batch compares two ways of running the four recurrent layers. Both compute the same gates. The engine keeps the faster layout when the difference is clear. It submits bounded groups of speaker embeddings to a shared workspace and reads back the vectors together.
 
 The joint SDK path decodes once. It keeps up to 8 MiB of readily consumable samples in the speaker queue. If speaker model loading falls behind, additional windows wait in local Blobs. The queue applies backpressure at 64 MiB or 256 MiB when the browser reports at least 8 GB of memory. The movie player has its own PCM16 copy. A [local segmentation model](../NOTICE.md#speaker-models) tracks up to three voices in a ten-second window and up to two concurrent voices per frame. TitaNet-S projects isolated speech into 192-dimensional vectors. Overlapping windows are denser on short recordings and advance by 8.1 seconds on long ones. Rust SIMD and WGSL share the graph and weight layout. Each GPU dispatch stays within the adapter's buffer limits.
 

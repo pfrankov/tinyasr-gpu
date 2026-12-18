@@ -105,19 +105,24 @@ export function staticEncoder(weights, tokenizer) {
     return 1 - 2 * sum / width;
   }
 
-  function alignment(query, doc, cache) {
+  // Results for a pair of token IDs depend only on the model. Reuse them
+  // across keystrokes as well as paragraphs, bounded to 256 KiB per worker.
+  // Check the full pair on every hit so a collision only costs a recompute.
+  const keys = new Float64Array(16384);
+  const scores = new Float64Array(keys.length);
+  function alignment(query, doc) {
     let sum = 0, mass = 0;
     for (let i = 0; i < Math.min(query.length, 16); i++) {
       const weight = length(query[i]);
       let best = 0;
       for (let j = 0; j < Math.min(doc.length, 128) && best < 1; j++) {
-        const key = i * lengths.length + doc[j];
-        let value = cache.get(key);
-        if (value === undefined) {
-          value = similarity(query[i], doc[j]);
-          if (cache.size < 16384) cache.set(key, value);
+        const key = query[i] * lengths.length + doc[j] + 1;
+        const slot = (Math.imul(query[i], 2654435761) ^ doc[j]) & (keys.length - 1);
+        if (keys[slot] !== key) {
+          keys[slot] = key;
+          scores[slot] = similarity(query[i], doc[j]);
         }
-        best = Math.max(best, value);
+        best = Math.max(best, scores[slot]);
       }
       sum += best * weight;
       mass += weight;
@@ -134,9 +139,6 @@ for (let i = 1; i < 256; i++) popcount[i] = popcount[i >> 1] + (i & 1);
 // is encoded again on a keystroke. Keep weak or redundant suggestions out.
 export function relatedRows(vectors, query, excluded, alignment) {
   const candidates = [];
-  // Repeated words share token comparisons within this query, even across
-  // distant timestamps. Keep the cache bounded and discard it afterwards.
-  const cache = new Map();
   // Chance top scores increase with the number of candidates and with
   // lower dimensionality. Allow shorter recordings a less strict cutoff.
   const floor = (query.vector.length === 128 ? .21 : .16) +
@@ -152,7 +154,7 @@ export function relatedRows(vectors, query, excluded, alignment) {
     // Skip token comparisons if even a perfect alignment cannot qualify.
     const weight = .4 * Math.min(1, ids.length / 32);
     if (score + weight * (1 - score) < threshold) continue;
-    score += weight * (alignment(query.ids, ids, cache) - score);
+    score += weight * (alignment(query.ids, ids) - score);
     if (score < threshold) continue;
     threshold = Math.max(threshold, .85 * score);
     candidates.push({ row, score });

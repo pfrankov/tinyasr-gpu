@@ -1,6 +1,6 @@
 //! Keep the encoder projection in device memory. One readback contains
 //! compact token IDs and frame numbers for the entire group of windows.
-use super::{Batch, Gpu, Plan, Usage, check, error_scopes, make_buffer, tune, w};
+use super::{Batch, Gpu, Plan, Usage, check, error_scopes, make_buffer, w};
 use crate::{
     decoder::{
         Decoded, Decoder,
@@ -15,8 +15,7 @@ const SEARCH_STEPS: usize = 96;
 const STATE_BYTES: usize = (12 + 3 * WIDTH) * 4;
 const MAX_WINDOWS: usize = 96;
 // A shared mapping buffer also serves a single 16 s encoder result.
-const _: () =
-    assert!(MAX_WINDOWS * TOKEN_STRIDE * 4 + tune::BYTES as usize <= (MAX_FRAMES - 2) * WIDTH * 4);
+const _: () = assert!(MAX_WINDOWS * TOKEN_STRIDE * 4 <= (MAX_FRAMES - 2) * WIDTH * 4);
 
 pub(super) struct Search {
     pipeline: w::ComputePipeline,
@@ -141,7 +140,7 @@ impl Search {
         })
     }
 
-    fn run(&self, gpu: &Gpu, spans: &[[u32; 2]], trial: Option<&tune::Trial>) -> u64 {
+    fn run(&self, gpu: &Gpu, spans: &[[u32; 2]]) -> u64 {
         let n = spans.len();
         let longest = spans.iter().map(|s| s[1]).max().unwrap() as usize;
         let blocks = (longest * self.steps_per_frame).div_ceil(SEARCH_STEPS);
@@ -159,9 +158,6 @@ impl Search {
             }
         }
         commands.copy_buffer_to_buffer(&self.output, 0, &gpu.readback, 0, bytes);
-        if let Some(trial) = trial {
-            trial.resolve(&mut commands, &gpu.readback, bytes);
-        }
         gpu.queue.submit([commands.finish()]);
         bytes
     }
@@ -207,12 +203,6 @@ impl Gpu {
         let mut spans = vec![[0u32; 2]; features.len()];
         let mut sorted: Vec<_> = (0..features.len()).collect();
         sorted.sort_unstable_by_key(|&i| features[i].len());
-        let trial = (self.pipelines.contains_key("staged")
-            && sorted.len() >= self.capacity * tune::GROUPS)
-            .then(|| {
-                tune::balance(&mut sorted, self.capacity);
-                tune::Trial::new(&self.device)
-            });
         // Plan before allocating. Resizing after each submit could keep
         // several large workspaces alive while the GPU drains its queue.
         let mut largest = 0;
@@ -234,31 +224,11 @@ impl Gpu {
             groups.push((batch, inputs, (start * 4) as u64));
         }
         self.workspace(largest)?;
-        for (i, (batch, inputs, start)) in groups.into_iter().enumerate() {
-            let sample = trial
-                .as_ref()
-                .filter(|_| i < tune::GROUPS)
-                .map(|t| (&t.queries, i as u32));
-            self.submit(&batch, &inputs, &dst, start, sample)?;
+        for (batch, inputs, start) in groups {
+            self.submit(&batch, &inputs, &dst, start, None)?;
         }
-        let len = self
-            .search
-            .as_ref()
-            .unwrap()
-            .run(self, &spans, trial.as_ref());
-        let bytes = if trial.is_some() {
-            len + tune::BYTES
-        } else {
-            len
-        };
+        let bytes = self.search.as_ref().unwrap().run(self, &spans);
         let result = self.download::<u32>(bytes, scopes).await?;
-        let (result, times) = result.split_at(len as usize / 4);
-        if trial.is_some() {
-            let variant = self.pipelines.remove("staged").unwrap();
-            if tune::prefer_staged(times) {
-                self.pipelines.insert("linear", variant);
-            }
-        }
         spans
             .iter()
             .zip(result.as_chunks::<TOKEN_STRIDE>().0)

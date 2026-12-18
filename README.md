@@ -22,13 +22,13 @@ Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 
 | Test machine | CPU (Chrome WASM) | Native GPU | WebGPU (Chrome) |
 | --- | ---: | ---: | ---: |
-| MacBook Pro M4 Pro | **97×** | 5,116× (Metal + Core ML) | 1,094× |
+| MacBook Pro M4 Pro | **104×** | 5,116× (Metal + Core ML) | 1,181× |
 | Linux with RTX 3090 | — | 12,534× (CUDA) | — |
-| Windows with RTX 4090 | 59× (Core i7-11700KF) | **23,352×** (CUDA in WSL2) | **6,577×** |
+| Windows with RTX 4090 | 74× (Core i7-11700KF) | **23,352×** (CUDA in WSL2) | **6,609×** |
 
 1,000× means 1,000 seconds of audio per second of measured time. CPU numbers include the whole call after warm-up; WebGPU numbers time the model only. Native tests use different audio or settings. These are peak speeds, not a head-to-head comparison or first-run times.
 
-[Benchmark results and methodology](docs/verification.md)
+[Browser speed, time to first text, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
 
 ## Quick start
 
@@ -59,7 +59,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-Pass `{ diarization: true }` as the second argument to detect speakers. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
+Pass `{ diarization: true }` as the second argument to detect speakers. Call `asr.warmup({ diarization: true })` while the file picker is open to prepare saved models without downloading weights. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 
 ### Native builds
 

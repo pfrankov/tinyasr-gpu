@@ -46,12 +46,31 @@ impl Models {
             frontend,
         })
     }
-    fn normalize(&self, x: &mut [f32]) {
-        let mean = x.iter().map(|&v| v as f64).sum::<f64>() / x.len() as f64;
-        let var = x.iter().map(|&v| (v as f64 - mean).powi(2)).sum::<f64>() / x.len() as f64;
-        let scale = self.gain / (var as f32 + 1e-5).sqrt();
-        for v in x {
-            *v = (*v - mean as f32) * scale + self.bias;
+    // Interleave independent reductions across windows. This preserves
+    // the f64 addition order within each one, including padded tails.
+    fn normalize<const N: usize>(&self, windows: [&[f32; SAMPLES]; N], out: &mut Vec<f32>) {
+        let mut mean = [0f64; N];
+        for i in 0..SAMPLES {
+            for (j, samples) in windows.iter().enumerate() {
+                mean[j] += samples[i] as f64;
+            }
+        }
+        for v in &mut mean {
+            *v /= SAMPLES as f64;
+        }
+        let mut var = [0f64; N];
+        for i in 0..SAMPLES {
+            for (j, samples) in windows.iter().enumerate() {
+                var[j] += (samples[i] as f64 - mean[j]).powi(2);
+            }
+        }
+        for j in 0..N {
+            let scale = self.gain / ((var[j] / SAMPLES as f64) as f32 + 1e-5).sqrt();
+            out.extend(
+                windows[j]
+                    .iter()
+                    .map(|&v| (v - mean[j] as f32) * scale + self.bias),
+            );
         }
     }
 }
@@ -88,6 +107,29 @@ mod tests {
             assert_eq!(&batch.activity[..FRAMES], &single.activity);
             assert!(batch.activity[FRAMES..].iter().all(|&v| v == 0));
             assert!(batch.vectors[3 * DIM..].iter().all(|&v| v == 0.));
+            // A silent slot must not shift later observations. Nonzero
+            // padding outside the final valid interval is not speech.
+            let mut mixed = [pair.as_slice(), &pcm.repeat(4), &vec![0.; SAMPLES]].concat();
+            mixed[7 * SAMPLES - 1] = 1.;
+            let batch = engine.analyze(&mixed, SAMPLES / 2).await.unwrap();
+            for i in [0, 2, 3, 4, 5] {
+                assert_eq!(&batch.activity[i * FRAMES..][..FRAMES], &single.activity);
+                assert_eq!(&batch.support[i * 3..][..3], &single.support);
+            }
+            for i in [1, 6] {
+                assert!(
+                    batch.activity[i * FRAMES..][..FRAMES]
+                        .iter()
+                        .all(|&v| v == 0)
+                );
+                assert!(
+                    batch.vectors[i * 3 * DIM..][..3 * DIM]
+                        .iter()
+                        .all(|&v| v == 0.)
+                );
+            }
+            mixed[1] = f32::NAN;
+            assert!(engine.analyze(&mixed, SAMPLES).await.is_err());
             assert!(engine.analyze(&[], 0).await.is_err());
         })
     }
@@ -106,12 +148,12 @@ mod tests {
         };
         let models = Models::new(&read("segment.onnx"), &read("voice.onnx")).unwrap();
         let audio = vector("samples.f32");
-        let mut x = audio[..SAMPLES].to_vec();
+        let mut x = Vec::with_capacity(SAMPLES);
         let mut speaker = vec![0.; 80 * CROP];
         models
             .frontend
             .features(&audio[..features::CLIP], &mut speaker);
-        models.normalize(&mut x);
+        models.normalize([&audio.as_chunks::<SAMPLES>().0[0]], &mut x);
         let mut scratch = cpu::Scratch::default();
         #[cfg(feature = "gpu")]
         let mut gpu = std::env::var("SPEAKER_GPU").ok().map(|backend| {
@@ -137,11 +179,9 @@ mod tests {
                 let data = input.repeat(n);
                 for count in [1, n, n] {
                     let now = std::time::Instant::now();
-                    let result = pollster::block_on(device.infer_speakers(
-                        plan,
-                        &data[..count * input.len()],
-                        count,
-                    ))
+                    let result = pollster::block_on(
+                        device.infer_speakers(plan, &data[..count * input.len()]),
+                    )
                     .unwrap();
                     println!("{} {gold} batch {count}: {:?}", device.name, now.elapsed());
                     assert_eq!(result.len(), count * values.len());

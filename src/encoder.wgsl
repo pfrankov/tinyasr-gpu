@@ -25,7 +25,28 @@ fn swoosh(v: vec4f, left: bool) -> vec4f {
     return max(u, vec4f(0.)) + log(1. + exp(-abs(u))) - 0.08 * v - select(0.3132617, 0.035, left);
 }
 
-// 3x3 im2col, with a zero-padded length-12 row for the first convolution.
+// The first 3×3 convolution has just nine inputs. Accumulate them in
+// training order without storing padded patches or launching empty tiles.
+@compute @workgroup_size(64)
+fn input_conv(@builtin(global_invocation_id) id: vec3u) {
+    let p = windows[id.z];
+    let i = id.x * 4;
+    if i >= p.rows * p.cols { return; }
+    let row = i / p.cols;
+    let col = i % p.cols;
+    let f = row % p.k;
+    var s = vec4f(0.);
+    for (var j = 0u; j < 3; j++) {
+        let x = p.x + row + j*p.k;
+        let w = p.a + col + j*3*p.cols;
+        if f > 0 { s = fma(vec4f(scalar(x-1)), weight(w), s); }
+        s = fma(vec4f(scalar(x)), weight(w+p.cols), s);
+        if f+1 < p.k { s = fma(vec4f(scalar(x+1)), weight(w+2*p.cols), s); }
+    }
+    finish_linear(p, row, col, s);
+}
+
+// Subsequent convolutions have aligned channels and no padding.
 @compute @workgroup_size(64)
 fn patches(@builtin(global_invocation_id) id: vec3u) {
     let p = windows[id.z];
@@ -33,24 +54,12 @@ fn patches(@builtin(global_invocation_id) id: vec3u) {
     if i >= p.rows * p.cols { return; }
     let freq = p.a;
     let cin = p.b;
-    let fo = (freq + 2*p.e - 3) / p.d + 1;
+    let fo = (freq - 3) / p.d + 1;
     let t = (i / p.cols / fo) * p.c;
     let f = (i / p.cols % fo) * p.d;
     let col = i % p.cols;
-    var v = vec4f(0.);
-    if cin == 1 {
-        for (var a = 0u; a < 4; a++) {
-            let tap = col + a;
-            let band = f + tap%3 - p.e;
-            if tap < 9 && band < freq {
-                v[a] = scalar(p.x + (t + tap/3)*freq + band);
-            }
-        }
-    } else {
-        let tap = col / cin;
-        v = read4(p.x + ((t + tap/3)*freq + f + tap%3)*cin + col%cin);
-    }
-    store(p, i, v);
+    let tap = col / cin;
+    store(p, i, read4(p.x + ((t + tap/3)*freq + f + tap%3)*cin + col%cin));
 }
 
 var<workgroup> packed_w: array<vec2u, 128>;
@@ -71,26 +80,13 @@ fn finish_linear(p: Params, row: u32, col: u32, sums: vec4f) {
     store(p, i, y);
 }
 
-// Each lane computes a 4×4 tile. On some architectures the hardware cache
-// already broadcasts input vectors cheaply. On others, explicitly loading
-// them into workgroup memory avoids repeated reads. Both kernels perform
-// the same sums in the same order. Both keep the original
-// packed weights in shared memory and expands them only in registers.
+// Share the input and packed weights across a 64×32 workgroup tile.
+// Each lane accumulates four rows and four output columns in f32.
 @compute @workgroup_size(8, 16)
 fn linear(@builtin(workgroup_id) block: vec3u, @builtin(local_invocation_id) lid: vec3u) {
-    multiply(block, lid, false);
-}
-
-@compute @workgroup_size(8, 16)
-fn staged(@builtin(workgroup_id) block: vec3u, @builtin(local_invocation_id) lid: vec3u) {
-    multiply(block, lid, true);
-}
-
-fn multiply(block: vec3u, lid: vec3u, stage: bool) {
     let p = windows[block.z];
     if block.y*64 >= p.rows { return; }
-    let row = block.y*64 + select(lid.y*4,lid.y,stage);
-    let stride = select(1u,16u,stage);
+    let row = block.y*64 + lid.y;
     let col = block.x*32 + lid.x*4;
     let lane = lid.y*8 + lid.x;
     var s0 = vec4f(0.);
@@ -98,35 +94,21 @@ fn multiply(block: vec3u, lid: vec3u, stage: bool) {
     var s2 = vec4f(0.);
     var s3 = vec4f(0.);
     for (var base = 0u; base < p.k; base += 16) {
-        if stage {
-            let first = block.y*64 + lane/4;
-            let src = p.x + min(base+(lane%4)*4,p.k-4);
-            tile_x[lane] = read4(src + min(first,p.rows-1)*p.k);
-            tile_x[lane+128] = read4(src + min(first+32,p.rows-1)*p.k);
-        }
+        let first = block.y*64 + lane/4;
+        let src = p.x + min(base+(lane%4)*4,p.k-4);
+        tile_x[lane] = read4(src + min(first,p.rows-1)*p.k);
+        tile_x[lane+128] = read4(src + min(first+32,p.rows-1)*p.k);
         let wk = base + lid.y;
         var packed = vec2u(0u);
         if wk < p.k && col < p.cols { packed = weights[(p.a + wk*p.cols + col)/4]; }
         packed_w[lane] = packed;
         workgroupBarrier();
         for (var j = 0u; j < 4; j++) {
-            var x0: vec4f;
-            var x1: vec4f;
-            var x2: vec4f;
-            var x3: vec4f;
-            if stage {
-                let offset = lid.y*4 + j;
-                x0 = tile_x[offset];
-                x1 = tile_x[offset+64];
-                x2 = tile_x[offset+128];
-                x3 = tile_x[offset+192];
-            } else {
-                let offset = p.x + min(base+j*4, p.k-4);
-                x0 = read4(offset + min(row,   p.rows-1)*p.k);
-                x1 = read4(offset + min(row+1, p.rows-1)*p.k);
-                x2 = read4(offset + min(row+2, p.rows-1)*p.k);
-                x3 = read4(offset + min(row+3, p.rows-1)*p.k);
-            }
+            let offset = lid.y*4 + j;
+            let x0 = tile_x[offset];
+            let x1 = tile_x[offset+64];
+            let x2 = tile_x[offset+128];
+            let x3 = tile_x[offset+192];
             for (var k = 0u; k < 4; k++) {
                 let w = unpack_weight(packed_w[(j*4+k)*8 + lid.x]);
                 s0 = fma(vec4f(x0[k]), w, s0);
@@ -138,9 +120,9 @@ fn multiply(block: vec3u, lid: vec3u, stage: bool) {
         workgroupBarrier();
     }
     finish_linear(p, row, col, s0);
-    finish_linear(p, row+1*stride, col, s1);
-    finish_linear(p, row+2*stride, col, s2);
-    finish_linear(p, row+3*stride, col, s3);
+    finish_linear(p, row+16, col, s1);
+    finish_linear(p, row+32, col, s2);
+    finish_linear(p, row+48, col, s3);
 }
 
 @compute @workgroup_size(64)

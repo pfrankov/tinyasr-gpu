@@ -5,12 +5,21 @@ pub const MIN_SAMPLES: usize = 2_560;
 pub const WINDOW: usize = 16 * RATE;
 const BLOCK: usize = RATE / 50;
 
+// Check a whole SIMD register at once, including unaligned packet tails.
+pub(crate) fn finite(values: &[f32]) -> bool {
+    let (vectors, tail) = values.as_chunks::<4>();
+    vectors
+        .iter()
+        .all(|v| wide::f32x4::from(*v).is_finite().all())
+        && tail.iter().all(|x| x.is_finite())
+}
+
 pub fn cut(pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
     let needed = remaining.min(WINDOW + 3 * BLOCK);
     if pcm.len() < needed || remaining < MIN_SAMPLES {
         return Err("At least 160 ms of mono audio at 16 kHz is required");
     }
-    if !pcm[..needed].iter().all(|x| x.is_finite()) {
+    if !finite(&pcm[..needed]) {
         return Err("Non-finite audio samples");
     }
     if remaining <= WINDOW {
@@ -37,6 +46,20 @@ pub fn cut(pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_non_finite_samples_in_any_lane_or_tail() {
+        let mut x = [f32::MAX; 11];
+        assert!(finite(&x));
+        for i in 0..x.len() {
+            for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+                x[i] = v;
+                assert!(!finite(&x));
+            }
+            x[i] = -f32::MAX;
+        }
+        assert!(finite(&x));
+    }
 
     #[test]
     fn windows_cover_every_sample() {

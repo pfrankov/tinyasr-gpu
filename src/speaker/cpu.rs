@@ -1,5 +1,5 @@
 //! SIMD kernels for the speaker graphs. Time-major in both backends.
-use super::model::{Act, Op};
+use super::model::{Act, LOGIT_SCALE, Op};
 use crate::graph::Plan;
 use wide::f32x4 as V;
 
@@ -28,22 +28,13 @@ fn product<const N: usize>(
     n: usize,
     act: Act,
 ) {
-    use crate::cpu::{apply4, gemm};
-    let rows = out.len() / n;
+    use crate::cpu::{apply4, project};
     let k = weights.len() / n;
     let panels = weights.as_chunks::<4>().0.as_chunks::<N>().0;
     for (index, panel) in panels.chunks_exact(k).enumerate() {
         let j = index * 4 * N;
         let b = std::array::from_fn(|c| load(&bias[j + c * 4..]));
-        let mut i = 0;
-        while i + 4 <= rows {
-            gemm::<4, N>(&x[i * stride..], stride, panel, b, &mut out[i * n + j..], n);
-            i += 4;
-        }
-        while i < rows {
-            gemm::<1, N>(&x[i * stride..], stride, panel, b, &mut out[i * n + j..], n);
-            i += 1;
-        }
+        project(x, stride, panel, b, &mut out[j..], n);
     }
     if !matches!(act, Act::Plain) {
         apply4(out, |v| activate(v, act));
@@ -55,7 +46,13 @@ fn recurrent(input: &[f32], w: &[f32], out: &mut [f32]) {
         let mut hidden = [0.; 128];
         let mut cell = [V::ZERO; 32];
         let mut gates = [V::ZERO; 128];
-        let weights = &w[dir * 65536..][..65536];
+        let weights = w[dir * 65536..][..65536]
+            .as_chunks::<4>()
+            .0
+            .as_chunks::<128>()
+            .0
+            .as_chunks::<8>()
+            .0;
         let rows = out.len() / 256;
         for i in 0..rows {
             let t = if dir == 0 { i } else { rows - 1 - i };
@@ -63,10 +60,16 @@ fn recurrent(input: &[f32], w: &[f32], out: &mut [f32]) {
             for (g, row) in gates.iter_mut().zip(bias.as_chunks::<4>().0) {
                 *g = V::from(*row);
             }
-            for (&h, row) in hidden.iter().zip(weights.as_chunks::<512>().0) {
-                let a = V::splat(h);
-                for (g, &coeff) in gates.iter_mut().zip(row.as_chunks::<4>().0) {
-                    *g += a * V::from(coeff);
+            // Keep a gate tuple in registers for eight consecutive terms.
+            // The feedback still sums hidden states in model order.
+            for (h, rows) in hidden.as_chunks::<8>().0.iter().zip(weights) {
+                let inputs = h.map(V::splat);
+                for (i, gate) in gates.iter_mut().enumerate() {
+                    let mut acc = *gate;
+                    for k in 0..8 {
+                        acc += inputs[k] * V::from(rows[k][i]);
+                    }
+                    *gate = acc;
                 }
             }
             // SIMD across neurons for the nonlinearities. Transpose the
@@ -171,7 +174,7 @@ fn reduce(x: &[f32], n: usize, out: &mut [f32], scores: &[f32]) {
             let mut denom = V::ZERO;
             for (row, s) in x.chunks_exact(n).zip(scores.chunks_exact(n)) {
                 let value = load(&row[j..]);
-                let prob = (load(&s[j..]) - top).exp();
+                let prob = ((load(&s[j..]) - top) * LOGIT_SCALE.recip()).exp();
                 denom += prob;
                 mean += value * prob;
                 square += value * value * prob;

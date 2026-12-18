@@ -95,6 +95,17 @@ async function verify(ru) {
     );
   const media = () => el('player').evaluate(p => [p.src, p.currentTime, p.paused, window.previewOnly.starts]);
   const check = () => page.evaluate(() => window.jobs.filter(t => t === 'asr').length);
+  const checkPlacement = async (named, phone) => {
+    const invalid = await page.locator('#text p').evaluateAll((rows, {named,phone}) => rows.findIndex(row => {
+      const stamp = row.querySelector('time').getBoundingClientRect();
+      const name = row.querySelector('.speaker-name')?.getBoundingClientRect();
+      const text = row.querySelector('bdi').getBoundingClientRect();
+      if (!!name !== named || !stamp.width || !text.width) return true;
+      if (phone) return stamp.bottom > text.top + 1 || (name && name.right > stamp.left + 1);
+      return stamp.right > text.left + 1 || (name && name.bottom > stamp.top + 1);
+    }), {named,phone});
+    assert.equal(invalid,-1,'A speaker name, timestamp or paragraph overlapped');
+  };
   await page.goto(url);
   await el('prepare').waitFor();
   assert.equal(await el('diarize').count(), 0);
@@ -198,6 +209,7 @@ async function verify(ru) {
   const labels = await copy();
   if (ru) {
     assert.ok(await manage.isHidden());
+    await checkPlacement(false,true);
     assert.equal(labels, expected);
     assert.equal(await page.locator('#text .speaker-name').count(), 0);
     assert.equal(await page.locator('#speakerList input').count(), 0);
@@ -210,6 +222,7 @@ async function verify(ru) {
     await el('play').click();
     assert.equal(await page.locator('#text p').count(), await page.locator('#text .speaker-name').count());
     assert.equal(await page.locator('#text .stamp[tabindex="0"]').count(), 1);
+    await checkPlacement(true,false);
     assert.match(labels, /^\[00:00\] Speaker 1 — /);
     assert.match(labels, /\[28:18\] Speaker 2 — /);
     await speakerCount('2 speakers');
@@ -228,6 +241,7 @@ async function verify(ru) {
     assert.equal(await page.locator('#text p.target .speaker-name').textContent(), 'Speaker 2');
     assert.ok((await media())[2]);
     await page.setViewportSize({ width: 320, height: 568 });
+    await checkPlacement(true,true);
     await speakerCount('2 speakers');
     await manage.click();
     await el('speakers').waitFor();
@@ -286,6 +300,7 @@ async function verify(ru) {
     await speakerPane();
     await el('showSpeakers').uncheck();
     await page.keyboard.press('Escape');
+    await checkPlacement(false,false);
     assert.equal(await copy(), original);
     await speakerCount('2 speakers');
     await manage.click();

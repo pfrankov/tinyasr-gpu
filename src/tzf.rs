@@ -1,7 +1,6 @@
 //! Read only catalogued TZF3–7 files. Verify the whole checkpoint for this
 //! language before interpreting any lengths, metadata, shapes or vocabulary.
 use half::f16;
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
@@ -73,10 +72,35 @@ pub struct Reader<'a> {
     pos: usize,
 }
 
+// Verify at the parser boundary even for direct WASM callers. Web Crypto
+// runs the same SHA-256 check outside the inference worker's CPU loop.
+#[cfg(target_arch = "wasm32")]
+async fn matches_digest(bytes: &[u8], expected: &[u8; 32]) -> bool {
+    use wasm_bindgen::prelude::*;
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(catch, js_namespace = ["globalThis", "crypto", "subtle"])]
+        fn digest(algorithm: &str, data: &[u8]) -> Result<js_sys::Promise, JsValue>;
+    }
+    let Ok(promise) = digest("SHA-256", bytes) else {
+        return false;
+    };
+    let Ok(result) = wasm_bindgen_futures::JsFuture::from(promise).await else {
+        return false;
+    };
+    js_sys::Uint8Array::new(&result).to_vec() == expected
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn matches_digest(bytes: &[u8], expected: &[u8; 32]) -> bool {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).as_slice() == expected
+}
+
 impl<'a> Reader<'a> {
-    pub fn new(bytes: &'a [u8], language: &str) -> Result<(Self, Language), &'static str> {
+    pub async fn new(bytes: &'a [u8], language: &str) -> Result<(Self, Language), &'static str> {
         let (model, code) = checkpoint(language)?;
-        if bytes.len() != model.size || Sha256::digest(bytes).as_slice() != model.digest {
+        if bytes.len() != model.size || !matches_digest(bytes, &model.digest).await {
             return Err(
                 "TinyASR model does not match selected language (size or SHA-256 mismatch)",
             );
@@ -289,7 +313,7 @@ mod tests {
 
     #[test]
     fn invalid_header_is_rejected_before_parsing() {
-        assert!(Reader::new(b"TZF3", "ru").is_err());
+        assert!(pollster::block_on(Reader::new(b"TZF3", "ru")).is_err());
     }
 
     #[test]

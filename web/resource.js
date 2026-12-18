@@ -16,15 +16,42 @@ export async function bytes(name, signal) {
 
 // Compile once and share the WebAssembly.Module with all workers. With prefetch, even a
 // newly-created worker after an offline backend switch needs no network.
-let runtime;
-export async function prepareRuntime(signal) {
-  if (runtime) return runtime;
+let runtime, pending;
+async function loadRuntime(signal) {
   const [code, wasm] = await Promise.all([
     bytes('worker.js', signal), bytes('tinyasr_bg.wasm', signal).then(bytes => WebAssembly.compile(bytes))
   ]);
   signal?.throwIfAborted();
-  return runtime ??= {
+  return runtime = {
     worker: URL.createObjectURL(new Blob([code], {type:'text/javascript'})),
     wasm
   };
+}
+
+// A click may land during warmup. Share the in-flight fetch and compilation,
+// but let each caller cancel immediately without stopping other consumers.
+export async function prepareRuntime(signal) {
+  signal?.throwIfAborted();
+  if (runtime) return runtime;
+  if (!pending) {
+    const controller = new AbortController();
+    pending = { controller, ready:loadRuntime(controller.signal), users:0 };
+  }
+  const job = pending;
+  job.users++;
+  let cancel;
+  try {
+    if (!signal) return await job.ready;
+    const cancelled = new Promise((_, reject) => {
+      cancel = () => reject(signal.reason);
+      signal.addEventListener('abort', cancel, {once:true});
+    });
+    return await Promise.race([job.ready, cancelled]);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    if (!--job.users) {
+      pending = null;
+      job.controller.abort();
+    }
+  }
 }

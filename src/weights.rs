@@ -23,8 +23,8 @@ pub struct Weights {
 }
 
 impl Weights {
-    pub fn load(bytes: &[u8], code: &str) -> Result<(Self, Decoder), &'static str> {
-        let (mut reader, language) = Reader::new(bytes, code)?;
+    pub async fn load(bytes: &[u8], code: &str) -> Result<(Self, Decoder), &'static str> {
+        let (mut reader, language) = Reader::new(bytes, code).await?;
         let mut index = Index::new();
         let mut packed = Vec::with_capacity(if language.zap { 64_000_000 } else { 58_000_000 });
         // Small filters, scales and biases form a prefix of the GPU bank.

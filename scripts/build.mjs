@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdir, copyFile, readFile, rm, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 import { homedir } from 'node:os';
 import { embeddedAssets, runtimeAssets } from './packed.mjs';
 
@@ -55,6 +55,19 @@ if (!process.argv.includes('--sdk')) {
   }
   const catalog = JSON.parse(await readFile(manifest));
   await writeFile('dist/catalog.js','export default ' + JSON.stringify(catalog) + ';\n');
+  // Expose the static module graph in the first response. The browser
+  // otherwise waits for up to four rounds of imports on a cold visit.
+  // URL-based assets (workers, WASM, examples and weights) stay lazy.
+  const { metafile } = await build({
+    entryPoints:['dist/app.js'], bundle:true, format:'esm', write:false, metafile:true
+  });
+  const imports = Object.keys(metafile.inputs)
+    .map(path => relative('dist',path).split(sep).join('/'))
+    .filter(path => path !== 'app.js')
+    .map(path => `<link rel="modulepreload" href="./${path}">`)
+    .join('\n  ');
+  const html = await readFile('web/index.html','utf8');
+  await writeFile('dist/index.html',html.replace('<script type="module"', imports + '\n  <script type="module"'));
   await writeFile('dist/worker.js',worker);
   await build({...options, entryPoints:['web/search-worker.js'], format:'iife', outfile:'dist/search-worker.js'});
   for (const name of ['LICENSE','NOTICE.md']) await copyFile(name,'dist/'+name);

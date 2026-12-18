@@ -39,6 +39,10 @@ async function check(locale, language) {
   });
   await page.goto(url);
   await el('prepare').waitFor();
+  const preloaded = await page.locator('link[rel=modulepreload]').evaluateAll(links=>links.map(el=>el.href));
+  assert.ok(preloaded.includes(url+'catalog.js') && preloaded.includes(url+'transcriber.js'));
+  assert.ok(preloaded.every(src=>src.startsWith(url) && !src.endsWith('worker.js')));
+  for (const src of preloaded) assert.equal(local.filter(path=>url+path===src).length,1,src);
   assert.match(await page.title(), /^Instant Voice to Text/);
   assert.equal((await page.locator('.brand').textContent()).trim(), 'Instant Voice to Text');
   assert.equal(await page.locator('[data-text=code]').getAttribute('href'),'https://github.com/pfrankov/tinyasr-gpu');

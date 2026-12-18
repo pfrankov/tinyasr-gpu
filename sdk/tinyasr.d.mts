@@ -67,6 +67,8 @@ export function prepareModel(language:string, options?:RequestOptions<ModelProgr
 export function forgetModel(language:string): Promise<void>;
 export class Transcriber {
   constructor(options?: {language?:string; backend?:Backend; cpuWorkers?:CpuWorkers});
+  /** Prepare saved speech and optionally speaker models. No weight downloads. Returns false if speech weights are missing. */
+  warmup(options?: {diarization?: boolean}): Promise<boolean>;
   transcribe(file:Blob, options?:TranscriptionOptions): Promise<Result>;
   close(): void;
 }

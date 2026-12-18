@@ -68,39 +68,101 @@ function assistants(language, count, limit) {
 }
 
 async function parallelCPU(audio, first, workers, emit, time) {
-  let block = first, inputError, pending = [];
-  const read = () => audio.next_window().catch(error => { inputError = error; });
-  while (block) {
-    // Queue one independent window ahead per worker. A longer window
-    // shouldn't leave the other workers waiting at a barrier.
-    const batchStart = stamp();
-    const next = [];
-    for (const submit of workers) {
-      const extra = await read();
-      if (!extra) break;
-      next.push(submit(extra));
-    }
-    // The shared decoder and voice model can continue while the primary
-    // CPU encoder is synchronous. Hold at most one extra batch.
-    if (next.length === workers.length) audio.prefetch?.(workers.length + 1);
-    for (const part of pending) emit(await part);
-    // Previous replies are in. Only calls in the new batch can overlap now.
-    time.retireBefore(batchStart);
-    emit(decode(await encode(block)));
-    pending = next;
-    if (pending.length < workers.length) break;
-    block = await read();
+  const lanes = workers.map(submit => ({ submit, busy:0 }));
+  const pending = [];
+  const limit = 2 * (workers.length + 1);
+  let error, end = false;
+  async function read() {
+    let block;
+    try { block = await audio.next_window(); }
+    catch (e) { error = e; }
+    end = !block;
+    return block;
   }
-  for (const part of pending) emit(await part);
-  if (inputError) throw inputError;
+  // Completion order is independent of file order. Only retire intervals
+  // that cannot overlap the oldest unpublished job.
+  function flush() {
+    while (pending[0]?.result) emit(pending.shift().result);
+    time.retireBefore(pending[0]?.submitted ?? stamp());
+  }
+  const tick = new MessageChannel();
+  try {
+    // A synchronous CPU pass blocks replies for hundreds of milliseconds.
+    // Let already requested features reach idle helpers before that pass.
+    // Never wait for a stalled read beyond this small startup budget.
+    if (audio.waitFor) await audio.waitFor(lanes.length, 24);
+    for (let block = first; block; block = await read()) {
+      while (pending.length >= limit) {
+        await pending[0].reply;
+        flush();
+      }
+      const primary = { submitted:stamp() };
+      pending.push(primary);
+      audio.prefetch?.(limit);
+      // Give each idle lane a job before assigning a second. The opening
+      // pass only uses buffered features. Bound out-of-order completions.
+      const depthLimit = block === first ? 1 : 2;
+      fill: for (let depth = 0; depth < depthLimit; depth++) {
+        for (const lane of lanes) {
+          if (pending.length >= limit || (block === first && !audio.buffered?.())) break fill;
+          if (lane.busy !== depth) continue;
+          const next = await read();
+          if (!next) break fill;
+          const job = { submitted:stamp() };
+          pending.push(job);
+          lane.busy++;
+          job.reply = lane.submit(next).then(result => {
+            lane.busy--;
+            job.result = result;
+          });
+        }
+      }
+      primary.result = decode(await encode(block));
+      flush();
+      if (end) break;
+      // A CPU encoder call is synchronous. Let replies posted during
+      // that call run before deciding which lanes have space again.
+      if (pending.length) {
+        await new Promise(resolve => {
+          tick.port1.onmessage = resolve;
+          tick.port2.postMessage(null);
+        });
+        flush();
+      }
+    }
+    while (pending.length) {
+      await pending[0].reply;
+      flush();
+    }
+    if (error) throw error;
+  } finally {
+    tick.port1.close();
+    tick.port2.close();
+  }
 }
 
-// Follow the first phrase with a screenful of text. Only this initial
-// batch is small. Overlap the remaining full batches with audio preparation.
-async function parallelGPU(audio, first, width, emit, time) {
-  audio.prefetch?.(width);
+const batchLimit = () => gpuWindowLimit(navigator.hardwareConcurrency, navigator.deviceMemory);
+
+// Start with a phrase, then a screenful. Grow while the decoder keeps
+// up. If less than half a batch arrived during inference, avoid making
+// the GPU and the reader wait for 96 windows of slow audio or video.
+async function parallelGPU(audio, first, emit, time, resumeCPU) {
+  audio.prefetch?.(searchWidth ?? batchLimit());
   const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
   if (early) emit(decode(await encode(first)));
+  // The opening paragraph uses the regular decoder. Let the reader see
+  // it before compiling and uploading the batched token search.
+  let setup = 0;
+  if (!searchWidth && engine.backend !== 'CPU') {
+    const start = performance.now();
+    searchWidth = await engine.prepare_search(decoder, batchLimit());
+    setup = performance.now() - start;
+  }
+  if (engine.backend === 'CPU') {
+    await resumeCPU(early ? [] : [first]);
+    return setup;
+  }
+  const width = searchWidth;
   let target = early ? Math.min(8, width) : width;
   let batch = early ? [] : [first];
   while (true) {
@@ -114,40 +176,36 @@ async function parallelGPU(audio, first, width, emit, time) {
     } catch (error) {
       inputError = error;
     }
-    target = width;
-    if (batch.length && engine.backend !== 'CPU') {
+    if (batch.length) {
       if (!done && !inputError) audio.prefetch?.(width);
       const start = stamp();
       const results = await engine.recognize(batch, decoder);
       const end = stamp();
+      const buffered = audio.buffered?.() ?? width;
+      target = Math.min(width, target * 3, buffered < target / 2 ? 48 : width);
       time.add(start, end);
       time.retireBefore(end);
-      batch = results ? [] : engine.take_pending();
+      // The failed submission committed no windows. Drain the original
+      // inputs before reading any more, including on a partial final batch.
+      if (!results) {
+        await resumeCPU(engine.take_pending(), done || Boolean(inputError));
+        if (inputError) throw inputError;
+        return setup;
+      }
+      batch = [];
       const actual = options();
       // The full GPU time applies to all windows just completed. Report
       // their combined duration even on the first event of this batch.
-      let remaining = results?.reduce((n, item) => n + item.samples, 0) ?? 0;
-      for (const item of results ?? []) {
+      let remaining = results.reduce((n, item) => n + item.samples, 0);
+      for (const item of results) {
         const {samples, levels, text, frames} = item;
         item.free();
         remaining -= samples;
         emit({samples, levels, text, frames, remaining}, actual);
       }
     }
-    // An automatic device change can happen during the first projection
-    // or after several encoder submissions. Nothing partial is published.
-    for (const window of batch) {
-      const part = decode(await encode(window));
-      emit(part);
-      time.retireBefore(part.decodeEnd);
-    }
     if (inputError) throw inputError;
-    if (done) return;
-    if (engine.backend === 'CPU') {
-      const window = await audio.next_window();
-      if (window) await pipelined(audio, window, emit, time);
-      return;
-    }
+    if (done) return setup;
   }
 }
 
@@ -181,6 +239,24 @@ async function pipelined(audio, first, emit, time) {
   }
 }
 
+async function loadSpeech(model, { language, backend, cpuWorkers }) {
+  engine = await TinyASR.load(model, language, backend);
+  if (engine.backend === 'CPU' && cpuWorkers > 1) cpuModel = model;
+  decoder = engine.take_decoder();
+  segmenter = new Intl.Segmenter(locale(language), { granularity: 'word' });
+}
+
+// If the file arrives while weights are being prepared, let its first
+// paragraph take priority over the optional batched token decoder.
+let waitingForFile = true;
+async function warmup(data) {
+  await init({ module_or_path: data.wasm });
+  await loadSpeech(data.model, data);
+  if (data.batch && waitingForFile && engine.backend !== 'CPU')
+    searchWidth = await engine.prepare_search(decoder, batchLimit());
+  self.postMessage({type:'warmed'});
+}
+
 async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts }) {
   if (!engine) await init({ module_or_path: wasm });
   const audio = audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
@@ -194,24 +270,22 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     const long = total >= 120 || (searchWidth > 1 && total > 16) ||
       (!Number.isFinite(total) && size >= 262144);
     if (long && backend !== 'cpu') audio.prefetch?.(16);
-    else audio.prefetch?.(1);
+    else audio.prefetch?.(workerCount(cpuWorkers, total));
+    const requestModel = cachedOnly => new Promise(resolve => {
+      port.onmessage = ({data}) => resolve(data && new Uint8Array(data));
+      port.postMessage({weights:true, cachedOnly});
+    });
     if (!engine) {
-      const model = await new Promise(resolve => {
-        port.onmessage = ({data}) => resolve(new Uint8Array(data));
-        port.postMessage({weights: true});
-      });
+      const model = await requestModel(false);
       self.postMessage({ type: 'loading' });
-      engine = await TinyASR.load(model, language, backend);
-      if (engine.backend === 'CPU' && cpuWorkers > 1) cpuModel = model;
-      decoder = engine.take_decoder();
-      segmenter = new Intl.Segmenter(locale(language), { granularity: 'word' });
+      await loadSpeech(model, { language, backend, cpuWorkers });
     }
-    if (engine.backend !== 'CPU' && long) {
-      const limit = gpuWindowLimit(navigator.hardwareConcurrency, navigator.deviceMemory);
-      searchWidth ??= await engine.prepare_search(decoder, limit);
+    async function cpuCount() {
+      const size = workerCount(cpuWorkers, total);
+      if (size > 1 && !helpers.length && !cpuModel) cpuModel = await requestModel(true);
+      return helpers.length || cpuModel ? size : 1;
     }
-    const width = engine.backend !== 'CPU' && long ? searchWidth : 1;
-    const active = (helpers.length || cpuModel) ? workerCount(cpuWorkers, total) : 1;
+    let active = engine.backend === 'CPU' ? await cpuCount() : 1;
     const count = backend => backend === 'CPU' ? active : 0;
     self.postMessage({ type:'ready', total, ...options(), cpuWorkers:count(engine.backend) });
     let samples = 0;
@@ -232,22 +306,28 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         cpuWorkers:count(actual.backend), ...actual },
         [levels.buffer]);
     }
-    if (active > 1) {
-      const lanes = assistants(language, active, cpuWorkers);
-      // Publish the first window while helpers start. Reading enough
-      // sound to fill every CPU lane can otherwise delay the first text.
-      audio.prefetch?.(active);
-      const head = decode(await encode(first));
-      emit(head);
-      time.retireBefore(head.decodeEnd);
-      const next = await audio.next_window();
-      if (next) await parallelCPU(audio, next, lanes, emit, time);
-    } else if (width > 1) {
-      await parallelGPU(audio, first, width, emit, time);
-    } else {
-      await pipelined(audio, first, emit, time);
+    function consume(input, start) {
+      if (active > 1) return parallelCPU(input, start, assistants(language, active, cpuWorkers), emit, time);
+      return pipelined(input, start, emit, time);
     }
-    const elapsedMs = performance.now() - started;
+    async function resumeCPU(pending, finished) {
+      const input = {
+        next_window: () => pending.length ? pending.shift() : finished ? undefined : audio.next_window(),
+        buffered: () => pending.length + (audio.buffered?.() ?? 0),
+        prefetch: finished ? undefined : audio.prefetch
+      };
+      const next = await input.next_window();
+      if (!next) return;
+      active = await cpuCount();
+      await consume(input, next);
+    }
+    let setup = 0;
+    if (engine.backend !== 'CPU' && long) {
+      setup = await parallelGPU(audio, first, emit, time, resumeCPU);
+    } else {
+      await consume(audio, first);
+    }
+    const elapsedMs = performance.now() - started - setup;
     self.postMessage({ type: 'complete', duration: samples / 16000, computeMs: time.ms,
       elapsedMs, ...options(), cpuWorkers:count(engine.backend) });
   } finally {
@@ -260,10 +340,15 @@ function fail(error) {
 }
 
 const tasks = new Map([
+  ['warmup', warmup],
   ['cpu-helper', assist], ['packets', packets], ['features', features],
   ['voice-model', voiceModel], ['voice-reader', readVoices]
 ]);
 self.onmessage = ({ data }) => {
+  if (data.type === 'activate') {
+    waitingForFile = false;
+    return;
+  }
   if (typeof globalThis.WebAssembly?.Suspending !== 'function' || typeof WebAssembly.promising !== 'function') {
     return fail(Error('Требуется браузер с поддержкой WebAssembly JSPI. Обновите браузер и повторите попытку.'));
   }

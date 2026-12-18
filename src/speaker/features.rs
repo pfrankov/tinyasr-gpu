@@ -1,5 +1,5 @@
 use super::{CROP, onnx::Tensors};
-use crate::fbank::Fbank;
+use crate::fbank::{Fbank, REVERSED};
 use wide::f32x4 as V;
 
 pub(super) const CLIP: usize = (CROP - 1) * 160;
@@ -52,10 +52,9 @@ impl Frontend {
             let mut im = [V::ZERO; 512];
             for (j, &w) in self.window.iter().enumerate() {
                 let t = group * 640 + j;
-                re[j.reverse_bits() >> (usize::BITS - 9)] =
-                    V::from([x[t], x[t + 160], x[t + 320], x[t + 480]]) * w;
+                re[REVERSED[j]] = V::from([x[t], x[t + 160], x[t + 320], x[t + 480]]) * w;
             }
-            self.fft.fft(&mut re, &mut im);
+            self.fft.real_fft(&mut re, &mut im);
             for i in 0..257 {
                 re[i] = re[i] * re[i] + im[i] * im[i];
             }

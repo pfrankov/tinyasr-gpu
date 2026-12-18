@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 
-// Both files contain plain identifiers and numbers. Keep the evidence for a
+// The files contain plain identifiers and numbers. Keep the evidence for a
 // run separate from the rounded display values in the report.
 async function rows(key, prefix = 'diarization') {
   const url = new URL('../docs/' + prefix + '-' + key + '.csv', import.meta.url);
@@ -14,6 +14,83 @@ async function rows(key, prefix = 'diarization') {
     return Object.fromEntries(fields.map((field, i) => [field, values[i]]));
   });
 }
+
+test('each browser comparison preserves the transcript, timing, turns and exported text', async () => {
+  const builds = new Map(), recordings = new Map(), groups = new Map();
+  for (const r of await rows('runs','web')) {
+    const group = [r.device,r.chrome,r.file,r.asr_backend,r.mode].join('/');
+    const counts = groups.get(group) ?? {before:0,after:0,expected:r.asr_backend==='CPU'?2:5};
+    counts[r.build==='optimized' ? 'after' : 'before']++;
+    groups.set(group,counts);
+    assert.match(r.module_sha256,/^[a-f0-9]{64}$/);
+    if (builds.has(r.build)) assert.equal(r.module_sha256,builds.get(r.build));
+    builds.set(r.build,r.module_sha256);
+    const digests = [r.input_sha256,r.text_sha256,r.timing_sha256];
+    if (r.mode==='joint') {
+      digests.push(r.turns_sha256);
+      assert.equal(r.asr_backend,r.voice_backend);
+      assert.equal(+r.speakers,r.language==='ru'?1:2);
+      assert.ok(+r.voice_compute_ms>0 && +r.voice_compute_ms<=+r.total_ms+1);
+      assert.ok(+r.first_voice_ms>0 && +r.first_voice_ms<=+r.total_ms+1);
+      assert.ok(+r.twenty_ms<=+r.asr_done_ms && +r.asr_done_ms<=+r.total_ms+1);
+      if (r.file.endsWith('.mp4')) {
+        assert.ok(Math.max(+r.first_voice_ms,+r.twenty_ms)<+r.soundtrack_ms);
+        assert.ok(+r.soundtrack_ms<=+r.total_ms+1);
+      }
+    }
+    for (const digest of digests) assert.match(digest,/^[a-f0-9]{64}$/);
+    if (recordings.has(group)) assert.deepEqual(digests,recordings.get(group));
+    recordings.set(group,digests);
+    assert.ok(+r.first_text_ms>0 && +r.first_text_ms<=+r.seven_ms && +r.seven_ms<=+r.twenty_ms);
+    assert.ok(+r.asr_compute_ms>0 && +r.asr_compute_ms<=+r.asr_elapsed_ms+1 && +r.asr_elapsed_ms<=+r.total_ms+1);
+    assert.ok(Math.abs(1000*r.audio_s/r.asr_compute_ms - r.model_realtime_x)<.002);
+  }
+  assert.equal(new Set(builds.values()).size,2);
+  assert.equal(groups.size,14);
+  for (const [key,{before,after,expected}] of groups) {
+    assert.equal(before,expected,key);
+    assert.equal(after,before,key);
+  }
+  const exports = new Map(), app = new Map();
+  for (const r of await rows('ui','web')) {
+    const key = [r.device,r.language,r.build,r.lead_ms,r.reused].join('/');
+    app.set(key,(app.get(key) ?? 0)+1);
+    assert.ok(+r.first_row_ms<=+r.seven_rows_ms && +r.seven_rows_ms<=+r.twenty_rows_ms);
+    assert.ok(+r.twenty_rows_ms<=+r.new_file_ms && +r.new_file_ms<=+r.finished_ms);
+    assert.ok(+r.focus_before_click_ms>=+r.lead_ms-1);
+    assert.match(r.txt_sha256,/^[a-f0-9]{64}$/);
+    if (exports.has(r.language)) assert.equal(r.txt_sha256,exports.get(r.language));
+    exports.set(r.language,r.txt_sha256);
+  }
+  assert.equal(exports.size,2);
+  assert.equal(app.size,32);
+  for (const count of app.values()) assert.equal(count,3);
+});
+
+test('search percentiles can be recomputed independently per browser and language', async () => {
+  const series = new Map();
+  for (const r of await rows('search','web')) {
+    const key = [r.device,r.chrome,r.language,r.build,r.series].join('/');
+    const prior = series.get(key);
+    assert.equal(+r.rank,prior ? +prior.rank+1 : 1);
+    assert.ok(+r.latency_ms>0 && (!prior || +r.latency_ms>=+prior.latency_ms));
+    series.set(key,r);
+  }
+  assert.equal(series.size,16);
+  for (const r of series.values()) assert.equal(+r.rank,r.language==='ru'?95:90);
+  const restarts = new Map();
+  for (const r of await rows('search-start','web')) {
+    const key = [r.device,r.chrome,r.language,r.build,r.series].join('/');
+    assert.ok(series.has(key));
+    assert.ok(+r.latency_ms>0 && +r.focus_ms>=+r.lead_ms-1);
+    assert.equal(r.first_hit,r.language==='ru'?'57:56':'12:38');
+    const leads = restarts.get(key) ?? [];
+    leads.push(+r.lead_ms);
+    restarts.set(key,leads);
+  }
+  assert.equal(restarts.size,series.size);
+  for (const leads of restarts.values()) assert.deepEqual(leads,[0,300,300,0,0,300]);
+});
 
 test('joint processing starts on partial audio and reproduces the reference speaker intervals', async () => {
   const baseline = new Map(

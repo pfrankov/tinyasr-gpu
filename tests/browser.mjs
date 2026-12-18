@@ -76,7 +76,7 @@ async function repeated(page, backend, count) {
   await page.locator('#fixture').setInputFiles('tests/fixtures/ru.wav');
   return page.evaluate(async ({backend,count})=>{
     const {Transcriber}=await import('./transcriber.js');
-    const model=new Transcriber({backend});
+    const model=new Transcriber({backend,cpuWorkers:2});
     try {
       // Repeat the repository's mono PCM16 fixture without changing its rate.
       const wave = new Uint8Array(await document.getElementById('fixture').files[0].arrayBuffer());
@@ -87,6 +87,7 @@ async function repeated(page, backend, count) {
       view.setUint32(40,size,true);
       const file = new Blob([header,...Array(count).fill(wave.subarray(44))],{type:'audio/wav'});
       const result = await model.transcribe(file);
+      if (backend==='auto' && count===25) result.repeat = await model.transcribe(file);
       return result;
     } finally {model.close();}
   },{backend,count});
@@ -145,6 +146,10 @@ async function lossTest(inBatch=false) {
     const words = text => text.toLowerCase().match(/\p{L}+/gu);
     assert.deepEqual(words(result.text),Array(count).fill(words(EXPECTED)).flat());
     if (inBatch) {
+      assert.equal(result.cpuWorkers,2);
+      assert.equal(result.repeat.cpuWorkers,2);
+      assert.equal(result.repeat.backend,'CPU');
+      assert.deepEqual(result.repeat.segments,uninterrupted.segments);
       assert.deepEqual(result.segments.map(s=>s.words),uninterrupted.segments.map(s=>s.words));
       await assert.rejects(repeated(page,'webgpu',count),/GPU|[Dd]evice|[Bb]uffer|[Mm]ap/);
     }

@@ -35,6 +35,15 @@ try {
         const {unpack}=await import('./weights.js');
         if (archive.size!==pack.gzipSize) throw Error('Unexpected archive size');
         const model=await unpack(pack,new Uint8Array(await archive.arrayBuffer()));
+        if (lang==='ru') {
+          // A direct WASM caller can bypass the JavaScript cache and loader.
+          // Still reject a damaged tensor before reading any model metadata.
+          model[model.length-1] ^= 1;
+          const rejected = await TinyASR.load(model,lang,'webgpu').then(
+            e=>{ e.free(); return false; }, e=>e.message.includes('SHA-256'));
+          if (!rejected) throw Error('Missing WASM digest check');
+          model[model.length-1] ^= 1;
+        }
         const engine=await TinyASR.load(model,lang,'webgpu');
         const decoder=engine.take_decoder();
         const width=await engine.prepare_search(decoder,96);
@@ -70,8 +79,7 @@ try {
           expected.push({samples,levels:[...levels],text,frames:[...decoder.take_frames()]});
         }
         const batches=[inputs,inputs.slice(1,3)];
-        // The first four full encoder groups exercise both projections on
-        // devices with timestamp queries. End on a partial group.
+        // Exercise multiple full encoder groups and end on a partial group.
         if (['ru','am','es'].includes(lang)) {
           batches.push(Array.from({length:width-1},(_,i)=>inputs[i%inputs.length]));
         }

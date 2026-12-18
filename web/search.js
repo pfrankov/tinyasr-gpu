@@ -31,6 +31,7 @@ export function createSearch(update) {
 
   function fail(state) {
     if (job !== state) return;
+    if (!latest) return close();
     close();
     failed = true;
     update({type:'error'});
@@ -41,7 +42,11 @@ export function createSearch(update) {
     if (!job?.worker || job.busy || !latest) return;
     const { rows, term } = latest;
     const from = job.rows === rows ? job.count : 0;
-    const paragraphs = rows.slice(from).map(row => row.text);
+    // Regrouping creates a new timeline. Refer to unchanged paragraphs
+    // by their old positions instead of encoding the same speech again.
+    const prior = from === 0 && job.count
+      ? new Map(job.rows.slice(0, job.count).map((row, i) => [row.text, i])) : null;
+    const paragraphs = rows.slice(from).map(row => prior?.get(row.text) ?? row.text);
     const excluded = [];
     for (let i = 0; i < rows.length; i++) if (rows[i].matched) excluded.push(i);
     job.rows = rows;
@@ -51,14 +56,23 @@ export function createSearch(update) {
     job.worker.postMessage({ term, from, paragraphs, excluded });
   }
 
-  async function open(model) {
+  async function open(model, focused) {
     timer = null;
     const state = job = { controller:new AbortController() };
     const {signal} = state.controller;
     try {
+      // A focus gesture can overlap verification and indexing with typing.
+      // Even a partially evicted model must not initiate a download here.
+      const cached = focused && await loadFiles(model.files, signal, undefined, {cachedOnly:true});
+      if (signal.aborted) return;
+      if (cached && cached.some(file => !file)) {
+        job = null;
+        if (latest) request(model, latest.term, latest.rows, {immediate:latest.immediate});
+        return;
+      }
       const [source, [weights, tokenizer]] = await Promise.all([
         workerSource ?? bytes('search-worker.js', signal),
-        loadFiles(model.files, signal, data => update(data))
+        cached || loadFiles(model.files, signal, data => update(data))
       ]);
       if (signal.aborted) return;
       workerSource = source;
@@ -71,13 +85,18 @@ export function createSearch(update) {
         // Edits or regrouping invalidate an answer. Appends do not: publish
         // the searched prefix even if ASR produces text faster than we index.
         if (latest.rows !== state.rows || latest.term !== state.term) return send();
-        if (state.count < latest.rows.length) timer = setTimeout(send, 160);
+        if (state.count < latest.rows.length) timer = setTimeout(send, 32);
         else idle = setTimeout(close, 60000);
         update({type:'ready', rows:data.rows});
       };
-      // The verified arrays may double as the session cache when persistent
-      // storage is unavailable. Leave those buffers intact.
-      worker.postMessage({weights, tokenizer});
+      const paragraphs = latest ? [] : focused.map(row => row.text);
+      worker.postMessage({weights, tokenizer, paragraphs}, [weights.buffer, tokenizer.buffer]);
+      if (!latest) {
+        state.rows = focused;
+        state.count = paragraphs.length;
+        idle = setTimeout(close, 60000);
+        return;
+      }
       update({type:'indexing'});
       send();
     } catch {
@@ -85,17 +104,25 @@ export function createSearch(update) {
     }
   }
 
-  function request(model, term, rows, append = false) {
+  function prepare(model, rows) {
+    if (model && rows.length && !failed && !timer && !job) open(model, rows);
+  }
+
+  function request(model, term, rows, {append = false, immediate = false} = {}) {
     clearTimeout(idle);
     if (failed) return update({type:'error'});
-    latest = { term, rows };
+    latest = { term, rows, immediate };
     if (!job) {
-      if (append && timer) return;
-      clearTimeout(timer);
-      // Debounce network access only. Key lookups are cheap and let a
-      // verified cache rebuild the index immediately after Clear or idle.
-      const delay = timer = setTimeout(() => open(model), 200);
+      // A paste or committed phrase is ready now. For single keystrokes
+      // allow one short cancellation window starting at the first eligible
+      // prefix. A longer phrase must not keep pushing that deadline back.
+      if (timer && !immediate) return;
       update({type:'waiting'});
+      if (immediate) {
+        clearTimeout(timer);
+        return open(model);
+      }
+      const delay = timer = setTimeout(() => open(model), 120);
       cachedSearchFiles(model).then(count => {
         if (timer !== delay || count !== model.files.length) return;
         clearTimeout(timer);
@@ -103,7 +130,7 @@ export function createSearch(update) {
       });
     } else if (job.worker && !job.busy) {
       // Batch newly arriving ASR windows. A user edit never waits for them.
-      if (append) timer ??= setTimeout(send, 160);
+      if (append) timer ??= setTimeout(send, 32);
       else {
         clearTimeout(timer);
         send();
@@ -111,5 +138,5 @@ export function createSearch(update) {
     }
   }
 
-  return { request, close };
+  return { request, prepare, close };
 }

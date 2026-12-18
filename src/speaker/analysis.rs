@@ -101,7 +101,7 @@ impl Engine {
         if let Some(gpu) = &self.gpu {
             // Embedding crops are batched independently below. The number
             // of active voices per window varies from zero to three.
-            return gpu.speaker_limit(&self.models.segment).min(LIMIT);
+            return gpu.speaker_limit(&self.models.segment);
         }
         1
     }
@@ -113,23 +113,13 @@ impl Engine {
             &self.models.segment
         };
         let len = plan.steps[0].x.len();
-        let mut results = Vec::new();
-        #[cfg(not(feature = "gpu"))]
-        let rest = input;
+        if input.is_empty() {
+            return Ok(Vec::new());
+        }
         #[cfg(feature = "gpu")]
-        let mut rest = input;
-        #[cfg(feature = "gpu")]
-        while let Some(gpu) = self.gpu.as_mut() {
-            if rest.is_empty() {
-                break;
-            }
-            let count = gpu.speaker_limit(plan).min(rest.len() / len);
-            let (batch, more) = rest.split_at(count * len);
-            match crate::gpu::bounded(gpu.infer_speakers(plan, batch, count)).await {
-                Ok(out) => {
-                    results.extend(out);
-                    rest = more;
-                }
+        if let Some(gpu) = self.gpu.as_mut() {
+            match crate::gpu::bounded(gpu.infer_speakers(plan, input)).await {
+                Ok(out) => return Ok(out),
                 Err(e) if self.automatic => {
                     self.fallback = Some(e);
                     self.gpu = None;
@@ -137,7 +127,8 @@ impl Engine {
                 Err(e) => return Err(e),
             }
         }
-        for row in rest.chunks_exact(len) {
+        let mut results = Vec::with_capacity(input.len() / len * plan.output().len());
+        for row in input.chunks_exact(len) {
             results.extend(self.scratch.run(plan, &self.models.weights, row));
         }
         Ok(results)
@@ -148,32 +139,54 @@ impl Engine {
             || pcm.len() > LIMIT * SAMPLES
             || !pcm.len().is_multiple_of(SAMPLES)
             || !(1..=SAMPLES).contains(&last)
-            || pcm.iter().any(|v| !v.is_finite())
+            || !crate::audio::finite(pcm)
         {
             return Err("Invalid speaker audio batch".into());
         }
         let n = pcm.len() / SAMPLES;
-        let mut x = pcm.to_vec();
-        for chunk in x.as_chunks_mut::<SAMPLES>().0 {
-            self.models.normalize(chunk);
-        }
-        let scores = self.infer(false, &x).await?;
-        drop(x);
         let mut observed = Observations {
             activity: vec![0; n * FRAMES],
             support: vec![0; n * 3],
             vectors: vec![0.; n * 3 * DIM],
         };
+        // The silence decision uses the original samples and the valid
+        // length, before normalization or padding. Leave their timeline
+        // slots intact, but keep them out of both neural networks.
+        let active: Vec<_> = pcm
+            .as_chunks::<SAMPLES>()
+            .0
+            .iter()
+            .enumerate()
+            .filter_map(|(i, audio)| {
+                let valid = if i + 1 == n { last } else { SAMPLES };
+                audio[..valid]
+                    .iter()
+                    .any(|v| v.abs() > 1e-6)
+                    .then_some((i, audio, valid))
+            })
+            .collect();
+        if active.is_empty() {
+            return Ok(observed);
+        }
+        let mut x = Vec::with_capacity(active.len() * SAMPLES);
+        let (bulk, tail) = active.as_chunks::<4>();
+        for group in bulk {
+            self.models
+                .normalize(group.map(|(_, audio, _)| audio), &mut x);
+        }
+        for &(_, audio, _) in tail {
+            self.models.normalize([audio], &mut x);
+        }
+        let scores = self.infer(false, &x).await?;
+        drop(x);
         let mut selected = Vec::new();
         let mut clip = Vec::with_capacity(CLIP + HOP);
-        let mut crops = Vec::new();
-        for (i, audio) in pcm.as_chunks::<SAMPLES>().0.iter().enumerate() {
-            let valid = if i + 1 == n { last } else { SAMPLES };
-            if !audio[..valid].iter().any(|v| v.abs() > 1e-6) {
-                continue;
-            }
+        let mut crops = Vec::with_capacity(active.len() * CROP * 80);
+        for ((i, audio, valid), values) in active
+            .into_iter()
+            .zip(scores.as_chunks::<{ FRAMES * 8 }>().0)
+        {
             let labels = &mut observed.activity[i * FRAMES..][..FRAMES];
-            let values = &scores[i * FRAMES * 8..][..FRAMES * 8];
             for (f, (dst, row)) in labels.iter_mut().zip(values.as_chunks::<8>().0).enumerate() {
                 if FIRST + f * HOP + HOP / 2 >= valid {
                     break;

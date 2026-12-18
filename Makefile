@@ -86,6 +86,7 @@ test-web: standalone
 test-gpu: web
 	TINYASR_MODELS_DIR="$${TINYASR_MODELS_DIR:-.cache}" node tests/gpu-flow.mjs
 	node tests/gpu-batch.mjs
+	node tests/speaker-batch.mjs
 
 test-speakers: standalone
 	node tests/streaming.mjs

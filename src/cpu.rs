@@ -30,8 +30,12 @@ static HALF: std::sync::LazyLock<Vec<f32>> = std::sync::LazyLock::new(|| {
         .collect()
 });
 
+// Two rows leave room for the input and 16-column weight panel alongside
+// eight SIMD accumulators in a browser JIT. Native compilers can tile wider.
+const GEMM_ROWS: usize = if cfg!(target_arch = "wasm32") { 2 } else { 4 };
+
 #[inline]
-pub(crate) fn gemm<const M: usize, const V: usize>(
+fn gemm<const M: usize, const V: usize>(
     x: &[f32],
     stride: usize,
     w: &[[impl Copy + Into<f32x4>; V]],
@@ -57,6 +61,56 @@ pub(crate) fn gemm<const M: usize, const V: usize>(
     }
 }
 
+// Reuse each contiguous column panel for all output rows, including
+// the time-weighted value matrix in self attention.
+pub(crate) fn project<const V: usize>(
+    x: &[f32],
+    stride: usize,
+    panel: &[[impl Copy + Into<f32x4>; V]],
+    bias: [f32x4; V],
+    dst: &mut [f32],
+    n: usize,
+) {
+    let rows = dst.len().div_ceil(n);
+    let mut i = 0;
+    while i + GEMM_ROWS <= rows {
+        gemm::<GEMM_ROWS, V>(&x[i * stride..], stride, panel, bias, &mut dst[i * n..], n);
+        i += GEMM_ROWS;
+    }
+    while i < rows {
+        gemm::<1, V>(&x[i * stride..], stride, panel, bias, &mut dst[i * n..], n);
+        i += 1;
+    }
+}
+
+fn mix<const V: usize>(
+    values: &[f32],
+    weights: &[f32],
+    stride: usize,
+    output: &mut [f32],
+    n: usize,
+    heads: usize,
+) {
+    let m = output.len() / n;
+    let d = n / heads;
+    let mut panel = Vec::with_capacity(m);
+    for j in (0..n).step_by(4 * V) {
+        let head = j / d;
+        panel.clear();
+        for row in values.chunks_exact(n) {
+            panel.push(std::array::from_fn::<_, V, _>(|v| load(&row[j + v * 4..])));
+        }
+        project(
+            &weights[head * m * stride..],
+            stride,
+            &panel,
+            [f32x4::ZERO; V],
+            &mut output[j..],
+            n,
+        );
+    }
+}
+
 // Unpack a narrow panel, immediately use it for every time row, then reuse
 // those same bytes. The largest projection needs only 152 KiB of scratch.
 fn linear<const V: usize>(x: &[f32], w: &[u16], bias: &[f32], dst: &mut [f32], k: usize, n: usize) {
@@ -69,15 +123,7 @@ fn linear<const V: usize>(x: &[f32], w: &[u16], bias: &[f32], dst: &mut [f32], k
             }
         }
         let b = std::array::from_fn::<_, V, _>(|v| load(&bias[j + v * 4..]));
-        let mut i = 0;
-        while (i + 4) * n <= dst.len() {
-            gemm::<4, V>(&x[i * k..], k, &panel, b, &mut dst[i * n + j..], n);
-            i += 4;
-        }
-        while i * n < dst.len() {
-            gemm::<1, V>(&x[i * k..], k, &panel, b, &mut dst[i * n + j..], n);
-            i += 1;
-        }
+        project(x, k, &panel, b, &mut dst[j..], n);
     }
 }
 
@@ -138,6 +184,39 @@ fn add_tap(y: &mut [f32], x: &[f32], w: &[f32]) {
     {
         let z = load(dst) + load(src) * load(tap);
         dst.copy_from_slice(z.as_array());
+    }
+}
+
+// Hoist the repeated query loads out of the inner time loop. The two
+// architectures apply the relative position at different points in the
+// dot product, so retain their exact accumulation order.
+fn scores<const N: usize>(step: &Step, heads: usize, x: &[f32], pos: &[f32], out: &mut [f32]) {
+    let (time, k) = (step.x.rows, step.x.cols);
+    let width = 4 * N;
+    for (r, row) in out.chunks_exact_mut(step.out.cols).enumerate() {
+        let (head, i) = (r / time, r % time);
+        let q = &x[i * k + head * width..];
+        let query = std::array::from_fn::<_, N, _>(|b| load(&q[4 * b..]));
+        let pq = load(&x[i * k + heads * 2 * width + head * 4..]);
+        let offset = ((POS_CENTER - i) * heads + head) * 4;
+        let relative = pos[offset..].as_chunks::<4>().0.iter().step_by(heads);
+        let start = (heads + head) * width;
+        for ((score, keys), p) in row[..time].iter_mut().zip(x.chunks_exact(k)).zip(relative) {
+            let loc = pq * f32x4::from(*p);
+            let mut sum = if N == 8 { loc } else { f32x4::ZERO };
+            for (q, values) in query
+                .iter()
+                .zip(keys[start..start + width].as_chunks::<4>().0)
+            {
+                sum += *q * f32x4::from(*values);
+            }
+            if N == 12 {
+                sum = loc + sum * f32x4::splat(48_f32.sqrt().recip());
+            }
+            *score = sum.reduce_add();
+        }
+        softmax(&mut row[..time]);
+        row[time..].fill(0.);
     }
 }
 
@@ -251,45 +330,24 @@ fn execute(step: &Step, slots: &[Vec<f32>], out: &mut [f32], weights: &Weights) 
                 }
             }
         }
-        Op::Scores { positions, heads } => {
-            let time = step.x.rows;
-            let qd = (k / heads - 4) / 2;
-            for (r, row) in out.chunks_exact_mut(n).enumerate() {
-                let (head, i) = (r / time, r % time);
-                let q = &x[i * k + head * qd..];
-                let pq = load(&x[i * k + heads * 2 * qd + head * 4..]);
-                for (j, score) in row[..time].iter_mut().enumerate() {
-                    let key = &x[j * k + (heads + head) * qd..];
-                    let pos = positions + ((POS_CENTER + j - i) * heads + head) * 4;
-                    let mut s = load(&w[pos..]) * pq;
-                    if qd == 32 {
-                        for b in 0..8 {
-                            s += load(&q[b * 4..]) * load(&key[b * 4..]);
-                        }
-                    } else {
-                        let mut content = f32x4::ZERO;
-                        for b in 0..12 {
-                            content += load(&q[b * 4..]) * load(&key[b * 4..]);
-                        }
-                        s += content * f32x4::splat(48_f32.sqrt().recip());
-                    }
-                    *score = s.reduce_add();
-                }
-                softmax(&mut row[..time]);
-                row[time..].fill(0.);
-            }
-        }
+        Op::Scores { positions, heads } => match (k / heads - 4) / 2 {
+            32 => scores::<8>(step, heads, x, &w[positions..], out),
+            48 => scores::<12>(step, heads, x, &w[positions..], out),
+            _ => unreachable!("invalid attention width"),
+        },
         Op::Mix { heads, nonlinear } => {
             let d = n / heads;
-            out.fill(0.);
-            for (i, row) in out.chunks_exact_mut(n).enumerate() {
-                for (h, part) in row.chunks_exact_mut(d).enumerate() {
-                    let at = (h * m + i) * step.y.cols;
-                    for (j, &a) in y[at..at + m].iter().enumerate() {
-                        add_scaled(part, &x[j * n + h * d..], a);
-                    }
-                }
-                if nonlinear {
+            if d.is_multiple_of(16) {
+                mix::<4>(x, y, step.y.cols, out, n, heads);
+            } else if d.is_multiple_of(12) {
+                mix::<3>(x, y, step.y.cols, out, n, heads);
+            } else if d.is_multiple_of(8) {
+                mix::<2>(x, y, step.y.cols, out, n, heads);
+            } else {
+                mix::<1>(x, y, step.y.cols, out, n, heads);
+            }
+            if nonlinear {
+                for (i, row) in out.chunks_exact_mut(n).enumerate() {
                     for (v, w) in row.iter_mut().zip(&z[(3 * i + 2) * n..]) {
                         *v *= w;
                     }
@@ -442,6 +500,58 @@ fn execute(step: &Step, slots: &[Vec<f32>], out: &mut [f32], weights: &Weights) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::Tensor;
+
+    #[test]
+    fn attention_keeps_heads_separate_and_ignores_score_padding() {
+        let (time, heads, stride) = (7, 3, 8);
+        for width in [4, 8, 12, 16, 48, 64] {
+            let cols = heads * width;
+            let values: Vec<_> = (0..time * cols).map(|i| (i as f32 * 0.1).sin()).collect();
+            let mut weights: Vec<_> = (0..heads * time * stride)
+                .map(|i| (i as f32 * 0.3).cos())
+                .collect();
+            for row in weights.chunks_exact_mut(stride) {
+                row[time] = f32::NAN;
+            }
+            let out = Tensor {
+                id: 2,
+                rows: time,
+                cols,
+            };
+            let step = Step {
+                op: Op::Mix {
+                    heads,
+                    nonlinear: false,
+                },
+                x: Tensor { id: 0, ..out },
+                y: Tensor {
+                    id: 1,
+                    rows: time * heads,
+                    cols: stride,
+                },
+                z: Tensor::default(),
+                out,
+            };
+            let slots = [values, weights];
+            let unused = Weights {
+                constants: vec![],
+                packed: vec![],
+                index: Default::default(),
+            };
+            let mut result = vec![f32::NAN; out.len()];
+            execute(&step, &slots, &mut result, &unused);
+            for (i, row) in result.chunks_exact(cols).enumerate() {
+                for (j, &v) in row.iter().enumerate() {
+                    let at = (j / width * time + i) * stride;
+                    let expected =
+                        (0..time).fold(0., |s, t| s + slots[0][t * cols + j] * slots[1][at + t]);
+                    assert_eq!(v, expected);
+                }
+            }
+        }
+    }
+
     #[test]
     fn activation_error_is_bounded_including_tails() {
         for j in -50_000..=50_000 {

@@ -45,12 +45,24 @@ test('signed int8 and binary sign + per-token norm produce unit vectors without 
   const {encode, alignment} = staticEncoder(signed,vocab);
   assert.deepEqual([...encode('a b').vector], [...new Float32Array([.6,-.8])]);
   assert.deepEqual([...encode('xyz').vector],[0,0]);
-  assert.equal(alignment([0,1],[1],new Map()),4/7);
+  assert.equal(alignment([0,1],[1]),4/7);
   const binary = fixture({norms:{data_offsets:[0,8]},packed_signs:{shape:[2,1],data_offsets:[8,10]}},
     Buffer.from(new Float32Array([2,1]).buffer),new Uint8Array([0x80,0x40]));
   const vector = staticEncoder(binary,vocab).encode('a b').vector;
   const expected = [1,-1,-3,-3,-3,-3,-3,-3].map(n=>n/Math.sqrt(56));
   vector.forEach((x,i) => assert.ok(Math.abs(x-expected[i])<1e-6));
+});
+
+test('overwriting a token-pair cache slot cannot change a semantic match', () => {
+  const rows = 16385;
+  const weights = new Uint8Array(2 * rows);
+  weights[0] = weights[2] = weights[2 * (rows - 1) + 1] = 1;
+  const signed = fixture({embeddings:{shape:[rows,2],data_offsets:[0,weights.length]}},weights);
+  const {alignment} = staticEncoder(signed, vocab);
+  // The two document IDs differ only above the low 14 index bits.
+  assert.equal(alignment([1],[0]),1);
+  assert.equal(alignment([1],[16384]),0);
+  assert.equal(alignment([1],[0]),1);
 });
 
 test('all strong matches stay chronological, excluding literal paragraphs and weak scores', () => {

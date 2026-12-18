@@ -4,6 +4,14 @@ const system = matchMedia('(prefers-color-scheme: dark)');
 const root = document.documentElement;
 const radios = document.querySelectorAll('[name="theme"]');
 
+// Change the page layout only when switching screens. A selector looking
+// for hidden descendants of the root also runs when search controls change.
+export function showResult(visible) {
+  root.classList.toggle('has-result', visible);
+  document.getElementById('choose').hidden = visible;
+  document.getElementById('result').hidden = !visible;
+}
+
 // Lights in the sample thumbnail on the opening page.
 function drawNight() {
   let seed = 557;

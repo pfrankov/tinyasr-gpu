@@ -3,6 +3,12 @@
 use super::{CROP, SAMPLES, onnx::Tensors};
 use crate::graph::{Plan, Step, Tensor};
 
+// The attention input is bounded by tanh. Some trained coefficients and
+// activations are both around 1e-20. Their products can be subnormal and
+// very slow on x86. Move this projection up by 32 binary exponents, then
+// undo the shift once per logit before softmax. No channels are pruned.
+pub(crate) const LOGIT_SCALE: f32 = (1u64 << 32) as f32;
+
 #[derive(Clone, Copy, Debug)]
 #[repr(u32)]
 pub(crate) enum Act {
@@ -315,7 +321,11 @@ pub(super) fn embedding(t: &Tensors, weights: &mut Vec<f32>) -> Result<Plan<Op>>
     let gain = g.keep(&scale);
     let bias = g.keep(&offset);
     let attention = g.push(Op::Attention { gain, bias }, [frames, ctx], x.rows, 128);
+    let start = g.weights.len();
     let scores = g.dense(attention, t, 22, 3072, Act::Plain)?;
+    for coefficient in &mut g.weights[start..] {
+        *coefficient *= LOGIT_SCALE;
+    }
     let features = g.push(Op::Weighted, [x, scores], 1, 6144);
     g.dense(features, t, 24, 192, Act::Plain)?;
     Ok(Plan::layout(input, g.steps, 0, |_| false))

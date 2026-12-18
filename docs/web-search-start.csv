@@ -1,0 +1,97 @@
+device,chrome,language,build,series,run,lead_ms,focus_ms,latency_ms,first_hit
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,1,0,0.3,66,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,2,300,302.4,78.2,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,3,300,303,79.4,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,4,0,0.2,53.5,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,5,0,0.3,53.7,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,1,6,300,302.7,77.9,57:56
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,1,0,0.3,27,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,2,300,303.3,40,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,3,300,302.5,60,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,4,0,0.4,28,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,5,0,0.1,26.7,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,1,6,300,303.1,51.6,12:38
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,1,0,0.4,51.4,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,2,300,300.5,14.1,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,3,300,302.7,9.1,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,4,0,0.3,55,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,5,0,0.3,46,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,2,6,300,303.1,7.1,57:56
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,1,0,0.3,22.5,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,2,300,300.9,16.2,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,3,300,301.4,11.3,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,4,0,0.5,23.9,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,5,0,0.4,22,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,2,6,300,303,14.2,12:38
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,1,0,0.4,51.6,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,2,300,302,12.4,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,3,300,302.9,10.5,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,4,0,0.4,52.7,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,5,0,0.3,46.3,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,optimized,3,6,300,303,14.2,57:56
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,1,0,0.4,24.9,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,2,300,301.3,14.4,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,3,300,302.7,10.9,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,4,0,0.5,22.9,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,5,0,0.3,22.7,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,optimized,3,6,300,303.1,11.3,12:38
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,1,0,0.3,61.3,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,2,300,302.1,81.4,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,3,300,303.2,75.3,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,4,0,0.2,53.1,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,5,0,0.3,54.1,57:56
+MacBook Pro M4 Pro,159.0.8154.110,ru,02712be,4,6,300,302.7,79.2,57:56
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,1,0,0.3,27.7,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,2,300,302.7,36,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,3,300,303.1,47.7,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,4,0,0.3,28.6,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,5,0,0.3,33.2,12:38
+MacBook Pro M4 Pro,159.0.8154.110,en,02712be,4,6,300,302.9,35.4,12:38
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,1,0,0.6,104.3,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,2,300,307.4,104.9,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,3,300,309.9,113.7,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,4,0,0.4,104.2,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,5,0,0.4,111.2,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,1,6,300,309.1,114.9,57:56
+Windows RTX 4090,158.0.8127.36,en,02712be,1,1,0,0.4,58.6,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,1,2,300,302.6,60,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,1,3,300,307.7,58.5,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,1,4,0,0.4,64.7,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,1,5,0,0.3,61.4,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,1,6,300,310.2,59.5,12:38
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,1,0,0.8,83.9,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,2,300,312.6,7,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,3,300,301,6.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,4,0,0.7,86.1,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,5,0,0.5,84.3,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,2,6,300,312,6.5,57:56
+Windows RTX 4090,158.0.8127.36,en,optimized,2,1,0,0.8,45.4,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,2,2,300,308.1,8.1,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,2,3,300,315.7,7.4,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,2,4,0,0.8,39.9,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,2,5,0,0.9,39.6,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,2,6,300,314.5,7.7,12:38
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,1,0,0.7,87.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,2,300,309.2,6.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,3,300,302,6.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,4,0,0.6,91.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,5,0,0.6,83.2,57:56
+Windows RTX 4090,158.0.8127.36,ru,optimized,3,6,300,311.5,7.1,57:56
+Windows RTX 4090,158.0.8127.36,en,optimized,3,1,0,1,40.2,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,3,2,300,312.2,7.1,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,3,3,300,301.5,7,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,3,4,0,0.7,41.6,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,3,5,0,0.8,39.4,12:38
+Windows RTX 4090,158.0.8127.36,en,optimized,3,6,300,314.6,7.3,12:38
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,1,0,0.3,118.8,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,2,300,305.8,104.2,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,3,300,309.8,104,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,4,0,0.4,103.5,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,5,0,0.5,119.5,57:56
+Windows RTX 4090,158.0.8127.36,ru,02712be,4,6,300,311.6,107.4,57:56
+Windows RTX 4090,158.0.8127.36,en,02712be,4,1,0,0.6,60.2,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,4,2,300,304.5,69.1,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,4,3,300,312.7,59.8,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,4,4,0,0.4,56.1,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,4,5,0,0.4,56.5,12:38
+Windows RTX 4090,158.0.8127.36,en,02712be,4,6,300,310.6,59.4,12:38

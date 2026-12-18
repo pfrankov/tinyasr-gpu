@@ -9,6 +9,18 @@ const LEN: usize = 400;
 const SHIFT: usize = 160;
 const FFT: usize = 512;
 
+// Both front ends use the same 400 real samples, zero padded to 512.
+// WASM has no single instruction for reversing a word's bits.
+pub(crate) const REVERSED: [usize; LEN] = {
+    let mut positions = [0; LEN];
+    let mut i = 0;
+    while i < LEN {
+        positions[i] = i.reverse_bits() >> (usize::BITS - FFT.ilog2());
+        i += 1;
+    }
+    positions
+};
+
 struct Mel {
     first: usize,
     w: Vec<f32>,
@@ -108,11 +120,11 @@ impl Fbank {
         let mut im = [f32x4::ZERO; FFT];
         for (j, &weight) in self.window.iter().enumerate() {
             let v = sample(j) - mean;
-            let dst = j.reverse_bits() >> (usize::BITS - FFT.ilog2());
+            let dst = REVERSED[j];
             re[dst] = (v - f32x4::splat(0.97) * prev) * f32x4::splat(weight);
             prev = v;
         }
-        self.fft(&mut re, &mut im);
+        self.real_fft(&mut re, &mut im);
         for i in 0..FFT / 2 {
             re[i] = re[i] * re[i] + im[i] * im[i];
         }
@@ -135,23 +147,51 @@ impl Fbank {
         out
     }
 
-    pub(crate) fn fft(&self, re: &mut [f32x4; FFT], im: &mut [f32x4; FFT]) {
-        let mut len = 2;
-        while len <= FFT {
-            let step = FFT / len;
-            for s in (0..FFT).step_by(len) {
-                for k in 0..len / 2 {
-                    let (c, d) = self.tw[k * step];
-                    let (c, d) = (f32x4::splat(c), f32x4::splat(d));
-                    let (a, b) = (s + k, s + k + len / 2);
-                    let (xr, xi) = (re[b] * c - im[b] * d, re[b] * d + im[b] * c);
-                    re[b] = re[a] - xr;
-                    im[b] = im[a] - xi;
-                    re[a] += xr;
-                    im[a] += xi;
+    // Only bins 0 through Nyquist have consumers. Combining the first
+    // two stages avoids complex arithmetic on the known-zero imaginary
+    // input. Keep even the small cosine of pi/2 from the original table.
+    pub(crate) fn real_fft(&self, re: &mut [f32x4; FFT], im: &mut [f32x4; FFT]) {
+        let (cos, sin) = self.tw[FFT / 4];
+        for (r, i) in re
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(im.as_chunks_mut::<4>().0)
+        {
+            let (a, b) = (r[0] + r[1], r[0] - r[1]);
+            let (c, d) = (r[2] + r[3], r[2] - r[3]);
+            *r = [a + c, b + d * cos, a - c, b - d * cos];
+            i[1] = d * sin;
+            i[3] = -i[1];
+        }
+        self.stage::<8>(re, im);
+        self.stage::<16>(re, im);
+        self.stage::<32>(re, im);
+        self.stage::<64>(re, im);
+        self.stage::<128>(re, im);
+        self.stage::<256>(re, im);
+        self.stage::<512>(re, im);
+    }
+
+    #[inline(always)]
+    fn stage<const N: usize>(&self, re: &mut [f32x4; FFT], im: &mut [f32x4; FFT]) {
+        for (r, i) in re
+            .as_chunks_mut::<N>()
+            .0
+            .iter_mut()
+            .zip(im.as_chunks_mut::<N>().0)
+        {
+            for a in 0..N / 2 {
+                let b = a + N / 2;
+                let (c, d) = self.tw[a * (FFT / N)];
+                let (xr, xi) = (r[b] * c - i[b] * d, r[b] * d + i[b] * c);
+                if N < FFT || a == 0 {
+                    r[b] = r[a] - xr;
+                    i[b] = i[a] - xi;
                 }
+                r[a] += xr;
+                i[a] += xi;
             }
-            len <<= 1;
         }
     }
 }
@@ -159,6 +199,37 @@ impl Fbank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn real_fft_preserves_all_used_bins_including_nyquist() {
+        let bank = Fbank::new();
+        let mut re = [f32x4::ZERO; FFT];
+        let mut im = re;
+        for (i, &slot) in REVERSED.iter().enumerate() {
+            let v = (i as f32 * 1.21).sin();
+            re[slot] = f32x4::from_array([v, -v, v * v, (i % 2) as f32]);
+        }
+        // Reference complex radix-2 transform, with no real-input shortcuts.
+        let (mut r, mut j) = (re, im);
+        for power in 1..=FFT.ilog2() {
+            let len = 1 << power;
+            for base in (0..FFT).step_by(len) {
+                for k in 0..len / 2 {
+                    let (c, s) = bank.tw[k * (FFT / len)];
+                    let (a, b) = (base + k, base + k + len / 2);
+                    let (x, y) = (r[b] * c - j[b] * s, r[b] * s + j[b] * c);
+                    r[b] = r[a] - x;
+                    j[b] = j[a] - y;
+                    r[a] += x;
+                    j[a] += y;
+                }
+            }
+        }
+        bank.real_fft(&mut re, &mut im);
+        assert_eq!(re[..=FFT / 2], r[..=FFT / 2]);
+        assert_eq!(im[..=FFT / 2], j[..=FFT / 2]);
+    }
+
     #[test]
     fn matches_scalar_filter_bank_through_partial_final_vector() {
         let mut state = 23u32;

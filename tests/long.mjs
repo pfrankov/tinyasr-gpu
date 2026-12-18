@@ -12,11 +12,16 @@ const en=process.env.PAGE_LANGUAGE==='en';
 const language=en?'en':'ru';
 const model=spec(language);
 
-const files=process.argv.slice(2);
+const published=process.argv.includes('--public');
+assert.ok(!(published && process.env.STANDALONE),'Choose either GitHub Pages or the standalone app');
+const files=process.argv.slice(2).filter(file=>file!=='--public');
 if(!files.length) files.push('--example');
+const lead = Number(process.env.SAMPLE_LEAD_MS ?? 0);
+assert.ok(Number.isFinite(lead) && lead>=0 && lead<=10000);
 const kind=({chromium,firefox,webkit})[process.env.BROWSER || 'chromium'];
 const browser=await kind.launch(kind===chromium?{channel:process.env.CHROME_CHANNEL,args:['--mute-audio']}:{});
-const {server,url}=await serve(0,{prefix:'/tinyasr-gpu/'});
+const {server,url}=published ? {url:'https://pfrankov.github.io/tinyasr-gpu/'} :
+  await serve(0,{prefix:'/tinyasr-gpu/'});
 try {
   const page=await browser.newPage({acceptDownloads:true, locale:en?'en-GB':'ru-RU'});
   await page.addInitScript(silentMedia);
@@ -25,10 +30,17 @@ try {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.lastCopy=text;}}});
   });
   const problems=[];
+  const weights=[model.url,...voiceUrls];
+  const requested=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{
-    if(req.method()!=='GET' || (req.url()!==model.url&&!voiceUrls.includes(req.url())&&!req.url().startsWith(url)&&!req.url().startsWith('blob:')&&!req.url().startsWith('file:'))) {
-      problems.push(req.url().slice(0,100));
+    // Follow signed storage redirects back to their pinned model URL.
+    let source=req;
+    while (source.redirectedFrom()) source=source.redirectedFrom();
+    if (weights.includes(req.url())) requested.push(req.url());
+    if(req.method()!=='GET' || req.postData() ||
+        (!weights.includes(source.url()) && !req.url().startsWith(url) && !/^(blob|file):/.test(req.url()))) {
+      problems.push(req.method()+' '+new URL(req.url()).origin);
     }
   });
   await page.addInitScript(()=>{
@@ -64,7 +76,7 @@ try {
       }
     };
   });
-  await stubAppModels(page,model);
+  if(!published) await stubAppModels(page,model);
   await page.goto(process.env.STANDALONE?pathToFileURL(resolve('target/instant-voice-to-text.html')).href:url);
   if(process.env.STANDALONE) await offlineAfterDownload(page,model);
   assert.equal(await page.locator('html').getAttribute('lang'),language);
@@ -72,11 +84,14 @@ try {
   // the user's action, separate from the speed based on computeMs.
   await page.evaluate(()=>{
     const id=name=>document.getElementById(name);
-    let start;
+    let start, focus;
     function begin() {
       start=performance.now();
       window.latencyMs={};
+      if (focus) window.latencyMs.focusBeforeClick=Math.round(start-focus);
+      focus = undefined;
     }
+    id('example').addEventListener('focus',()=>{focus=performance.now();},true);
     id('example').addEventListener('click',begin,true);
     id('audio').addEventListener('change',begin,true);
     const elapsed=()=>Math.round(performance.now()-start);
@@ -84,6 +99,7 @@ try {
       const count=id('text').childElementCount;
       if(count) window.latencyMs.firstRow??=elapsed();
       if(count>=7) window.latencyMs.sevenRows??=elapsed();
+      if(count>=20) window.latencyMs.twentyRows??=elapsed();
     }).observe(id('text'),{childList:true});
     new MutationObserver(()=>{
       if(!id('again').hidden) window.latencyMs.newFile??=elapsed();
@@ -96,6 +112,10 @@ try {
   for (const file of files) {
     await page.evaluate(()=>{globalThis.largestRead=0});
     if (file === '--example') {
+      if (lead) {
+        await page.locator('#example').focus();
+        await page.waitForTimeout(lead);
+      }
       await page.locator('#example').click();
     } else {
       if ((await stat(file)).size===0) throw Error('Empty input');
@@ -148,13 +168,15 @@ try {
     const latencyMs=await page.evaluate(()=>window.latencyMs);
     if(file==='--example') {
       assert.ok(latencyMs.firstRow<=latencyMs.sevenRows && latencyMs.sevenRows<=latencyMs.newFile);
+      if(rows.length>=20) assert.ok(latencyMs.sevenRows<=latencyMs.twentyRows && latencyMs.twentyRows<=latencyMs.newFile);
       assert.ok(latencyMs.newFile<=latencyMs.finished);
     }
     console.log({language,file,status,speed,backend,segments:rows.length,maxRead,latencyMs,finalTime:rows.at(-1).time});
     await page.locator('#again').click();
   }
   assert.deepEqual(problems,[]);
+  if (published && files.includes('--example')) assert.deepEqual(requested.sort(),weights.sort());
 } finally {
   await browser.close();
-  server.close();
+  server?.close();
 }

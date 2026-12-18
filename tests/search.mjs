@@ -21,13 +21,13 @@ const failures = [];
 
 // Time the actual input handler, worker round trip and updated layout.
 // Walk each result list separately so navigation is outside the timing.
-async function benchmark(page, code) {
+async function benchmark(page, code, paraphrase, expected) {
   const {default:cases} = await import('./fixtures/search.json', {with:{type:'json'}});
-  const runs = await page.evaluate(async queries => {
+  const runs = await page.evaluate(async ({queries,paraphrase}) => {
     const field = document.getElementById('query');
     const find = field.closest('.find');
     const row = () => document.querySelector('#text p.found');
-    const run = phrase => new Promise((resolve,reject) => {
+    const run = (phrase, paste = false) => new Promise((resolve,reject) => {
       const observer = new MutationObserver(() => {
         if (find.ariaBusy !== 'false') return;
         observer.disconnect();
@@ -40,7 +40,7 @@ async function benchmark(page, code) {
       observer.observe(find,{attributes:true,attributeFilter:['aria-busy']});
       field.value = phrase;
       const start = performance.now();
-      field.dispatchEvent(new Event('input'));
+      field.dispatchEvent(paste ? new InputEvent('input',{inputType:'insertFromPaste',data:phrase}) : new Event('input'));
     });
     const times = [], matches = [];
     for (let i = 0; i < 5; i++) {
@@ -58,8 +58,22 @@ async function benchmark(page, code) {
         times.push(elapsed);
       }
     }
-    return {times,matches};
-  },cases[code]);
+    // Clear stops the search worker. Measure a new worker with local weights
+    // separately, with and without time to prepare before the first paste.
+    const startup = [];
+    for (const leadMs of [0,300,300,0,0,300]) {
+      document.getElementById('clearQuery').click();
+      field.blur();
+      const start = performance.now();
+      field.focus({preventScroll:true});
+      if (leadMs) await new Promise(resolve => setTimeout(resolve,leadMs));
+      const focusMs = performance.now()-start;
+      const answerMs = await run(paraphrase,true);
+      startup.push({leadMs,focusMs,answerMs,found:row().querySelector('time').textContent});
+    }
+    return {times,matches,startup};
+  },{queries:cases[code],paraphrase});
+  for (const item of runs.startup) assert.equal(item.found,expected);
   const details = cases[code].map(([term,expected],i) => {
     const found = runs.matches[i];
     const ok = expected.length ? expected.some(t=>found.includes(t)) : !found.length;
@@ -68,7 +82,7 @@ async function benchmark(page, code) {
   runs.times.sort((a,b)=>a-b);
   const quantile = q => runs.times[Math.ceil(runs.times.length*q)-1];
   console.log(JSON.stringify({code, browser:browser.version(),n:runs.times.length,
-    medianMs:quantile(.5),p95Ms:quantile(.95),details}));
+    medianMs:quantile(.5),p95Ms:quantile(.95),times:runs.times,startup:runs.startup,details}));
 }
 
 async function run(code) {
@@ -199,7 +213,7 @@ async function run(code) {
   await query.fill(term);
   await settled();
   assert.equal(await time(),first);
-  if (process.argv.includes('--benchmark')) await benchmark(page,code);
+  if (process.argv.includes('--benchmark')) await benchmark(page,code,paraphrase,expected);
   if (ru) {
     const active = page.workers().find(w=>!workers.has(w));
     assert.ok(active);

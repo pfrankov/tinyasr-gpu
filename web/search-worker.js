@@ -1,15 +1,19 @@
 import { staticEncoder, relatedRows } from './semantic-index.js';
 
 let model;
-const vectors = [];
+let vectors = [];
 
 self.onmessage = ({data}) => {
+  const { term, from, paragraphs, excluded } = data;
   if (data.weights) {
     model = staticEncoder(data.weights, data.tokenizer);
+    vectors = paragraphs.map(model.encode);
     return;
   }
-  const { term, from, paragraphs, excluded } = data;
-  vectors.length = from;
-  for (const text of paragraphs) vectors.push(model.encode(text));
+  if (from === 0) {
+    vectors = paragraphs.map(part => typeof part === 'number' ? vectors[part] : model.encode(part));
+  } else {
+    for (const text of paragraphs) vectors.push(model.encode(text));
+  }
   self.postMessage({ rows: relatedRows(vectors, model.encode(term), new Set(excluded), model.alignment) });
 };

@@ -67,9 +67,7 @@ impl Recognizer {
     }
 
     pub async fn transcribe(&mut self, pcm: &[f32]) -> Result<String, String> {
-        if !(audio::MIN_SAMPLES..=audio::WINDOW).contains(&pcm.len())
-            || !pcm.iter().all(|x| x.is_finite())
-        {
+        if !(audio::MIN_SAMPLES..=audio::WINDOW).contains(&pcm.len()) || !audio::finite(pcm) {
             return Err("Expected 160 ms to 16 s of finite 16 kHz mono audio".into());
         }
         let features = self.fbank.features(pcm);
@@ -87,7 +85,7 @@ impl Recognizer {
 
 impl Encoder {
     async fn load(bytes: &[u8], language: &str, backend: &str) -> Result<(Self, Decoder), String> {
-        let (weights, decoder) = Weights::load(bytes, language)?;
+        let (weights, decoder) = Weights::load(bytes, language).await?;
         let template = Plan::new(&weights.index, weights::MAX_TIME * 2);
         let mut fallback = None;
         #[cfg(feature = "gpu")]

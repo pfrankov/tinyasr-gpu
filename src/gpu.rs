@@ -20,9 +20,9 @@ use wgpu::{self as w, BufferBindingType as Binding, BufferUsages as Usage};
 
 #[cfg(test)]
 const KERNELS: [&str; 19] = [
+    "input_conv",
     "patches",
     "linear",
-    "staged",
     "convnext",
     "norm",
     "resize",
@@ -208,6 +208,8 @@ pub struct Gpu {
     capacity: usize,
     #[cfg(target_arch = "wasm32")]
     search: Option<search::Search>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    grouped_voices: Option<bool>,
     device: w::Device,
     queue: w::Queue,
     layout: w::BindGroupLayout,
@@ -316,6 +318,7 @@ impl Gpu {
     pub async fn new(model: &Weights, template: &Plan, preference: &str) -> Result<Self, String> {
         Self::create(
             preference,
+            w::Features::empty(),
             "TinyASR encoder",
             include_str!("encoder.wgsl"),
             bytemuck::cast_slice(&model.packed),
@@ -327,16 +330,14 @@ impl Gpu {
                 } else {
                     1
                 };
-                let slots = template.steps.len() + (capacity - 1) * template.front_end;
+                let slots = Batch::slots(template, capacity);
                 let empty = vec![0; template.sizes.len()];
                 let kernels: BTreeSet<_> = template
                     .steps
                     .iter()
+                    .skip(1)
                     .map(|s| s.dispatch(&empty).name)
-                    .chain(
-                        (capacity > 1 && device.features().contains(w::Features::TIMESTAMP_QUERY))
-                            .then_some("staged"),
-                    )
+                    .chain(["input_conv"])
                     .collect();
                 Program {
                     capacity,
@@ -351,6 +352,7 @@ impl Gpu {
 
     async fn create(
         preference: &str,
+        optional: w::Features,
         label: &str,
         source: &str,
         bytes: &[u8],
@@ -362,21 +364,20 @@ impl Gpu {
             w::Backend::BrowserWebGpu => "WebGPU".to_string(),
             _ => format!("{:?} · {}", info.backend, info.name),
         };
-        // Batching is optional. Ask only for memory that the adapter advertises.
-        #[cfg(not(target_arch = "wasm32"))]
-        let descriptor = w::DeviceDescriptor::default();
-        #[cfg(target_arch = "wasm32")]
-        let descriptor = {
-            let limit = adapter.limits();
-            let mut descriptor = w::DeviceDescriptor {
-                required_features: adapter.features() & w::Features::TIMESTAMP_QUERY,
-                ..Default::default()
-            };
-            descriptor.required_limits.max_storage_buffer_binding_size = limit
-                .max_storage_buffer_binding_size
-                .min(limit.max_buffer_size)
-                .min(256 << 20);
-            descriptor
+        let descriptor = w::DeviceDescriptor {
+            required_features: adapter.features() & optional,
+            #[cfg(target_arch = "wasm32")]
+            required_limits: {
+                let limit = adapter.limits();
+                w::Limits {
+                    max_storage_buffer_binding_size: limit
+                        .max_storage_buffer_binding_size
+                        .min(limit.max_buffer_size)
+                        .min(256 << 20),
+                    ..Default::default()
+                }
+            },
+            ..Default::default()
         };
         let (device, queue) = adapter
             .request_device(&descriptor)
@@ -485,6 +486,8 @@ impl Gpu {
             capacity,
             #[cfg(target_arch = "wasm32")]
             search: None,
+            #[cfg(any(target_arch = "wasm32", test))]
+            grouped_voices: None,
             device,
             queue,
             layout,
@@ -559,7 +562,7 @@ impl Gpu {
         features: &[&[f32]],
         dst: &w::Buffer,
         start_at: u64,
-        trial: Option<(&w::QuerySet, u32)>,
+        probe: Option<&w::QuerySet>,
     ) -> Result<u64, String> {
         if let Some(e) = self.fault.lock().unwrap().clone() {
             return Err(e);
@@ -581,36 +584,56 @@ impl Gpu {
         }
         self.queue.write_buffer(&self.params, 0, &batch.uniforms);
         let mut commands = device.create_command_encoder(&Default::default());
-        {
-            let timestamp_writes = trial.map(|(query_set, index)| w::ComputePassTimestampWrites {
-                query_set,
-                beginning_of_pass_write_index: Some(index * 2),
-                end_of_pass_write_index: Some(index * 2 + 1),
-            });
+        let mut record = |range: std::ops::Range<usize>, index: Option<u32>| {
+            if range.is_empty() {
+                return;
+            }
+            let timestamp_writes =
+                probe
+                    .zip(index)
+                    .map(|(query_set, index)| w::ComputePassTimestampWrites {
+                        query_set,
+                        beginning_of_pass_write_index: Some(index * 2),
+                        end_of_pass_write_index: Some(index * 2 + 1),
+                    });
             let mut pass = commands.begin_compute_pass(&w::ComputePassDescriptor {
                 label: None,
                 timestamp_writes,
             });
-            let staged = matches!(trial, Some((_, 1 | 2)));
-            for (i, op) in batch.program.iter().enumerate() {
-                let name = if staged && op.name == "linear" {
-                    "staged"
-                } else {
-                    op.name
-                };
-                pass.set_pipeline(&self.pipelines[name]);
+            for i in range {
+                let op = &batch.program[i];
+                pass.set_pipeline(&self.pipelines[op.name]);
                 pass.set_bind_group(0, group, &[(i * STRIDE) as u32]);
                 pass.dispatch_workgroups(op.groups[0], op.groups[1], op.groups[2]);
             }
+        };
+        // The speaker graph can time four equal recurrent layers in one batch.
+        if probe.is_some() {
+            let mut start = 0;
+            let mut layer = 0;
+            for (i, op) in batch.program.iter().enumerate() {
+                if matches!(op.name, "recurrent" | "recurrent4") {
+                    record(start..i, None);
+                    record(i..i + 1, Some(layer));
+                    start = i + 1;
+                    layer += 1;
+                }
+            }
+            debug_assert_eq!(layer, 4);
+            record(start..batch.program.len(), None);
+        } else {
+            record(0..batch.program.len(), None);
         }
-        let mut len = start_at;
-        for &(start, count) in &batch.outputs {
-            let bytes = (count * 4) as u64;
-            commands.copy_buffer_to_buffer(scratch, (start * 4) as u64, dst, len, bytes);
-            len += bytes;
-        }
+        // The stack writes its projections directly in packed window order.
+        let start = batch.outputs[0].0;
+        let bytes = batch
+            .outputs
+            .iter()
+            .map(|&(_, n)| n as u64 * 4)
+            .sum::<u64>();
+        commands.copy_buffer_to_buffer(scratch, (start * 4) as u64, dst, start_at, bytes);
         self.queue.submit([commands.finish()]);
-        Ok(len)
+        Ok(start_at + bytes)
     }
 
     async fn download<T: bytemuck::Pod>(

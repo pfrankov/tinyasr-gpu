@@ -1,6 +1,7 @@
 // A workgroup owns one independent recording. Each of the 256 threads
 // maintains two of its 512 hidden units. No sequence shares recurrent state.
-// Offsets refer to f32 elements in model, including for vectorized matrices.
+// Model offsets count 32-bit words. Decode pairs of binary16 weights
+// in registers. Biases, embeddings and the scaled projection stay f32.
 struct Layout {
     vocab:u32, logits:u32, duration:u32, recurrent:u32,
     projection:u32, decoder:u32, logits_bias:u32, duration_bias:u32,
@@ -19,7 +20,7 @@ struct Sequence {
     cell:array<f32, 512>,
     prediction:array<f32, 512>,
 }
-@group(0) @binding(0) var<storage, read> model:array<vec4f>;
+@group(0) @binding(0) var<storage, read> model:array<vec2u>;
 @group(0) @binding(1) var<storage, read> features:array<f32>;
 @group(0) @binding(2) var<storage, read> spans:array<vec2u>;
 @group(0) @binding(3) var<storage, read_write> tokens:array<u32>;
@@ -37,21 +38,30 @@ var<workgroup> length:u32;
 var<workgroup> cursor:vec4u;
 var<workgroup> validity:atomic<u32>;
 
-fn value(i:u32)->f32 { return model[i/4][i%4]; }
-fn product(offset:u32, row:u32, rows:u32, blocks:u32)->f32 {
-    let start = offset/4 + row;
+fn value(i:u32)->f32 { return bitcast<vec2f>(model[i/2])[i%2]; }
+fn vector(i:u32)->vec4f { return bitcast<vec4f>(vec4u(model[2*i],model[2*i+1])); }
+fn weights(i:u32, full:bool)->vec4f {
+    if full { return vector(i); }
+    let w = model[i];
+    return vec4f(unpack2x16float(w.x),unpack2x16float(w.y));
+}
+fn dot_row(offset:u32, row:u32, rows:u32, blocks:u32, full:bool)->f32 {
+    let start = select(offset/2,offset/4,full) + row;
     var a = vec4f(0.);
     var b = vec4f(0.);
     var c = vec4f(0.);
     var d = vec4f(0.);
     for (var k=0u; k<blocks; k+=4) {
-        a += model[start+ k   *rows]*input[k];
-        b += model[start+(k+1)*rows]*input[k+1];
-        c += model[start+(k+2)*rows]*input[k+2];
-        d += model[start+(k+3)*rows]*input[k+3];
+        a += weights(start+ k   *rows,full)*input[k];
+        b += weights(start+(k+1)*rows,full)*input[k+1];
+        c += weights(start+(k+2)*rows,full)*input[k+2];
+        d += weights(start+(k+3)*rows,full)*input[k+3];
     }
     let z = (a+b)+(c+d);
     return z.x+z.y+z.z+z.w;
+}
+fn product(offset:u32, row:u32, rows:u32, blocks:u32)->f32 {
+    return dot_row(offset,row,rows,blocks,false);
 }
 fn sigmoid(x:f32)->f32 { return 1./(1.+exp(-x)); }
 fn soft(x:f32)->f32 { return tanh(clamp(x,-10.,10.)); }
@@ -59,7 +69,7 @@ fn soft(x:f32)->f32 { return tanh(clamp(x,-10.,10.)); }
 // Input-to-gate projection depends on the checkpoint and token only.
 @compute @workgroup_size(256)
 fn prepare(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) lane:u32) {
-    if lane<128u { input[lane] = model[params.embedding/4+group.y*128+lane]; }
+    if lane<128u { input[lane] = vector(params.embedding/4+group.y*128+lane); }
     workgroupBarrier();
     let j = group.x*256+lane;
     initial[group.y*2048+j] = product(params.ih, j, 2048u, 128u) + value(params.ih_bias+j);
@@ -78,8 +88,8 @@ fn lstm(j:u32, token:u32, cell:f32)->vec2f {
 fn conv(j:u32, prev:u32, token:u32)->f32 {
     let w = params.conv+j*8;
     let pos = params.embedding/4+j/4;
-    let e0 = model[pos+prev*128];
-    let e1 = model[pos+token*128];
+    let e0 = vector(pos+prev*128);
+    let e1 = vector(pos+token*128);
     var sum = 0.;
     for (var i=0u; i<4; i++) {
         sum += e0[i]*value(w+2*i)+e1[i]*value(w+2*i+1);
@@ -88,7 +98,7 @@ fn conv(j:u32, prev:u32, token:u32)->f32 {
 }
 
 fn recurrent_projection(j:u32, prev:u32, token:u32)->f32 {
-    let h = product(params.projection,j,512u,128u)+value(params.projection_bias+j);
+    let h = dot_row(params.projection,j,512u,128u,true)+value(params.projection_bias+j);
     return conv(j,prev,token)+h+value(params.language+j);
 }
 

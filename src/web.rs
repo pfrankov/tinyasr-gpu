@@ -104,7 +104,7 @@ impl Features {
         if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&samples)
             || frames.len() != Fbank::num_frames(samples) * crate::fbank::BINS
             || levels.len() != samples.div_ceil(crate::audio::RATE / 10)
-            || !frames.iter().all(|v| v.is_finite())
+            || !crate::audio::finite(&frames)
         {
             return Err(JsError::new("Invalid feature block"));
         }
@@ -373,7 +373,7 @@ impl FeatureExtractor {
 
     pub fn extract(&self, x: Vec<f32>) -> Result<Features, JsError> {
         if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&x.len())
-            || !x.iter().all(|v| v.is_finite())
+            || !crate::audio::finite(&x)
         {
             return Err(JsError::new("Invalid PCM window"));
         }

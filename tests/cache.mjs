@@ -38,6 +38,7 @@ try {
   const { page, traffic } = await open();
   const select = code => page.locator('#language').selectOption(code);
   const prepare = page.locator('#prepare');
+  await page.locator('#example').focus();
   await select('ja');
   assert.equal(await page.locator('#example').isVisible(),false);
   await select('de');
@@ -84,9 +85,82 @@ try {
   await select('en');
   assert.equal(await state(page,'en'),'saved');
   assert.equal(await state(page,'fr'),'missing');
+  await page.clock.install();
   await page.reload();
   assert.equal(await state(page),'saved');
+  // A click during warm-up shares the runtime. Canceling one consumer
+  // does not cancel its sibling or fetch the code twice.
+  const assets = [];
+  page.on('request',req=>{
+    if (['worker.js','tinyasr_bg.wasm'].includes(req.url().slice(url.length))) assets.push(req.url());
+  });
+  const shared = await page.evaluate(async () => {
+    const {prepareRuntime} = await import('./resource.js');
+    const first = new AbortController();
+    const cancelled = prepareRuntime(first.signal).then(()=>'',e=>e.name);
+    const second = prepareRuntime();
+    first.abort();
+    return [await cancelled, (await second).wasm instanceof WebAssembly.Module];
+  });
+  assert.deepEqual(shared,['AbortError',true]);
+  assert.deepEqual(assets.sort(),[url+'tinyasr_bg.wasm',url+'worker.js']);
+  // Simulate a previous installation, including an offline migration.
+  // Fetch only from a test-local route and recheck the raw digest afterwards.
+  await page.route(url+'saved.gz',async route=>reply(route,await archive(ru)));
+  const migrated = await page.evaluate(async pack=>{
+    const compressed = new Uint8Array(await (await fetch('./saved.gz')).arrayBuffer());
+    const db = await new Promise((resolve,reject)=>{
+      const request = indexedDB.open('tinyasr-models');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const entry = data => new Promise((resolve,reject)=>{
+      const tx = db.transaction('weights',data ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('weights');
+      const req = data ? store.put(data,pack.gzipSha256) : store.get(pack.gzipSha256);
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+    const initial = (await entry()).byteLength;
+    await entry(compressed);
+    const {loadModel} = await import('./models.js');
+    const {check} = await import('./weights.js');
+    await loadModel('uk',{cachedOnly:true});
+    const saved = await entry();
+    await check(saved,pack.size,pack.sha256);
+    db.close();
+    return [initial, saved.byteLength];
+  },ru);
+  assert.deepEqual(migrated,[ru.size,ru.size]);
+  assert.equal(traffic.length,count);
+  await page.locator('#backend').selectOption('cpu');
+  await page.evaluate(()=>{
+    const post = Worker.prototype.postMessage;
+    window.warmed = 0;
+    Worker.prototype.postMessage = function(data,...rest) {
+      if (data.type==='warmup'||data.type==='voice-model') {
+        this.addEventListener('message',({data})=>{
+          if (['device','warmed'].includes(data.type)) warmed++;
+        },{once:true});
+      }
+      return post.call(this,data,...rest);
+    };
+  });
+  const warm = async n => {
+    await page.locator('#example').focus();
+    await page.waitForFunction(n=>warmed===n,n);
+    assert.equal(page.workers().length,2);
+    assert.equal(traffic.length,count);
+    return {closed:Promise.all(page.workers().map(w=>w.waitForEvent('close',{timeout:5000})))};
+  };
+  const idle = await warm(2);
+  await page.clock.fastForward(61000);
+  await idle.closed;
+  await page.locator('#example').blur();
+  const changing = await warm(4);
   await select('uk');
+  await changing.closed;
+  assert.equal(page.workers().length,0);
   await page.locator('summary').click();
   await page.locator('#forget').click();
   await prepare.waitFor();

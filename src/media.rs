@@ -8,6 +8,7 @@ use rubato::{
     sinc_interpolator::{ScalarInterpolator, SincInterpolator},
 };
 use symphonia::core::{
+    audio::{Audio, GenericAudioBufferRef},
     codecs::audio::{AudioDecoder, well_known::CODEC_ID_OPUS},
     formats::{FormatReader, TrackType, probe::Hint},
     io::{MediaSource, MediaSourceStream},
@@ -28,7 +29,7 @@ enum Filter {
     },
     Decimate {
         step: usize,
-        taps: Box<[wide::f32x8]>,
+        taps: Box<[wide::f32x8; TAPS / 8]>,
     },
 }
 
@@ -64,12 +65,8 @@ impl Converter {
         let window = WindowFunction::Blackman2;
         let cutoff = rubato::calculate_cutoff::<f32>(TAPS, window) * (1. / step as f32);
         let table = ScalarInterpolator::<f32>::new(TAPS, PHASES, cutoff, window);
-        let taps = table.get_sincs()[0]
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|x| wide::f32x8::from(*x))
-            .collect();
+        let phase = table.get_sincs()[0].as_chunks::<8>().0;
+        let taps = Box::new(std::array::from_fn(|i| wide::f32x8::from(phase[i])));
         // Initial source index is 1 - TAPS. Advance by one stride for
         // each discarded delay sample and once for the first output.
         let delay = TAPS / (2 * step);
@@ -112,12 +109,35 @@ impl Converter {
                     self.buffered.resize((remaining - 1) * *step + TAPS, 0.);
                 }
                 let before = dst.len();
-                for window in self.buffered.windows(TAPS).step_by(*step).take(remaining) {
-                    let mut accum = wide::f32x8::ZERO;
-                    for (block, &tap) in window.as_chunks::<8>().0.iter().zip(taps.iter()) {
-                        accum += wide::f32x8::from(*block) * tap;
+                // Independent output samples can use the same filter load.
+                // Keep the 16 multiply-adds in order within every lane.
+                let count = (self.buffered.len().saturating_sub(TAPS - 1))
+                    .div_ceil(*step)
+                    .min(remaining);
+                dst.reserve(count);
+                let window = |i: usize| {
+                    self.buffered[i * *step..]
+                        .first_chunk::<TAPS>()
+                        .unwrap()
+                        .as_chunks::<8>()
+                        .0
+                };
+                for i in (0..count / 4 * 4).step_by(4) {
+                    let src = [window(i), window(i + 1), window(i + 2), window(i + 3)];
+                    let mut acc = [wide::f32x8::ZERO; 4];
+                    for (j, &tap) in taps.iter().enumerate() {
+                        for k in 0..4 {
+                            acc[k] += wide::f32x8::from(src[k][j]) * tap;
+                        }
                     }
-                    dst.push(accum.to_array().into_iter().sum());
+                    dst.extend_from_slice(&acc.map(|v| v.to_array().into_iter().sum()));
+                }
+                for i in count / 4 * 4..count {
+                    let mut acc = wide::f32x8::ZERO;
+                    for (&block, &tap) in window(i).iter().zip(taps.iter()) {
+                        acc += wide::f32x8::from(block) * tap;
+                    }
+                    dst.push(acc.to_array().into_iter().sum());
                 }
                 let n = dst.len() - before;
                 self.buffered.drain(..n * *step);
@@ -251,15 +271,31 @@ impl Recording {
             return Err("Sample rate changed mid-recording".into());
         }
         let frames = buf.frames();
-        self.samples.resize(buf.samples_interleaved(), 0.);
-        buf.copy_to_slice_interleaved(&mut self.samples);
-        if !self.samples.iter().all(|v| v.is_finite()) {
-            return Err("Non-finite audio samples".into());
-        }
-        if channels == 2 {
-            for j in 0..frames {
-                self.samples[j] = 0.5 * (self.samples[2 * j] + self.samples[2 * j + 1]);
+        // Opus and AAC already expose planar f32. Borrow mono packets
+        // directly and mix stereo planes without an interleaved copy.
+        let mono = if let GenericAudioBufferRef::F32(buf) = buf {
+            let left = buf.plane(0).ok_or("Missing audio channel")?;
+            if channels == 1 {
+                left
+            } else {
+                let right = buf.plane(1).ok_or("Missing audio channel")?;
+                self.samples.clear();
+                self.samples
+                    .extend(left.iter().zip(right).map(|(a, b)| 0.5 * (a + b)));
+                &self.samples
             }
+        } else {
+            self.samples.resize(buf.samples_interleaved(), 0.);
+            buf.copy_to_slice_interleaved(&mut self.samples);
+            if channels == 2 {
+                for j in 0..frames {
+                    self.samples[j] = 0.5 * (self.samples[2 * j] + self.samples[2 * j + 1]);
+                }
+            }
+            &self.samples[..frames]
+        };
+        if !audio::finite(mono) {
+            return Err("Non-finite audio samples".into());
         }
         let mono = if let Some(skip) = self.opus_skip.as_mut() {
             // Ogg Opus signals priming and trailing padding at 48 kHz.
@@ -273,9 +309,9 @@ impl Recording {
             let valid = frames - end as usize;
             let start = valid.min(*skip);
             *skip -= start;
-            &self.samples[start..valid]
+            &mono[start..valid]
         } else {
-            &self.samples[..frames]
+            mono
         };
         match &mut self.converter {
             Some(c) => c.push(mono, &mut self.pending, false)?,

@@ -133,9 +133,43 @@ try {
         transcriber.close();
       }
     }
-    return { events, delayed: delayed.duration, voice: delayed.diarization.duration, runs };
+    // Hold only the optional cached voice initialization. A picker can
+    // return a valid recording while that worker is still starting.
+    const engine = new Transcriber({language:'ru',backend:'cpu',cpuWorkers:1});
+    const send = Worker.prototype.postMessage;
+    const held = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const order = [];
+    const timeout = AbortSignal.timeout(15000);
+    Worker.prototype.postMessage = function (data,...args) {
+      if (data.type === 'voice-model' && !data.port) {
+        held.resolve();
+        return release.promise.then(() => send.call(this,data,...args));
+      }
+      return send.call(this,data,...args);
+    };
+    try {
+      const warm = engine.warmup({diarization:true});
+      await Promise.race([held.promise, warm.then(()=>{ throw Error('No voice warmup'); })]);
+      const r = await engine.transcribe(source,{
+        diarization:true, signal:timeout,
+        onProgress(e) {
+          if (e.type==='transcribed') {
+            order.push('text');
+            release.resolve();
+          }
+        },
+        onSpeakerProgress(e) { if (e.type==='ready') order.push('voices'); }
+      });
+      if (!await warm || !r.text || !r.diarization) throw Error('Incomplete warm start');
+    } finally {
+      Worker.prototype.postMessage = send;
+      engine.close();
+    }
+    return { events, delayed: delayed.duration, voice: delayed.diarization.duration, runs, order };
   });
   assert.deepEqual(result.events, ['text ready', 'voices ready']);
+  assert.deepEqual(result.order, ['text','voices']);
   assert.equal(result.delayed, 351);
   assert.equal(result.voice, result.delayed);
   for (const r of result.runs) {

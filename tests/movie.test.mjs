@@ -1,8 +1,48 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { movieAudio } from '../web/movie.js';
+import { readAhead } from '../web/read-ahead.js';
 import { packetEdits } from '../web/movie-fragments.js';
 import { movieTimeline, playbackPart, isMovie, playbackWave } from '../web/soundtrack.js';
+
+test('movie read-ahead overlaps decoding, joins boundaries and serializes seeks', async () => {
+  const size = 512 * 1024;
+  const data = Uint8Array.from({length: 2 * size + 19}, (_, i) => i % 127);
+  const calls = [];
+  const gate = Promise.withResolvers();
+  let active = false;
+  const reader = readAhead(data.length, async (start, end) => {
+    assert.ok(!active);
+    active = true;
+    calls.push([start, end]);
+    if (start === size) await gate.promise;
+    active = false;
+    return data.slice(start,end);
+  }, true);
+  const check = async (a, b) => assert.deepEqual(await reader.read(a, b), data.subarray(a,b));
+  await check(0, 32);
+  assert.equal(calls.length, 1);
+  await check(size / 2, size / 2 + 64);
+  assert.ok(active);
+  await check(size - 40, size - 7);
+  gate.resolve();
+  await check(size - 7, size + 37);
+  await check(size + 37, 2 * size);
+  await check(2 * size, data.length);
+  assert.deepEqual(calls, [[0,size],[size,2*size],[2*size,data.length]]);
+  await check(5, 40);
+  assert.equal(calls.length, 4);
+});
+
+test('a failed speculative movie read surfaces when the decoder reaches it', async () => {
+  const size = 512 * 1024;
+  const reader = readAhead(size + 20, async start => {
+    if (start) throw Error('Interrupted');
+    return new Uint8Array(size);
+  }, true);
+  assert.equal((await reader.read(0, size)).length, size);
+  await assert.rejects(reader.read(size, size + 20), /Interrupted/);
+});
 
 const ints = (...values) => {
   const out = Buffer.alloc(4 * values.length);

@@ -1,5 +1,5 @@
-// An otherwise empty page hosts the distributable module. Timing excludes
-// network and setup. Each run receives the same local Blob, not a transcript.
+// An otherwise empty page hosts the distributable module. Warm up once,
+// then time each complete call and its separate model-only intervals.
 import { chromium, webkit, firefox } from 'playwright';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -38,19 +38,27 @@ try {
     if (warm.speakerError) throw warm.speakerError;
     window.measure = async () => {
       const marks = {};
+      let phrases = 0;
       const start=performance.now();
       const elapsed=()=>performance.now()-start;
-      const result=await asr.transcribe(recording, options.diarization ? {
-        diarization:true,
+      const result=await asr.transcribe(recording, {
+        diarization:options.diarization,
         onProgress(e) {
-          if (e.type==='segment' && e.text) marks.firstTextMs ??= elapsed();
+          if (e.type==='segment' && e.text) {
+            phrases++;
+            if (phrases===1) marks.firstTextMs = elapsed();
+            if (phrases===7) marks.sevenPhrasesMs = elapsed();
+            if (phrases===20) marks.twentyPhrasesMs = elapsed();
+          }
           if (e.type==='transcribed') marks.transcribedMs=elapsed();
         },
         onSpeakerProgress(e) {
           if (e.type==='analyzing') marks.firstAnalysisMs ??= elapsed();
         },
-        onAudio(audio) { if (audio!==recording) marks.soundtrackMs=elapsed(); }
-      } : {});
+        onAudio: options.diarization ? audio => {
+          if (audio!==recording) marks.soundtrackMs=elapsed();
+        } : undefined
+      });
       if (result.speakerError) throw result.speakerError;
       const {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments,diarization:voices}=result;
       if (voices) {
@@ -88,16 +96,20 @@ try {
     digest = hash;
     timingSha256 = sample.timingSha256;
     runs.push(sample);
-    console.log(JSON.stringify({run:i+1,...sample,realtimeX:sample.duration*1000/sample.computeMs}));
+    console.log(JSON.stringify({run:i+1,...sample,sha256:digest,turnsSha256,
+      realtimeX:sample.duration*1000/sample.computeMs}));
   }
   function median(key) {
+    if (runs.some(r=>r[key]==null)) return;
     const sorted=runs.map(r=>r[key]).sort((a,b)=>a-b);
     return (sorted[Math.floor((count-1)/2)]+sorted[Math.floor(count/2)])/2;
   }
   const medianComputeMs=median('computeMs');
   console.log(JSON.stringify({browser:browser.version(),language,medianComputeMs,
     medianTotalMs:median('totalMs'),realtimeX:runs[0].duration*1000/medianComputeMs,
-    ...(diarization ? {medianFirstTextMs:median('firstTextMs'), medianFirstAnalysisMs:median('firstAnalysisMs'),
+    medianFirstTextMs:median('firstTextMs'), medianSevenPhrasesMs:median('sevenPhrasesMs'),
+    medianTwentyPhrasesMs:median('twentyPhrasesMs'),
+    ...(diarization ? {medianTranscribedMs:median('transcribedMs'), medianFirstAnalysisMs:median('firstAnalysisMs'),
       medianVoiceMs:median('voiceMs'),turnsSha256} : {}), sha256:digest,timingSha256}));
   await page.evaluate(()=>window.release());
 } finally {

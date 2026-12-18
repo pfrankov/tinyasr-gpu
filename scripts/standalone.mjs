@@ -30,7 +30,9 @@ const embedded = Object.entries(assets).map(([name, [mime, data]]) =>
   `<script id="asset-${name}" type="application/octet-stream" data-mime="${mime}">${Buffer.from(data).toString('base64')}</script>`
 ).join('\n');
 const license = (await readFile('dist/LICENSE', 'utf8')) + '\n' + (await readFile('dist/NOTICE.md', 'utf8')) + '\n' + (await readFile('dist/fonts/OFL.txt', 'utf8'));
-const html = (await readFile('dist/index.html', 'utf8'))
+// The standalone app is already bundled. Only the hosted page needs
+// modulepreload links for external dependencies.
+const html = (await readFile('web/index.html', 'utf8'))
   .replace('<link rel="stylesheet" href="./style.css">', () => `<style>${css}</style>`)
   .replace('<script type="module" src="./app.js"></script>', () =>
     `<script type="module">${new TextDecoder().decode(app)}</script>`)
