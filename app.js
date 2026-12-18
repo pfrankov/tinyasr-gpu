@@ -1,5 +1,6 @@
 import { initDisplay, showResult } from './display.js';
 import { initSpeakers } from './speakers.js';
+import { initQuality, identifyWindow } from './quality.js';
 import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader, prepareSearch } from './reader.js';
 import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
@@ -26,7 +27,6 @@ let preloading, leaveTimer, filePlan;
 let navigation = 0;
 
 localizePage();
-initReader();
 initDisplay();
 const speakers = initSpeakers(parts => {
   segments = parts;
@@ -43,6 +43,26 @@ const labels = languages.map(code => [code, languageName(code)])
 for (const [value, label] of labels) {
   language.add(new Option(label, value, value === ui, value === ui));
 }
+
+const quality = initQuality({
+  replace({parts, stats}) {
+    wordCount = parts.reduce((n,p)=>n+p.words.length,0);
+    if (stats) {
+      $('statistics').textContent = $('statistics').title = statistics();
+      showEngine(stats);
+      showRate(stats.duration, stats.computeMs);
+    }
+    speakers.revise(parts);
+  },
+  refine(file) {
+    if (current || preparing) return;
+    clearTimeout(idleTimer);
+    current = { controller:new AbortController() };
+    current.finished = improve(file,current.controller.signal);
+  },
+  stop
+});
+initReader(quality.edit);
 
 const mb = (bytes, maximumFractionDigits = 1) =>
   (bytes / 1e6).toLocaleString(ui, { maximumFractionDigits }) + strings.mb;
@@ -254,7 +274,7 @@ function showEngine({ backend, fallback, cpuWorkers }) {
 }
 
 function append(part) {
-  segments.push(part);
+  segments.push(identifyWindow(part,segments.length));
   wordCount += part.words.length;
   addWindow(part);
   if (!part.text) return;
@@ -357,6 +377,7 @@ function message(error) {
 }
 
 function showRecording(file) {
+  quality.reset();
   speakers.reset();
   complete = false;
   segments = [];
@@ -460,6 +481,7 @@ function previewReplacement(file) {
   const phase = $('phase').textContent;
   const detail = [...$('detail').childNodes];
   speakers.suspend();
+  quality.suspend();
   $('player').pause();
   if ($('jump').matches(':popover-open')) $('jump').hidePopover();
   $('again').hidden = $('notice').hidden = true;
@@ -497,6 +519,7 @@ async function recognize(file, signal) {
     }
     const result = await recognizer().transcribe(file, {
       signal,
+      ...quality.options(),
       diarization: true,
       onWaveform(block) {
         accept();
@@ -517,6 +540,7 @@ async function recognize(file, signal) {
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
+          if (wordCount) quality.ready(file,segments,data);
           voiceStatus(voiceProgress, data.duration);
           return;
         }
@@ -552,6 +576,7 @@ async function recognize(file, signal) {
       $('notice').textContent = message(error);
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
+    if (wordCount) quality.ready(null,segments);
   } finally {
     $('windowTime').textContent = '';
     const skipFocused = document.activeElement === $('skipVoices');
@@ -561,12 +586,39 @@ async function recognize(file, signal) {
     else finishReader();
     $('result').classList.remove('processing', 'replacing');
     current = null;
+    quality.resume();
     // Keep consecutive files fast, then free the model and WASM heaps.
     // The reader, waveform and audio URL are independent of the engine.
     if (engine) idleTimer = setTimeout(resetEngine, 60000);
     $('stop').hidden = true;
     $('again').hidden = false;
     if (skipFocused) ($('manageSpeakers').hidden ? $('again') : $('manageSpeakers')).focus({preventScroll:true});
+  }
+}
+
+// The player, visible transcript, search index and speaker work stay in
+// place during beam search. Only a complete result can replace the text.
+async function improve(file, signal) {
+  quality.suspend(true);
+  $('notice').hidden = true;
+  try {
+    const result = await recognizer().transcribe(file, {
+      ...quality.options(), signal, beam:4,
+      onProgress(event) {
+        if (event.type === 'segment') quality.progress(event.end);
+      }
+    });
+    signal.throwIfAborted();
+    quality.improved(result);
+  } catch (error) {
+    if (!signal.aborted) {
+      $('notice').textContent = strings.improveFailed;
+      $('notice').hidden = false;
+    }
+  } finally {
+    current = null;
+    quality.resume();
+    if (engine) idleTimer = setTimeout(resetEngine,60000);
   }
 }
 
@@ -650,6 +702,7 @@ $('home').onclick = $('again').onclick = async event => {
   if (request !== navigation) return;
   if (home) resetEngine();
   speakers.reset();
+  quality.reset();
   showResult(false);
   showRate(0, 0);
   resetReader();

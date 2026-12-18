@@ -1,18 +1,50 @@
+// Intl.Segmenter usually drops the punctuation in C++, C#, .NET and AT&T.
+// Treat it as part of the label in both the transcript and the dictionary.
+export function* wordUnits(text,segmenter) {
+  const parts=segmenter.segment(text);
+  const labels=/[+#@&]|\.\p{L}/u.test(text);
+  let end=0;
+  for (const part of parts) {
+    if (!part.isWordLike || part.index<end) continue;
+    if (!labels) { yield part; continue; }
+    let index=part.index;
+    end=index+part.segment.length;
+    if (index && /[.#@]/.test(text[index-1]) &&
+        (index===1 || /[\s\p{Ps}\p{Pi}"']/u.test(text[index-2]))) index--;
+    if (text.startsWith('++',end)) end+=2;
+    else if (text[end]==='#') end++;
+    while (text[end]==='&') {
+      const next=parts.containing(end+1);
+      if (!next?.isWordLike) break;
+      end=next.index+next.segment.length;
+    }
+    yield {index,segment:text.slice(index,end)};
+  }
+}
+
 // The encoder emits a frame every 40 ms. As in TinyASR's text::spans,
 // compensate for the measured ~320 ms delay before the first emission.
 // These are estimates. Keep offsets in UTF-16, without rejoining or normalizing
 // the transcript, so punctuation and scripts without spaces survive intact.
-export function wordTimes(text, frames, segmenter, start, end) {
+export function wordTimes(text, frames, segmenter, start, end, margins) {
+  if (margins && margins.length !== text.length) throw Error('Invalid token margins');
   const words = [];
   const at = frame => Math.min(end, start + Math.max(0, frame - 8) * .04);
-  for (const { index, segment, isWordLike } of segmenter.segment(text)) {
-    if (!isWordLike) continue;
+  for (const { index, segment } of wordUnits(text,segmenter)) {
     const limit = index + segment.length;
     const prev = words.at(-1);
     const onset = Math.max(prev?.end ?? start, at(frames[index]));
     const tail = Math.min(end, Math.max(onset + .04, at(frames[limit - 1] + 1)));
     if (prev && onset - prev.end <= .32) prev.end = onset;
-    words.push({ from: index, to: limit, start: onset, end: tail });
+    const word = { from: index, to: limit, start: onset, end: tail };
+    if (margins) {
+      // A close choice in any part of a name is worth reviewing. A logit
+      // margin is relative evidence, not a probability of correctness.
+      let min = 127;
+      for (let i = index; i < limit; i++) min = Math.min(min, margins[i]);
+      word.margin = min / 8;
+    }
+    words.push(word);
   }
   // A single-token word may span just one frame. Keep it legible across
   // short pauses, while leaving real silence unhighlighted.

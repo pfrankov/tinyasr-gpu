@@ -19,6 +19,7 @@ export class Encoding {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    into_projection(): Float32Array;
     readonly levels: Uint8Array;
     readonly samples: number;
 }
@@ -62,6 +63,8 @@ export class Segment {
     set frames(value: Uint16Array | number[]);
     get levels(): Uint8Array;
     set levels(value: Uint8Array | number[]);
+    get margins(): Uint8Array;
+    set margins(value: Uint8Array | number[]);
     samples: number;
     text: string;
 }
@@ -106,8 +109,11 @@ export class TokenDecoder {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    configure(dictionary: string, beam: number): void;
     decode(encoded: Encoding): string;
+    decode_projection(projection: Float32Array | number[]): string;
     take_frames(): Uint16Array;
+    take_margins(): Uint8Array;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -121,6 +127,7 @@ export interface InitOutput {
     readonly __wbg_get_encoding_samples: (a: number) => number;
     readonly __wbg_get_segment_frames: (a: number) => [number, number];
     readonly __wbg_get_segment_levels: (a: number) => [number, number];
+    readonly __wbg_get_segment_margins: (a: number) => [number, number];
     readonly __wbg_get_segment_samples: (a: number) => number;
     readonly __wbg_get_segment_text: (a: number) => [number, number];
     readonly __wbg_preparedspeakers_free: (a: number, b: number) => void;
@@ -128,6 +135,7 @@ export interface InitOutput {
     readonly __wbg_segment_free: (a: number, b: number) => void;
     readonly __wbg_set_segment_frames: (a: number, b: number, c: number) => void;
     readonly __wbg_set_segment_levels: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_segment_margins: (a: number, b: number, c: number) => void;
     readonly __wbg_set_segment_samples: (a: number, b: number) => void;
     readonly __wbg_set_segment_text: (a: number, b: number, c: number) => void;
     readonly __wbg_speakerengine_free: (a: number, b: number) => void;
@@ -139,6 +147,7 @@ export interface InitOutput {
     readonly audiofile_next_window: (a: number) => [number, number, number];
     readonly audiofile_open: (a: any, b: number) => [number, number, number];
     readonly audiofile_set_timeline: (a: number, b: number, c: number) => [number, number];
+    readonly encoding_into_projection: (a: number) => [number, number];
     readonly encoding_levels: (a: number) => [number, number];
     readonly featureextractor_create: () => number;
     readonly featureextractor_extract: (a: number, b: number, c: number) => [number, number, number];
@@ -165,16 +174,19 @@ export interface InitOutput {
     readonly tinyasr_recognize: (a: number, b: number, c: number, d: number) => any;
     readonly tinyasr_take_decoder: (a: number) => [number, number, number];
     readonly tinyasr_take_pending: (a: number) => [number, number];
+    readonly tokendecoder_configure: (a: number, b: number, c: number, d: number) => [number, number];
     readonly tokendecoder_decode: (a: number, b: number) => [number, number, number, number];
+    readonly tokendecoder_decode_projection: (a: number, b: number, c: number) => [number, number, number, number];
     readonly tokendecoder_take_frames: (a: number) => [number, number];
+    readonly tokendecoder_take_margins: (a: number) => [number, number];
     readonly __wbg_jspi_task_poll: (a: number) => void;
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___js_sys_ec62e739d583dea8___Function_fn_wasm_bindgen_91adc682b0df836d___JsValue_____wasm_bindgen_91adc682b0df836d___sys__Undefined___js_sys_ec62e739d583dea8___Function_fn_wasm_bindgen_91adc682b0df836d___JsValue_____wasm_bindgen_91adc682b0df836d___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__47: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__48: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__53: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__54: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__46: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__52: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

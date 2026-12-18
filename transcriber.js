@@ -1,4 +1,5 @@
 import { workerLimit } from './parallelism.js';
+import { dictionaryPlan } from './dictionary.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
 import { analyzeVoices } from './diarization.js';
@@ -122,12 +123,16 @@ export class Transcriber {
     return true;
   }
 
-  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform } = {}) {
+  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
+    dictionary, replacements, beam = 1, wordScores = false } = {}) {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
     signal?.throwIfAborted();
+    if (beam !== 1 && beam !== 4) throw new RangeError('Expected beam 1 or 4');
+    if (typeof wordScores !== 'boolean') throw new TypeError('Expected a boolean for wordScores');
     const start = performance.now();
+    const spelling = dictionaryPlan(this.#language, dictionary, replacements);
     const segments = [];
     const parts = [];
     const controller = new AbortController();
@@ -265,6 +270,7 @@ export class Transcriber {
           transfers.push(control.port1, input.port2);
         }
         worker.postMessage({
+          beam, wordScores, spelling,
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);

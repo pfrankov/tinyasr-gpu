@@ -25,6 +25,9 @@
   <link rel="modulepreload" href="./light.js">
   <link rel="modulepreload" href="./display.js">
   <link rel="modulepreload" href="./parallelism.js">
+  <link rel="modulepreload" href="./languages.js">
+  <link rel="modulepreload" href="./timing.js">
+  <link rel="modulepreload" href="./dictionary.js">
   <link rel="modulepreload" href="./assets.js">
   <link rel="modulepreload" href="./resource.js">
   <link rel="modulepreload" href="./soundtrack.js">
@@ -38,14 +41,14 @@
   <link rel="modulepreload" href="./transcriber.js">
   <link rel="modulepreload" href="./i18n.js">
   <link rel="modulepreload" href="./export.js">
-  <link rel="modulepreload" href="./timing.js">
   <link rel="modulepreload" href="./player.js">
   <link rel="modulepreload" href="./search-models.js">
   <link rel="modulepreload" href="./search.js">
   <link rel="modulepreload" href="./reader.js">
   <link rel="modulepreload" href="./speakers.js">
+  <link rel="modulepreload" href="./personal.js">
+  <link rel="modulepreload" href="./quality.js">
   <link rel="modulepreload" href="./file-models.js">
-  <link rel="modulepreload" href="./languages.js">
   <link rel="modulepreload" href="./examples.js">
   <script type="module" src="./app.js"></script>
 </head>
@@ -114,6 +117,10 @@
       <span lang="en"><b>Instant</b> Voice to Text</span>
     </button>
     <div class="settings">
+      <button id="openDictionary" aria-haspopup="dialog" aria-controls="dictionaryDialog" data-title="personalDictionary" data-label="personalDictionary">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-2-6-2.5-10-1v14c4-1.5 8-1 10 1 2-2 6-2.5 10-1V5c-4-1.5-8-1-10 1Zm0 0v14M5.5 9H9m-3.5 3.5H8"/></svg>
+        <span data-text="dictionary"></span><small id="dictionaryCount" hidden></small>
+      </button>
       <label class="device">
         <svg aria-hidden="true"><use href="#icon-chip"/></svg>
         <select id="backend" data-label="backend">
@@ -285,6 +292,17 @@
             <span id="copyStatus" class="sr" role="status"></span>
           </div>
         </div>
+        <div id="quality" hidden>
+          <button id="reviewWords" aria-haspopup="dialog" aria-controls="wordDialog">
+            <span data-text="review"></span><b id="reviewCount"></b>
+          </button>
+          <span id="reviewHint"></span>
+          <span id="refineProgress" role="status"></span>
+          <button id="improve" data-title="improveHint">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM19 2v6m-3-3h6"/></svg>
+            <span data-text="improve"></span>
+          </button>
+        </div>
         <div class="reading">
           <p id="waiting" data-text="waiting"></p>
           <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
@@ -293,6 +311,51 @@
       </div>
     </section>
   </main>
+  <dialog id="dictionaryDialog" class="editor" aria-labelledby="dictionaryTitle">
+    <form id="dictionaryForm">
+      <div class="editor-title">
+        <h2 id="dictionaryTitle" data-text="personalDictionary"></h2>
+        <button type="button" data-dismiss data-label="closeEditor"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </div>
+      <p data-text="dictionaryInfo"></p>
+      <label for="dictionaryTerms" data-text="terms"></label>
+      <textarea id="dictionaryTerms" rows="6" dir="auto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="dictionarySyntax" autofocus></textarea>
+      <p id="dictionarySyntax" data-text="dictionarySyntax"></p>
+      <section id="learned" hidden>
+        <h3 id="learnedTitle"></h3>
+        <p data-text="learnedHint"></p>
+        <ul id="learnedList"></ul>
+      </section>
+      <p id="dictionaryError" role="alert" hidden></p>
+      <div class="editor-buttons">
+        <button type="button" data-dismiss class="outline" data-text="cancel"></button>
+        <button id="saveDictionary" class="primary" data-text="saveChanges"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="wordDialog" class="editor" aria-labelledby="wordTitle">
+    <form id="wordForm">
+      <div class="editor-title">
+        <h2 id="wordTitle" data-text="checkWord"></h2>
+        <button type="button" data-dismiss data-label="closeEditor"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </div>
+      <div class="excerpt">
+        <button type="button" id="listenWord" data-title="listen">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-11 7z"/><path d="M6 4v12m8-12v12"/></svg><span></span>
+        </button>
+        <bdi id="wordContext"></bdi>
+      </div>
+      <label for="wordValue" data-text="spelling"></label>
+      <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" autofocus>
+      <label class="remember"><input type="checkbox" id="rememberWord" aria-describedby="rememberHint"><span data-text="remember"></span></label>
+      <p id="rememberHint"></p>
+      <p id="wordError" role="alert" hidden></p>
+      <div class="editor-buttons">
+        <button type="button" id="acceptWord" class="outline" data-text="keepWord"></button>
+        <button id="saveWord" class="primary" data-text="correct"></button>
+      </div>
+    </form>
+  </dialog>
   <section id="speakers" popover role="dialog" aria-labelledby="speakerTitle">
     <div class="voice-heading">
       <h2 id="speakerTitle" data-text="participants"></h2>

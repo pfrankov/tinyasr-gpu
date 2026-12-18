@@ -13,7 +13,7 @@ const list = $('speakerList'),
 const forget = $('forgetSpeakers');
 const turn = $('turnSpeaker');
 export function initSpeakers(updateText, refreshModel) {
-  let original, report, labeled, selected, anchor, locked;
+  let original, report, labeled, selected, anchor, locked, grouping;
   let roster = [];
   // Regrouping can change the meaning of any speaker number. Keep names per
   // grouping, even when the user switches back to the automatic result.
@@ -31,7 +31,7 @@ export function initSpeakers(updateText, refreshModel) {
   }
   function reset() {
     suspend();
-    original = report = labeled = anchor = null;
+    original = report = labeled = anchor = grouping = null;
     names.clear();
     corrections.clear();
     roster = [];
@@ -100,8 +100,17 @@ export function initSpeakers(updateText, refreshModel) {
       while (roster.includes(id)) id++;
       names.get(count.value)?.delete(id);
     }
-    if (!corrections.has(count.value)) corrections.set(count.value, new Map());
-    corrections.get(count.value).set(selected, id);
+    const {start,end}=labeled[selected];
+    const next=[];
+    for (const span of corrections.get(count.value) ?? []) {
+      if (span.end<=start || span.start>=end) next.push(span);
+      else {
+        if (span.start<start) next.push({...span,end:start});
+        if (span.end>end) next.push({...span,start:end});
+      }
+    }
+    next.push({start,end,speaker:id});
+    corrections.set(count.value,next.sort((a,b)=>a.start-b.start));
     if (adding) clearSelection();
     else panel.hidePopover();
     layout();
@@ -156,9 +165,13 @@ export function initSpeakers(updateText, refreshModel) {
   }
 
   function layout() {
-    const { turns } = count.value ? report.regroup(Number(count.value)) : report;
-    labeled = labelSpeakers(original, turns);
-    for (const [index, id] of corrections.get(count.value) ?? []) labeled[index].speaker = id;
+    // A spelling change does not change the acoustic clusters.
+    if (grouping?.choice!==count.value) {
+      const {turns}=count.value ? report.regroup(Number(count.value)) : report;
+      grouping={choice:count.value,turns};
+    }
+    const {turns}=grouping;
+    labeled = labelSpeakers(original, turns, corrections.get(count.value));
     const first = new Map();
     for (const part of labeled) {
       if (!part.speaker) continue;
@@ -224,5 +237,13 @@ export function initSpeakers(updateText, refreshModel) {
     }
   };
 
-  return { ready, reset, suspend, resume, refreshCache };
+  function revise(parts) {
+    original=parts;
+    if (report) layout();
+    else {
+      replaceTranscript(original);
+      updateText(original);
+    }
+  }
+  return { ready, reset, suspend, resume, refreshCache, revise };
 }
