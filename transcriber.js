@@ -3,6 +3,8 @@ import { dictionaryPlan } from './dictionary.js';
 import { reviewSpan } from './choices.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
+import { LiveAudio } from './live-audio.js';
+export { LiveAudio };
 import { analyzeVoices } from './diarization.js';
 import { loadFiles, loadModel, modelFor, prepareWeight } from './models.js';
 import { voiceModels } from './voice-models.js';
@@ -155,9 +157,10 @@ export class Transcriber {
     }
   }
 
-  async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
+  async transcribe(file, { onProgress, onPartial, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
     dictionary, replacements, vocabulary, beam = 1, wordScores = false } = {}) {
-    if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
+    const live = file instanceof LiveAudio;
+    if (!live && (!(file instanceof Blob) || !file.size)) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
     signal?.throwIfAborted();
@@ -191,7 +194,7 @@ export class Transcriber {
       const [runtime, movie] = await Promise.race([
         // An unsuccessful speculative start leaves no speech worker.
         // Validate the selected file and use the ordinary load in that case.
-        Promise.all([prepareRuntime(controller.signal), isMovie(file), warming?.speech.catch(() => {})]),
+        Promise.all([prepareRuntime(controller.signal), !live && isMovie(file), warming?.speech.catch(() => {})]),
         cancelled
       ]);
       controller.signal.throwIfAborted();
@@ -204,6 +207,10 @@ export class Transcriber {
         worker.onmessage = ({ data }) => {
           try {
             if (data.type === 'error') throw new Error(data.message);
+            if (data.type === 'partial') {
+              onPartial?.(data.segments);
+              return;
+            }
             if (data.type === 'waveform') {
               onWaveform(data);
               return;
@@ -232,8 +239,10 @@ export class Transcriber {
             if (data.type === 'segment') {
               const { start, end, text, words, backend } = data;
               segments.push({ start, end, text, words, backend });
+              if (live) onWaveform?.({type:'waveform', start, end, levels:data.levels});
             }
             if (data.type === 'complete') {
+              if (live) onAudio?.(file.wave);
               const { duration, computeMs, elapsedMs, backend, fallback, cpuWorkers } = data;
               const metrics = {duration, computeMs, elapsedMs, backend, fallback, cpuWorkers};
               const finish = extra => resolve({ text: segments.map(s => s.text).filter(Boolean).join(' '),
@@ -271,40 +280,52 @@ export class Transcriber {
           }
         };
         port1.onmessage = serve(port1);
-        let audioPorts;
+        let audioPorts, inputPort, reader, closeVoice;
         const transfers = [port2];
-        if (movie || diarization || onWaveform || (this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
+        const helper = (type, ports, options) => {
+          const thread = new Worker(runtime.worker);
+          preparation.push(() => thread.terminate());
+          thread.onerror = thread.onmessageerror = e => reject(new Error(e.message || 'Audio worker failed'));
+          thread.onmessage = ({data}) => { if (data.type === 'error') reject(new Error(data.message)); };
+          thread.postMessage({type, wasm:runtime.wasm, size:file.size, ...ports, ...options}, Object.values(ports));
+          return thread;
+        };
+        if (live) {
+          const speech = file.connect();
+          inputPort = speech.port;
+          preparation.push(speech.close);
+          transfers.push(inputPort);
+          if (diarization) {
+            // Unlike the file feature worker this reader belongs only to
+            // diarization. Release it immediately if speaker inference fails.
+            reader = new Worker(runtime.worker);
+            const {port,close} = file.connect();
+            closeVoice = () => { close(); reader.terminate(); };
+            reader.postMessage({type:'live-voices', live:port}, [port]);
+          }
+        } else if (movie || diarization || onWaveform || (this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
           const filePort = new MessageChannel();
           const control = new MessageChannel();
           const pcm = new MessageChannel();
           const input = new MessageChannel();
           filePort.port1.onmessage = serve(filePort.port1);
           preparation.push(() => filePort.port1.close());
-          const helper = (type, ports, options) => {
-            const thread = new Worker(runtime.worker);
-            preparation.push(() => thread.terminate());
-            thread.onerror = thread.onmessageerror = e => reject(new Error(e.message || 'Audio worker failed'));
-            thread.onmessage = ({data}) => { if (data.type === 'error') reject(new Error(data.message)); };
-            thread.postMessage({type, wasm:runtime.wasm, size:file.size, ...ports, ...options}, Object.values(ports));
-            return thread;
-          };
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
             {movie:movie ? file : undefined});
-          const reader = helper('features', {input:pcm.port2,output:input.port1},
+          reader = helper('features', {input:pcm.port2,output:input.port1},
             {playback:movie && Boolean(onAudio), diarization});
-          if (diarization) {
-            // Keep the speaker branch independent. Failure to get its weights
-            // or run its model must not discard recognized words.
-            voices = analyzeVoices(runtime, reader, {
-              backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
-              signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers, priming:warming?.voice
-            }, start).then(diarization => ({diarization}), speakerError => ({speakerError}));
-          }
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
           transfers.push(control.port1, input.port2);
         }
+        if (diarization) {
+          // A missing speaker model must not discard recognized words.
+          voices = analyzeVoices(runtime, reader, {
+            backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
+            signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers, priming:warming?.voice
+          }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
+        }
         worker.postMessage({
-          beam, wordScores, spelling,
+          beam, wordScores, spelling, live:inputPort,
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);

@@ -45,8 +45,12 @@ export function movieTimeline({ duration, audioDuration, editList }) {
 // A movie can send its original float samples directly to the models.
 export function playbackPart(pcm) {
   const raw = new Int16Array(pcm.length);
-  for (let i = 0; i < raw.length; i++) raw[i] = Math.min(32767, Math.max(-32768, Math.round(pcm[i] * 32768)));
+  writePCM16(raw, pcm);
   return new Blob([raw]);
+}
+
+export function writePCM16(raw, pcm) {
+  for (let i = 0; i < pcm.length; i++) raw[i] = Math.min(32767, Math.max(-32768, Math.round(pcm[i] * 32768)));
 }
 
 function waveHeader(size) {

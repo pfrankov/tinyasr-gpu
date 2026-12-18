@@ -49,12 +49,15 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
   signal?.throwIfAborted();
   const controller = new AbortController();
   const workers = pool ?? [];
-  let cancel,
+  let cancel, failed,
     message,
     complete = false;
   try {
     const data = await new Promise((resolve, reject) => {
       cancel = () => reject(signal.reason);
+      failed = e => reject(new Error(e.message || 'Speaker reader failed'));
+      reader.addEventListener('error', failed);
+      reader.addEventListener('messageerror', failed);
       signal?.addEventListener('abort', cancel, { once: true });
       async function prepare(windows) {
         if (priming) await priming;
@@ -125,6 +128,8 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
   } finally {
     controller.abort();
     reader.removeEventListener('message', message);
+    reader.removeEventListener('error', failed);
+    reader.removeEventListener('messageerror', failed);
     signal?.removeEventListener('abort', cancel);
     for (const w of workers) {
       w.onerror = w.onmessageerror = w.onmessage = null;

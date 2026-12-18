@@ -80,7 +80,7 @@ function hierarchy(anchors, vectors) {
 // A participant can return after a long silence. Sample the *entire*
 // recording when the number of anchors exceeds the quadratic workspace.
 // All speech tracks, including those omitted from the fit, are assigned.
-export function buildGroups(packets, duration, step = maxStep) {
+export function buildGroups(packets, duration, step = maxStep, {anchorLimit = maxAnchors, starts} = {}) {
   const count = packets.reduce((n, p) => n + p.support.length, 0);
   const vectors = new Float32Array(count * dimension);
   const activity = new Uint8Array((count / 3) * frames);
@@ -100,11 +100,11 @@ export function buildGroups(packets, duration, step = maxStep) {
   }
   if (!selected.length && support[strongest]) selected.push(strongest);
   const anchors =
-    selected.length <= maxAnchors
+    selected.length <= anchorLimit
       ? selected
       : Array.from(
-          { length: maxAnchors },
-          (_, i) => selected[Math.floor(((i + 0.5) * selected.length) / maxAnchors)]
+          { length: anchorLimit },
+          (_, i) => selected[Math.floor(((i + 0.5) * selected.length) / anchorLimit)]
         );
   const { joins, baseline } = hierarchy(anchors, vectors);
   // Dense short clips reuse much of the same audio in adjacent windows.
@@ -112,6 +112,7 @@ export function buildGroups(packets, duration, step = maxStep) {
   return {
     duration,
     step,
+    starts,
     threshold,
     activity,
     support,
@@ -245,15 +246,15 @@ function assign(data, means) {
   return ids;
 }
 
-function timeline({ activity, duration, step }, ids) {
-  const margin = Math.floor((frames - step) / 2);
+function timeline({ activity, duration, step, starts }, ids) {
   const turns = [];
   const latest = new Map();
   const windows = activity.length / frames;
   const second = f => Math.min(duration, (360 + frameStep * f) / 16000);
+  let offset=0, from=0;
   for (let w = 0; w < windows; w++) {
-    const from = w === 0 ? 0 : margin;
-    const to = w === windows - 1 ? frames : step + margin;
+    const hop = starts?.[w+1] != null ? starts[w+1] - starts[w] : step;
+    const to = w === windows - 1 ? frames : Math.floor((frames + hop) / 2);
     for (let k = 0; k < 3; k++) {
       const speaker = ids[w * 3 + k];
       if (speaker < 0) continue;
@@ -265,11 +266,13 @@ function timeline({ activity, duration, step }, ids) {
         }
         const a = f;
         while (f < to && activity[w * frames + f] & bit) f++;
-        const start = second(w * step + a),
-          end = second(w * step + f);
+        const start = second(offset + a),
+          end = second(offset + f);
         if (end > start) turns.push({ start, end, speaker });
       }
     }
+    from=to-hop;
+    offset+=hop;
   }
   turns.sort((a, b) => a.start - b.start || a.speaker - b.speaker);
   const merged = [];

@@ -1,6 +1,6 @@
 import init, { SpeakerEngine } from './tinyasr.js';
 import { InferenceTime } from './compute.js';
-import { voiceBatches, voiceGrid } from './voice-batches.js';
+import { voiceBatches, voiceGrid, liveVoices } from './voice-batches.js';
 import { buildGroups, regroup } from './speaker-groups.js';
 
 const stamp = () => performance.timeOrigin + performance.now();
@@ -58,11 +58,16 @@ function lane(port) {
     });
 }
 
-export async function voiceReader(audio, speakers, cancel) {
-  const first = await audio.next_pcm();
-  if (!first?.length) throw Error('Empty recording');
-  const total = audio.duration;
-  const { step, windows } = voiceGrid(total);
+export async function liveVoiceReader({live}) {
+  return voiceReader(null, undefined, undefined, live);
+}
+
+export async function voiceReader(audio, speakers, cancel, live) {
+  const first = await audio?.next_pcm();
+  if (!live && !first?.length) throw Error('Empty recording');
+  const total = audio?.duration;
+  const grid = voiceGrid(total);
+  const { windows } = grid;
   const pending = new Promise(resolve => {
     self.onmessage = ({ data }) => {
       if (data.type === 'voice-cancel') {
@@ -80,22 +85,14 @@ export async function voiceReader(audio, speakers, cancel) {
   self.postMessage({ type: 'ready', total, ...active() });
   const started = performance.now();
   const time = new InferenceTime();
-  let samples = 0;
   const capacity = Math.min(config.width, windows ?? config.width);
-  const packets = [],
-    queue = [];
-  async function collect() {
-    const next = queue.shift();
-    const data = await next.reply;
+  function report(data, samples, boundary) {
     if (data.backend === 'CPU') {
       backend = 'CPU';
       fallback ||= data.fallback;
     }
-    const { activity, support, vectors } = data;
-    packets.push({ activity, support, vectors });
-    samples = next.samples;
     time.add(data.start, data.end);
-    time.retireBefore(queue[0]?.submitted ?? data.end);
+    time.retireBefore(boundary ?? data.end);
     self.postMessage({
       type: 'analyzing',
       processedSeconds: samples / 16000,
@@ -104,21 +101,45 @@ export async function voiceReader(audio, speakers, cancel) {
       ...active()
     });
   }
-  let k = 0;
-  for await (const batch of voiceBatches(audio, first, capacity, step, Boolean(cancel))) {
-    // The reader prepares the next job during inference. Each lane has
-    // one outstanding call. Retire in file order, not completion order.
-    if (queue.length === lanes.length) await collect();
-    const submit = lanes[k++ % lanes.length];
-    queue.push({ samples: batch.samples, submitted: stamp(), reply: submit(batch) });
-    // Do not make the first progress event wait for another full batch.
-    if (k === 1 && cancel) await collect();
+  async function fromFile() {
+    let samples = 0;
+    const packets = [], queue = [];
+    async function collect() {
+      const next = queue.shift();
+      const data = await next.reply;
+      const { activity, support, vectors } = data;
+      packets.push({ activity, support, vectors });
+      samples = next.samples;
+      report(data, samples, queue[0]?.submitted);
+    }
+    let k = 0;
+    for await (const batch of voiceBatches(audio, first, capacity, grid.step, Boolean(cancel), grid.starts)) {
+      // The reader prepares the next job during inference. Each lane has
+      // one outstanding call. Retire in file order, not completion order.
+      if (queue.length === lanes.length) await collect();
+      const submit = lanes[k++ % lanes.length];
+      queue.push({ samples: batch.samples, submitted: stamp(), reply: submit(batch) });
+      if (k === 1 && cancel) await collect();
+    }
+    while (queue.length) await collect();
+    return {packets, duration:samples / 16000, step:grid.step, starts:grid.starts};
   }
-  while (queue.length) await collect();
-  const duration = samples / 16000;
+  async function analyze(batch) {
+    const data = await lanes[0](batch);
+    report(data, batch.samples);
+    return data;
+  }
+  function preview({packets, duration, step, starts}) {
+    const start = stamp();
+    // Keep the quadratic clustering workspace small during a long meeting.
+    const result = regroup(buildGroups(packets, duration, step, {anchorLimit:160,starts}));
+    time.add(start, stamp());
+    self.postMessage({type:'partial', duration, ...result});
+  }
+  const {packets, duration, step, starts} = live ? await liveVoices(live, capacity, analyze, preview) : await fromFile();
   self.postMessage({ type: 'grouping', duration });
   const start = stamp();
-  const grouping = buildGroups(packets, duration, step);
+  const grouping = buildGroups(packets, duration, step, {starts});
   const result = regroup(grouping, speakers && Math.min(speakers, grouping.limit));
   time.add(start, stamp());
   self.postMessage(

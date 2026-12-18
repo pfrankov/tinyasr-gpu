@@ -1,6 +1,7 @@
 import {clock} from './export.js';
 import {strings} from './i18n.js';
-import {maxWaveSamples, playbackPart, playbackWave, waveRate} from './soundtrack.js';
+import {maxWaveSamples, waveRate} from './soundtrack.js';
+import {LiveAudio} from './live-audio.js';
 
 // This function is a self-contained AudioWorklet module. A data URL also
 // works from the standalone file, with no additional request or object URL.
@@ -11,13 +12,17 @@ function installCapture() {
       this.block=new Float32Array(2048);
       this.used=0;
       this.port.onmessage=({data})=>{
-        if (data!=='stop') {
-          this.paused=data==='pause';
-          return;
-        }
-        this.done=true;
+        this.paused=data==='pause';
+        if (data==='resume') return;
         if (this.used) this.port.postMessage(this.block.subarray(0,this.used),[this.block.buffer]);
-        this.port.postMessage(null);
+        if (this.paused) {
+          this.used=0;
+          this.block=new Float32Array(2048);
+          this.port.postMessage('paused');
+        } else {
+          this.done=true;
+          this.port.postMessage(null);
+        }
       };
     }
     process([input]) {
@@ -51,9 +56,7 @@ async function capture({signal, onReady, onLevel}) {
       !globalThis.AudioContext || !globalThis.AudioWorkletNode) throw Error('unavailable');
   const context=new AudioContext({sampleRate:waveRate});
   let stream,track,source,worklet,finished=false,closing=false,watchdog,warning;
-  const parts=[];
-  const pending=new Float32Array(32768);
-  let used=0,frames=0;
+  const audio=new LiveAudio();
   const {promise,resolve,reject}=Promise.withResolvers();
   const cancel=()=>{
     stopTracks(stream);
@@ -90,20 +93,15 @@ async function capture({signal, onReady, onLevel}) {
     });
     worklet.port.onmessage=({data})=>{
       if (!data) return resolve();
-      if (frames+data.length>maxWaveSamples) {
+      if (data==='paused') return audio.flush();
+      if (audio.length+data.length>maxWaveSamples) {
         warning=strings.recordingLimit;
         return resolve();
       }
       let peak=0;
       for (const sample of data) peak=Math.max(peak,Math.abs(sample));
-      pending.set(data,used);
-      used+=data.length;
-      frames+=data.length;
-      if (used===pending.length) {
-        parts.push(playbackPart(pending));
-        used=0;
-      }
-      onLevel(frames/waveRate,peak);
+      audio.write(data);
+      onLevel(audio.length/waveRate,peak);
     };
     const interrupt=()=>{
       if (closing || signal.aborted) return;
@@ -127,16 +125,16 @@ async function capture({signal, onReady, onLevel}) {
       resolve();
     };
     source.connect(worklet);
-    onReady({finish,pause(paused) {
+    onReady({audio,finish,pause(paused) {
       if (closing) return;
       if (!paused && track.muted) return interrupt();
       track.enabled=!paused;
       worklet.port.postMessage(paused?'pause':'resume');
     }});
     await promise;
-    if (frames<2560) throw Error(warning?'device':'short');
-    if (used) parts.push(playbackPart(pending.subarray(0,used)));
-    return {wave:playbackWave(parts),warning};
+    signal.throwIfAborted();
+    if (audio.length<2560) throw Error(warning?'device':'short');
+    return {wave:audio.finish(),warning};
   } finally {
     finished=true;
     clearTimeout(watchdog);
@@ -174,9 +172,8 @@ function microphoneError(error) {
   return strings.noMicrophone;
 }
 
-// Show the controls only for this take. The caller owns navigation and
-// passes the resulting File to the same entry point as a picker or drop.
-export async function recordVoice(signal,languageName,preload) {
+// A take starts only after permission and a usable audio graph.
+export async function recordVoice(signal,languageName,onStart) {
   const finish=$('finishRecording');
   const pause=$('pauseRecording');
   $('problem').hidden=true;
@@ -223,7 +220,7 @@ export async function recordVoice(signal,languageName,preload) {
       };
       onLevel(0,0);
       finish.focus({preventScroll:true});
-      preload();
+      onStart(controls.audio);
     }});
     if (!signal.aborted) {
       const file=new File([wave],recordingName(started),{type:wave.type,lastModified:started.getTime()});
