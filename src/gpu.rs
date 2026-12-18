@@ -727,7 +727,14 @@ mod tests {
     #[test]
     fn all_compute_entry_points_translate_to_vulkan_and_direct3d() {
         translate(include_str!("encoder.wgsl"), &KERNELS);
-        translate(include_str!("decoder.wgsl"), &["prepare", "search"]);
+        translate(
+            concat!(
+                include_str!("decoder.wgsl"),
+                "\n",
+                include_str!("beam.wgsl")
+            ),
+            &["prepare", "search", "refine"],
+        );
         translate(include_str!("speaker.wgsl"), &super::speaker::KERNELS);
     }
 
@@ -738,6 +745,18 @@ mod tests {
             .validate(&module)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(shader)));
         assert_eq!(module.entry_points.len(), kernels.len());
+        if kernels.contains(&"refine") {
+            let state = module
+                .global_variables
+                .iter()
+                .find(|(_, v)| v.name.as_deref() == Some("beams"))
+                .unwrap()
+                .1;
+            let naga::TypeInner::Array { stride, .. } = module.types[state.ty].inner else {
+                panic!("Expected beam array")
+            };
+            assert_eq!(stride as usize, crate::decoder::tables::BEAM_BYTES);
+        }
         for &name in kernels {
             let pipeline = spv::PipelineOptions {
                 shader_stage: ShaderStage::Compute,

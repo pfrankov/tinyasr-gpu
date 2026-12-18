@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
 import { catalog, spec, stubModel, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 
-const [samples, ...only] = process.argv.slice(2);
+const quality=process.argv.includes('--quality');
+const [samples, ...only] = process.argv.slice(2).filter(x=>x!=='--quality');
 if (!samples || !process.env.TINYASR_MODELS_DIR) {
   throw Error('TINYASR_MODELS_DIR=archives node tests/catalog.mjs samples [CODE...]');
 }
@@ -38,6 +39,15 @@ try {
   assert.equal(await page.locator('#language option').count(),94);
   assert.deepEqual(requests,[]);
   assert.deepEqual(voices,[]);
+  if (quality) {
+    await page.locator('#openDictionary').click();
+    await page.locator('#dictionaryTerms').fill('WebGPU | веб джи пи ю\nМарина Лосева\nİstanbul\n東京\nC++ | си плюс плюс');
+    await page.locator('#saveDictionary').click();
+    await page.reload();
+    assert.equal(await page.locator('#dictionaryCount').innerText(),'5');
+    assert.deepEqual(requests,[]);
+    assert.deepEqual(voices,[]);
+  }
   async function transcribe(tag,backend) {
     const file = resolve(samples,tag+'.wav');
     await access(file);
@@ -48,9 +58,22 @@ try {
     const device = await page.locator('#engine').textContent();
     if (backend === 'auto') assert.equal(device,'WebGPU',tag);
     else assert.equal(device,'CPU · WASM',tag);
-    const text = (await page.locator('#text p bdi').allTextContents()).join(' ');
+    const transcript=async ()=>(await page.locator('#text p bdi').allTextContents()).join(' ');
+    const text=await transcript();
+    let improved;
+    if (quality) {
+      assert.ok(text.trim(),tag);
+      await page.locator('#improve').click();
+      await page.locator('#improve[data-mode=undo], #notice:not([hidden])').first().waitFor();
+      assert.equal(await page.locator('#notice').isVisible(),false,tag);
+      assert.equal(await page.locator('#engine').textContent(),device,tag);
+      improved=await transcript();
+      assert.ok(improved.trim(),tag);
+      await page.locator('#improve').click();
+      assert.equal(await transcript(),text,tag);
+    }
     await page.locator('#again').click();
-    return text;
+    return quality?{text,improved}:text;
   }
   for (const {model,codes} of models) {
     const before = requests.length;
@@ -59,7 +82,7 @@ try {
       const text = await transcribe(tag,'auto');
       const cpu = await transcribe(tag,'cpu');
       console.log(JSON.stringify({tag,text,cpu}));
-      assert.equal(cpu,text,tag);
+      assert.deepEqual(cpu,text,tag);
       assert.deepEqual(requests.slice(before),[model.url],tag);
       assert.deepEqual([...voices].sort(),[...voiceUrls].sort(),tag);
       assert.deepEqual(faults,[]);

@@ -16,6 +16,13 @@ export interface Word {
   /** UTF-16 offsets into the owning segment. Use segment.text.slice(from, to). */
   from: number;
   to: number;
+  /** Weakest nonblank token score gap. Lower is less certain. This is
+   * not a probability. Only present for scored ASR words when requested. */
+  margin?: number;
+  /** Optional preferred spelling for a pronunciation starting at this word. */
+  suggestion?: {text:string; count:number};
+  /** Applied replacement, original phrase and position inside the new spelling. */
+  replacement?: {from:string; offset:number; count:number};
 }
 export interface Segment {
   start: number;
@@ -53,6 +60,14 @@ export interface RequestOptions<Event = Progress> {
 }
 export const languages: readonly string[];
 export interface TranscriptionOptions extends RequestOptions {
+  /** Preferred spellings, optionally followed by spoken forms separated by |. */
+  dictionary?: readonly string[];
+  /** Confirmed whole words or phrases to substitute once per match. */
+  replacements?: readonly {from:string; to:string}[];
+  /** Default 1. Width 4 spends more time on token search. */
+  beam?: 1 | 4;
+  /** Include relative logit margins for manual review. */
+  wordScores?: boolean;
   /** Run speaker analysis alongside transcription, sharing the decoded stream. */
   diarization?: boolean;
   onSpeakerProgress?: (event: SpeakerProgress) => void;

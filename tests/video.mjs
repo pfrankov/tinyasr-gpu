@@ -341,6 +341,17 @@ async function checkApp(page, traffic) {
   const [download] = await Promise.all([page.waitForEvent('download'), el('save').click()]);
   assert.equal(download.suggestedFilename(), 'camera.txt');
   assert.equal(await readFile(await download.path(), 'utf8'), text + '\n');
+  await el('improve').click();
+  await page.locator('#improve[data-mode=undo]').waitFor();
+  assert.equal(await el('player').getAttribute('src'),player);
+  assert.equal(await el('player').evaluate(p=>p.currentTime),position);
+  assert.equal(await el('query').inputValue(),'полчаса');
+  assert.equal((await jobs()).filter(x=>x==='voice-ready').length,accepted);
+  assert.deepEqual(traffic.slice().sort(), expected);
+  await el('improve').click();
+  await el('copy').click();
+  await page.locator('#copy.copied').waitFor();
+  assert.equal(await page.evaluate(()=>window.copied),text);
   await el('audio').setInputFiles(file('silent.mp4'));
   await el('notice').waitFor();
   assert.match(await el('notice').textContent(), ru ? /сохранена/ : /still here/);

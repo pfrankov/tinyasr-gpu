@@ -212,3 +212,15 @@ test('DER includes overlap, unmatched speakers and exact boundaries with a globa
   assert.throws(() => readRttm('SPEAKER a 1 nan 1 x x A'));
   assert.throws(() => diarizationScore(ref, hyp, 3));
 });
+
+test('a speaker correction stays inside its audio interval after word timings change',()=>{
+  const input=[{start:0,end:5,text:'one two three',words:[
+    {from:0,to:3,start:.1,end:1.4},{from:4,to:7,start:1.7,end:2.1},{from:8,to:13,start:2.7,end:3.8}
+  ]}];
+  const turns=[{start:0,end:5,speaker:1}];
+  const edit=[{start:0,end:1.6,speaker:2}];
+  const rows=labelSpeakers(input,turns,edit);
+  assert.deepEqual(rows.map(p=>[p.text,p.speaker]),[['one ',2],['two three',1]]);
+  assert.deepEqual(rows.map(p=>[p.start,p.end]),[[0,1.7],[1.7,5]]);
+  assert.deepEqual(labelSpeakers(input,turns).map(p=>p.speaker),[1]);
+});

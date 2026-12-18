@@ -22,7 +22,7 @@ struct Sequence {
 }
 @group(0) @binding(0) var<storage, read> model:array<vec2u>;
 @group(0) @binding(1) var<storage, read> features:array<f32>;
-@group(0) @binding(2) var<storage, read> spans:array<vec2u>;
+@group(0) @binding(2) var<storage, read> spans:array<u32>;
 @group(0) @binding(3) var<storage, read_write> tokens:array<u32>;
 @group(0) @binding(4) var<storage, read_write> initial:array<f32>;
 @group(0) @binding(5) var<uniform> params:Layout;
@@ -31,7 +31,10 @@ struct Sequence {
 var<workgroup> input:array<vec4f,128>;
 var<workgroup> hidden:array<f32,512>;
 var<workgroup> tmp:array<f32,512>;
-var<workgroup> best:array<vec2f,256>;
+// Biased winner and ID, plus the two highest original nonblank logits.
+// Both leading tokens may belong to the same lane.
+var<workgroup> best:array<vec4f,256>;
+var<workgroup> blank:f32;
 var<workgroup> durations:array<f32,5>;
 var<workgroup> action:vec2u;
 var<workgroup> length:u32;
@@ -138,17 +141,89 @@ fn reuse(lane:u32, from_state:bool) {
     }
     workgroupBarrier();
 }
-fn winner(a:vec2f, b:vec2f)->vec2f {
-    return select(a,b,b.x>a.x || (b.x==a.x && b.y<a.y));
+fn two(a:vec2f,b:vec2f)->vec2f {
+    return vec2f(max(a.x,b.x),max(min(a.x,b.x),max(a.y,b.y)));
+}
+fn winner(a:vec4f, b:vec4f)->vec4f {
+    let right=b.x>a.x || (b.x==a.x && b.y<a.y);
+    return vec4f(select(a.xy,b.xy,right),two(a.zw,b.zw));
+}
+fn word_margin(raw:f32,runner:f32)->u32 {
+    return select(0u,u32(clamp((raw-runner)*8.+.5,0.,127.)),raw>blank);
+}
+
+// See decoder/context.rs. Active token rules and a compressed list of
+// non-default transitions follow the 96 pairs of frame ranges.
+fn hint(state:u32, token:u32)->vec2u {
+    let rule=spans[192u+token];
+    if (rule&0x4000000u)!=0u {return vec2u(state,0u);}
+    let boundary=(rule&0x2000000u)!=0u;
+    let id=state&65535u;
+    var next=select(1u,rule&0x1ffffffu,id==0u || boundary);
+    if id>1u {
+        let at=192u+params.vocab+id;
+        var lo=spans[at];
+        var hi=spans[at+1u];
+        while lo<hi {
+            let k=lo+((hi-lo)/4u)*2u;
+            let key=spans[192u+k];
+            if key==token {
+                next=spans[193u+k];
+                break;
+            }
+            if key<token {lo=k+2u;} else {hi=k;}
+        }
+    }
+    let old=select((state>>16u)&255u,0u,boundary && (state&0x1000000u)!=0u);
+    return vec2u(next,bitcast<u32>(f32((next>>16u)&255u)-f32(old)));
+}
+
+fn prediction(lane:u32, ctx:array<u32,6>, prior:vec2f)->vec4f {
+    let hi=lane+256;
+    var cells=prior;
+    var y=vec2f(0.);
+    if params.kind==1u {
+        reuse(lane,true);
+        let a=lstm(lane,ctx[5],cells.x);
+        let b=lstm(hi,ctx[5],cells.y);
+        cells=vec2f(a.x,b.x);
+        hidden[lane]=a.y;
+        hidden[hi]=b.y;
+        reuse(lane,true);
+        tmp[lane]=recurrent_projection(lane,ctx[4],ctx[5]);
+        tmp[hi]=recurrent_projection(hi,ctx[4],ctx[5]);
+    } else if params.kind==2u {
+        let a=convolution(lane,ctx);
+        let b=convolution(hi,ctx);
+        tmp[lane]=a.x;
+        tmp[hi]=b.x;
+        reuse(lane,false);
+        let v=product(params.input_matrix,lane,512u,128u)+value(params.input_bias+lane);
+        let g=product(params.input_matrix,hi,512u,128u)+value(params.input_bias+hi);
+        tmp[lane]=v*(g*sigmoid(g));
+        reuse(lane,false);
+        tmp[lane]=conv_out(lane,a.y);
+        tmp[hi]=conv_out(hi,b.y);
+    } else {
+        tmp[lane]=conv(lane,ctx[4],ctx[5])+value(params.language+lane);
+        tmp[hi]=conv(hi,ctx[4],ctx[5])+value(params.language+hi);
+    }
+    reuse(lane,false);
+    y=vec2f(product(params.decoder,lane,512u,128u)+value(params.decoder_bias+lane),
+            product(params.decoder,hi,512u,128u)+value(params.decoder_bias+hi));
+    workgroupBarrier();
+    return vec4f(cells,y);
 }
 
 @compute @workgroup_size(256)
 fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) lane:u32) {
     let seq = group.x;
-    let chunk = spans[seq];
+    let chunk = vec2u(spans[2u*seq],spans[2u*seq+1u]);
+    let contextual = chunk.y>65535u;
+    var prefix=sequences[seq].pad.x;
     let offset = seq*2001u;
     if lane==0u {
-        length = chunk.y;
+        length = chunk.y&65535u;
         cursor = sequences[seq].cursor;
     }
     let n = workgroupUniformLoad(&length);
@@ -182,45 +257,20 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
     for (var iteration=0u; iteration<96u; iteration++) {
         if position>=n { break; }
         if update {
-            if params.kind==1u {
-                reuse(lane,true);
-                let a=lstm(lane,ctx[5],cells.x);
-                let b=lstm(hi,ctx[5],cells.y);
-                cells=vec2f(a.x,b.x);
-                hidden[lane]=a.y;
-                hidden[hi]=b.y;
-                reuse(lane,true);
-                tmp[lane]=recurrent_projection(lane,ctx[4],ctx[5]);
-                tmp[hi]=recurrent_projection(hi,ctx[4],ctx[5]);
-            } else if params.kind==2u {
-                let a=convolution(lane,ctx);
-                let b=convolution(hi,ctx);
-                tmp[lane]=a.x;
-                tmp[hi]=b.x;
-                reuse(lane,false);
-                let v=product(params.input_matrix,lane,512u,128u)+value(params.input_bias+lane);
-                let g=product(params.input_matrix,hi,512u,128u)+value(params.input_bias+hi);
-                tmp[lane]=v*(g*sigmoid(g));
-                reuse(lane,false);
-                tmp[lane]=conv_out(lane,a.y);
-                tmp[hi]=conv_out(hi,b.y);
-            } else {
-                tmp[lane]=conv(lane,ctx[4],ctx[5])+value(params.language+lane);
-                tmp[hi]=conv(hi,ctx[4],ctx[5])+value(params.language+hi);
-            }
-            reuse(lane,false);
-            y=vec2f(product(params.decoder,lane,512u,128u)+value(params.decoder_bias+lane),
-                    product(params.decoder,hi,512u,128u)+value(params.decoder_bias+hi));
-            workgroupBarrier();
+            let advanced=prediction(lane,ctx,cells);
+            cells=advanced.xy;
+            y=advanced.zw;
         }
         let col=chunk.x+position*512+lane;
         tmp[lane]=soft(features[col]+y.x);
         tmp[hi]=soft(features[col+256]+y.y);
         reuse(lane,false);
-        var v=vec2f(-1e30,0.);
+        var v=vec4f(-1e30,0.,-1e30,-1e30);
         for (var j=lane; j<params.vocab; j+=256) {
-            let score=product(params.logits,j,params.vocab,128u)+value(params.logits_bias+j);
-            v=winner(v,vec2f(score,f32(j)));
+            let raw=product(params.logits,j,params.vocab,128u)+value(params.logits_bias+j);
+            var score=raw;
+            if contextual {score+=bitcast<f32>(hint(prefix,j).y)/32.;}
+            if j==0u { blank=score; } else { v=winner(v,vec4f(score,f32(j),raw,-1e30)); }
         }
         if lane<5u && params.kind!=0u {
             durations[lane]=product(params.duration,lane,5u,128u)+value(params.duration_bias+lane);
@@ -232,7 +282,7 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
             workgroupBarrier();
         }
         if lane==0u {
-            let id=u32(best[0].y);
+            let id=select(u32(best[0].y),0u,blank>=best[0].x);
             var step=select(0u,1u,id==0u);
             if params.kind!=0u {
                 for (var k=step+1u; k<5u; k++) {
@@ -245,7 +295,16 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         var jump=result.y;
         update=result.x!=0u;
         if update {
-            if lane==0u { tokens[offset+1+emitted]=(position<<16u)|result.x; }
+            var bonus=0.;
+            if contextual {
+                let step=hint(prefix,result.x);
+                prefix=step.x;
+                bonus=bitcast<f32>(step.y)/32.;
+            }
+            if lane==0u {
+                let margin=word_margin(best[0].x-bonus,best[0].w);
+                tokens[offset+1+emitted]=(margin<<25u)|(position<<16u)|result.x;
+            }
             emitted++;
             for (var k=0u; k<5; k++) { ctx[k]=ctx[k+1]; }
             ctx[5]=result.x;
@@ -258,6 +317,7 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         if position>=n { tokens[offset]=emitted+1u; }
         sequences[seq].cursor=vec4u(position,emitted,repeats,select(1u,0u,update));
         sequences[seq].context=ctx;
+        sequences[seq].pad.x=prefix;
     }
     if position<n {
         sequences[seq].hidden[lane]=hidden[lane];

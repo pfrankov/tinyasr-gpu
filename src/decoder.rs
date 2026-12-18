@@ -1,5 +1,9 @@
-//! Greedy RNN-T and token-and-duration transducers. All catalogued models
+//! RNN-T and token-and-duration transducers. All catalogued models
 //! share a 512-wide decoder/joiner. Emission times use UTF-16 in browsers.
+#[cfg(any(target_arch = "wasm32", test))]
+mod beam;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) mod context;
 #[cfg(all(feature = "gpu", any(target_arch = "wasm32", test)))]
 pub(crate) mod tables;
 use crate::tzf::Language;
@@ -215,6 +219,12 @@ impl Conv2 {
 }
 
 pub struct Decoder {
+    #[cfg(any(target_arch = "wasm32", test))]
+    hint_locale: &'static str,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) hints: context::Context,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) refine: bool,
     pieces: Vec<String>,
     ids: Vec<usize>,
     embedding: Vec<f32>,
@@ -227,6 +237,7 @@ pub struct Decoder {
     durations: Option<Matrix>,
 }
 
+#[derive(Clone)]
 struct State {
     ctx: [usize; 6],
     cell: Row,
@@ -241,10 +252,12 @@ pub(crate) struct Decoded {
     // most 400 emission frames. Native text-only builds need no timing buffer.
     #[cfg(any(target_arch = "wasm32", test))]
     pub frames: Vec<u16>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub margins: Vec<u8>,
 }
 
 impl Decoded {
-    fn append(&mut self, id: usize, piece: &str, _frame: usize) {
+    fn append(&mut self, id: usize, piece: &str, _frame: usize, _margin: u8) {
         if id == 12 {
             return; // EOU updates decoder state but has no printable characters.
         }
@@ -255,15 +268,22 @@ impl Decoded {
             }
             self.text.push(c);
             #[cfg(any(target_arch = "wasm32", test))]
-            self.frames
-                .extend(std::iter::repeat_n(_frame as u16, c.len_utf16()));
+            {
+                self.frames
+                    .extend(std::iter::repeat_n(_frame as u16, c.len_utf16()));
+                self.margins
+                    .extend(std::iter::repeat_n(_margin, c.len_utf16()));
+            }
         }
     }
 
     fn finish(mut self) -> Self {
         self.text.truncate(self.text.trim_end().len());
         #[cfg(any(target_arch = "wasm32", test))]
-        self.frames.truncate(self.text.encode_utf16().count());
+        {
+            self.frames.truncate(self.text.encode_utf16().count());
+            self.margins.truncate(self.frames.len());
+        }
         self
     }
 }
@@ -271,6 +291,11 @@ impl Decoded {
 impl Decoder {
     pub fn load(mut t: Tensors, pieces: Vec<String>, language: &Language) -> Self {
         let ids = language.ids(&pieces);
+        #[cfg(any(target_arch = "wasm32", test))]
+        let hint_locale = match language.code {
+            "tr" | "az" | "lt" => language.code,
+            _ => "en",
+        };
         assert_eq!(ids.first(), Some(&0));
         let embedding = t.remove("decoder.embedding.weight").unwrap();
         let language = t
@@ -278,6 +303,12 @@ impl Decoder {
             .map(|v| Box::new(v.as_chunks::<D>().0[language.slot]));
         let logits = Matrix::load(&mut t, "joiner.output_linear").select(&ids);
         Self {
+            #[cfg(any(target_arch = "wasm32", test))]
+            hint_locale,
+            #[cfg(any(target_arch = "wasm32", test))]
+            hints: context::Context::default(),
+            #[cfg(any(target_arch = "wasm32", test))]
+            refine: false,
             pieces,
             ids,
             language,
@@ -291,6 +322,16 @@ impl Decoder {
                 .contains_key("joiner.duration_linear.weight")
                 .then(|| Matrix::load(&mut t, "joiner.duration_linear")),
         }
+    }
+
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn configure(&mut self, terms: &str, beam: u32) -> Result<(), &'static str> {
+        if !matches!(beam, 1 | 4) {
+            return Err("Expected beam 1 or 4");
+        }
+        self.hints = context::Context::compile(&self.pieces, &self.ids, terms, self.hint_locale)?;
+        self.refine = beam == 4;
+        Ok(())
     }
 
     fn advance(&mut self, s: &mut State, token: usize) {
@@ -313,10 +354,7 @@ impl Decoder {
         self.decoder.apply(&y, &mut s.out);
     }
 
-    pub fn decode(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
-        if ep.is_empty() || !ep.len().is_multiple_of(D) || !ep.iter().all(|v| v.is_finite()) {
-            return Err("Invalid encoder output");
-        }
+    fn initial_state(&mut self) -> State {
         let mut state = State {
             ctx: [0; 6],
             cell: [0.; D],
@@ -324,10 +362,39 @@ impl Decoder {
             out: [0.; D],
         };
         self.advance(&mut state, 0);
+        state
+    }
+
+    // A spelling hint can influence the decision but cannot increase its
+    // acoustic margin. Mark a change of winner as a candidate for review.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn rank_logits(&self, prefix: u32, logits: &mut [f32]) -> (usize, u8) {
+        let (raw, margin) = top_two(logits);
+        if self.hints.data.is_empty() {
+            return (raw, margin);
+        }
+        for (i, score) in logits.iter_mut().enumerate() {
+            *score += self.hints.step(prefix, i).1;
+        }
+        let winner = best(logits, 0);
+        (winner, if winner == raw { margin } else { 0 })
+    }
+
+    pub fn decode(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
+        #[cfg(any(target_arch = "wasm32", test))]
+        if self.refine {
+            return self.beam_four(ep);
+        }
+        if ep.is_empty() || !ep.len().is_multiple_of(D) || !ep.iter().all(|v| v.is_finite()) {
+            return Err("Invalid encoder output");
+        }
+        let mut state = self.initial_state();
         let mut result = Decoded::default();
         let mut logits = vec![0.; self.ids.len()];
         let mut joined = [0.; D];
         let (mut t, mut run) = (0, 0);
+        #[cfg(any(target_arch = "wasm32", test))]
+        let mut prefix = 0;
         let limit = if self.durations.is_some() { 5 } else { 3 };
         while t < ep.len() / D {
             for (j, v) in joined.as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -336,7 +403,15 @@ impl Decoder {
                     .to_array();
             }
             self.logits.apply(&joined, &mut logits);
-            let token = self.ids[best(&logits, 0)];
+            #[cfg(any(target_arch = "wasm32", test))]
+            let (index, margin) = self.rank_logits(prefix, &mut logits);
+            #[cfg(any(target_arch = "wasm32", test))]
+            if !self.hints.data.is_empty() {
+                prefix = self.hints.step(prefix, index).0;
+            }
+            #[cfg(not(any(target_arch = "wasm32", test)))]
+            let (index, margin) = (best(&logits, 0), 0);
+            let token = self.ids[index];
             let mut step = if let Some(d) = &self.durations {
                 let mut durations = [0.; 5];
                 d.apply(&joined, &mut durations);
@@ -345,7 +420,7 @@ impl Decoder {
                 usize::from(token == 0)
             };
             if token != 0 {
-                result.append(token, &self.pieces[token], t);
+                result.append(token, &self.pieces[token], t, margin);
                 self.advance(&mut state, token);
             }
             run = if step == 0 { run + 1 } else { 0 };
@@ -357,6 +432,28 @@ impl Decoder {
         }
         Ok(result.finish())
     }
+}
+
+// Seven bits fit above a 9-bit frame number in the existing GPU result.
+// Ties have zero margin and retain the first compact token ID.
+#[cfg(any(target_arch = "wasm32", test))]
+fn top_two(values: &[f32]) -> (usize, u8) {
+    let (mut index, mut high, mut second) = (1, values[1], f32::NEG_INFINITY);
+    for (i, &s) in values.iter().enumerate().skip(2) {
+        if s > high {
+            second = high;
+            high = s;
+            index = i;
+        } else if s > second {
+            second = s;
+        }
+    }
+    // Blank indicates no emission at this frame. Its score matters to
+    // alignment but does not compete with a spelling when we emit a word.
+    if values[0] >= high {
+        return (0, 127);
+    }
+    (index, ((high - second) * 8.0 + 0.5).min(127.) as u8)
 }
 
 fn best(values: &[f32], start: usize) -> usize {
@@ -374,20 +471,84 @@ fn best(values: &[f32], start: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    pub(super) fn model() -> Decoder {
+        let mut pieces = vec![String::new(); 13];
+        pieces[4] = "▁тест".into();
+        pieces[8] = "🌙".into();
+        let matrix = |rows: usize| Matrix {
+            rows: (0..rows * D).map(|i| i as f32).collect(),
+            bias: vec![0.; rows],
+        };
+        Decoder {
+            hint_locale: "ru",
+            hints: Default::default(),
+            refine: false,
+            pieces,
+            ids: vec![0, 4, 8, 12],
+            embedding: (0..13 * D).map(|i| i as f32).collect(),
+            conv: vec![0.; D * 8],
+            conv2: None,
+            lstm: None,
+            language: None,
+            decoder: matrix(D),
+            logits: matrix(4),
+            durations: None,
+        }
+    }
+
+    #[test]
+    fn a_personal_hint_cannot_turn_a_close_choice_into_a_confident_word() {
+        let mut d = model();
+        d.configure("тест", 1).unwrap();
+        assert_eq!(d.rank_logits(0, &mut [0., 3., 2.5, -1.]), (1, 4));
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (1, 0));
+        assert_eq!(d.rank_logits(0, &mut [3., 2., 1., -1.]), (1, 0));
+        d.configure("", 1).unwrap();
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8));
+    }
+
+    #[test]
+    fn beam_validates_input_and_switches_back_to_one_best() {
+        let mut d = model();
+        assert!(d.configure("test", 0).is_err());
+        d.configure("тест", 4).unwrap();
+        assert!(d.decode(&[f32::NAN; D]).is_err());
+        assert!(d.decode(&[0.; D - 1]).is_err());
+        let x = d.decode(&[0.; D]).unwrap();
+        assert_eq!(x.frames.len(), x.text.encode_utf16().count());
+        d.configure("", 1).unwrap();
+        assert!(d.hints.data.is_empty());
+        assert!(!d.refine);
+    }
+
     #[test]
     fn output_keeps_emission_frames_aligned_to_utf16() {
         let mut out = Decoded::default();
-        out.append(1, "▁▁", 0);
-        out.append(2, "▁Ночь", 3);
-        out.append(12, "\"", 5);
-        out.append(3, "▁🌙", 7);
-        out.append(4, "山и\u{306}", 7);
-        out.append(5, "!▁ ", 12);
+        out.append(1, "▁▁", 0, 0);
+        out.append(2, "▁Ночь", 3, 4);
+        out.append(12, "\"", 5, 0);
+        out.append(3, "▁🌙", 7, 1);
+        out.append(4, "山и\u{306}", 7, 2);
+        out.append(5, "!▁ ", 12, 30);
         let out = out.finish();
         assert_eq!(out.text, "Ночь 🌙山и\u{306}!");
         assert_eq!(out.frames, [3, 3, 3, 3, 7, 7, 7, 7, 7, 7, 12]);
+        assert_eq!(out.margins, [4, 4, 4, 4, 1, 1, 1, 2, 2, 2, 30]);
     }
 
+    #[test]
+    fn winning_margin_covers_ties_and_same_lane_runners_up() {
+        let mut v = vec![-2.0; 1025];
+        v[7] = 5.0;
+        v[263] = 4.625;
+        assert_eq!(top_two(&v), (7, 3));
+        v[0] = 4.999; // Blanks compete for timing, not spelling.
+        assert_eq!(top_two(&v), (7, 3));
+        v[1024] = 5.0;
+        assert_eq!(top_two(&v), (7, 0));
+        v[0] = 99.0;
+        assert_eq!(top_two(&v), (0, 127));
+    }
     #[test]
     fn blank_moves_forward_and_ties_choose_first() {
         let d = [8., 4., 4., 1., 2.];

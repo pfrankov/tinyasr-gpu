@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { serve } from './serve.mjs';
 import { readRttm, diarizationScore } from './diarization-score.mjs';
+import { recognitionOptions } from './recognition-options.mjs';
 
 const [backend, file, language = 'ru', repetitions = '3', mode, rttm] = process.argv.slice(2);
 const diarization = mode === '--speakers';
@@ -15,6 +16,7 @@ if (!['webgpu','cpu','auto'].includes(backend) || !file || (mode && !diarization
   throw Error('Usage: node scripts/benchmark.mjs webgpu|cpu|auto FILE [LANGUAGE] [RUNS 1..10] [--speakers [REFERENCE.rttm]]');
 }
 const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
+const recognition=await recognitionOptions(language);
 const kind = ({chromium,firefox,webkit})[process.env.BROWSER ?? 'chromium'];
 const cpuWorkers = process.env.CPU_WORKERS ? Number(process.env.CPU_WORKERS) : undefined;
 const {server,url} = await serve(0,{sdk:true});
@@ -34,7 +36,8 @@ try {
     const { Transcriber } = await import('./tinyasr.mjs');
     const asr = new Transcriber(options);
     const [warmup,recording] = document.querySelector('input').files;
-    const warm=await asr.transcribe(warmup,{diarization:options.diarization});
+    const request={...options.recognition,diarization:options.diarization};
+    const warm=await asr.transcribe(warmup,request);
     if (warm.speakerError) throw warm.speakerError;
     window.measure = async () => {
       const marks = {};
@@ -42,7 +45,7 @@ try {
       const start=performance.now();
       const elapsed=()=>performance.now()-start;
       const result=await asr.transcribe(recording, {
-        diarization:options.diarization,
+        ...request,
         onProgress(e) {
           if (e.type==='segment' && e.text) {
             phrases++;
@@ -72,7 +75,7 @@ try {
       return {backend,cpuWorkers,duration,computeMs,elapsedMs,totalMs,text,segments:segments.length,timingSha256,...marks};
     };
     window.release = () => asr.close();
-  },{language,backend,cpuWorkers,diarization});
+  },{language,backend,cpuWorkers,diarization,recognition});
   const runs = [];
   let digest, timingSha256, turnsSha256;
   for (let i=0;i<count;i++) {
@@ -106,6 +109,7 @@ try {
   }
   const medianComputeMs=median('computeMs');
   console.log(JSON.stringify({browser:browser.version(),language,medianComputeMs,
+    beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
     medianTotalMs:median('totalMs'),realtimeX:runs[0].duration*1000/medianComputeMs,
     medianFirstTextMs:median('firstTextMs'), medianSevenPhrasesMs:median('sevenPhrasesMs'),
     medianTwentyPhrasesMs:median('twentyPhrasesMs'),

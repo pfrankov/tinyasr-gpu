@@ -41,6 +41,8 @@ pub fn model_name(language: &str) -> Result<&'static str, &'static str> {
 }
 
 pub struct Language {
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub code: &'static str,
     pub slot: usize,
     pub zap: bool,
     shared: usize,
@@ -123,6 +125,8 @@ impl<'a> Reader<'a> {
             .filter(|c| !mine.contains(c))
             .collect();
         let selected = Language {
+            #[cfg(any(target_arch = "wasm32", test))]
+            code,
             slot,
             zap: cfg.get("arch") == Some(&1),
             shared: cfg["shared"],
@@ -384,6 +388,8 @@ mod language_tests {
     #[test]
     fn disjoint_tokens_and_scripts() {
         let mut lang = Language {
+            #[cfg(any(target_arch = "wasm32", test))]
+            code: "ru",
             slot: 2,
             zap: false,
             shared: 2,

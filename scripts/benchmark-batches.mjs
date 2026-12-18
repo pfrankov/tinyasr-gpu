@@ -9,6 +9,7 @@ import { join, resolve, basename } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
 import { spec } from '../tests/pinned.mjs';
+import { recognitionOptions } from './recognition-options.mjs';
 
 const [directory,runs='3',language='ru']=process.argv.slice(2);
 const count=Number(runs);
@@ -16,6 +17,7 @@ if (!directory || !Number.isInteger(count) || count<1 || count>7) {
   throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE]');
 }
 const pack=spec(language);
+const recognition=await recognitionOptions(language);
 const weights=resolve(process.env.TINYASR_MODELS_DIR || '.cache',pack.name+'.gz');
 const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
 assert.ok(Array.isArray(manifest.files) && manifest.files.length>0 && manifest.files.length<=10000);
@@ -50,10 +52,13 @@ try {
   }));
   await page.goto(url+'bench');
   await page.locator('input').setInputFiles([weights,...files]);
-  const width=await page.evaluate(async ({language,pack})=>{
+  const width=await page.evaluate(async ({language,pack,recognition})=>{
     const {default:init,AudioFile,TinyASR}=await import('./tinyasr.js');
+    const {applyDictionary,dictionaryPlan}=await import('./dictionary.js');
+    const {wordTimes}=await import('./timing.js');
+    const {locale}=await import('./languages.js');
     const {gpuWindowLimit}=await import('./parallelism.js');
-    const {readAhead}=await import('./audio-worker.js');
+    const {readAhead}=await import('./read-ahead.js');
     await init();
     const [archive,...audio]=document.querySelector('input').files;
     const {unpack}=await import('./weights.js');
@@ -61,6 +66,9 @@ try {
     const data=await unpack(pack,new Uint8Array(await archive.arrayBuffer()));
     const model=await TinyASR.load(data,language,'webgpu');
     const decoder=model.take_decoder();
+    const spelling=dictionaryPlan(language,recognition.dictionary);
+    const segmenter=new Intl.Segmenter(locale(language),{granularity:'word'});
+    decoder.configure(spelling?.terms??'',recognition.beam);
     const limit=gpuWindowLimit(navigator.hardwareConcurrency,navigator.deviceMemory);
     const width=await model.prepare_search(decoder,limit);
     if (model.backend!=='WebGPU' || width<2) throw Error('No batch WebGPU backend');
@@ -75,7 +83,15 @@ try {
         groups++;
         for (const [i,r] of result.entries()) {
           const dest=owners[i];
-          const text=r.text;
+          let text=r.text;
+          if (spelling || recognition.wordScores) {
+            const words=wordTimes(text,r.frames,segmenter,0,r.samples/16000,recognition.wordScores?r.margins:undefined);
+            const part=applyDictionary({text,words},spelling,segmenter);
+            text=part.text;
+            if (recognition.wordScores) {
+              for (const w of part.words) dest.words.push([text.slice(w.from,w.to),w.margin]);
+            }
+          }
           if (text) dest.text.push(text);
           else dest.empty_parts++;
           dest.parts++;
@@ -86,6 +102,7 @@ try {
       }
       for (const file of audio) {
         const row={file:file.name,text:[],samples:0,parts:0,empty_parts:0};
+        if (recognition.wordScores) row.words=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
         const input=await AudioFile.open(reader,file.size);
@@ -104,7 +121,7 @@ try {
     };
     window.release=()=>{decoder.free(); model.free();};
     return width;
-  },{language,pack});
+  },{language,pack,recognition});
   let reference;
   for (let i=0;i<=count;i++) {
     const {rows,groups,milliseconds}=await page.evaluate(()=>window.run());
@@ -129,6 +146,7 @@ try {
     }
     assert.equal(digest,reference,'Transcript changed after warm-up');
     console.error(JSON.stringify({run:i,warmup:i===0,browser:browser.version(),dataset:manifest.dataset,
+      beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
       language,inputSha256,width,files:rows.length,parts,emptyParts,emptyFiles,groups,audio_s:samples/16000,
       nonempty_s:nonempty/16000,compute_s:milliseconds/1000,realtime_x:(nonempty/16000)/(milliseconds/1000),sha256:digest}));
   }

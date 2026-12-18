@@ -5,9 +5,10 @@ import init, { TinyASR, AudioFile, Features } from './tinyasr.js';
 
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
+import { applyDictionary } from './dictionary.js';
 import { voiceModel } from './voice-worker.js';
 
-let engine, decoder, segmenter, cpuModel, searchWidth;
+let engine, decoder, segmenter, cpuModel, searchWidth, config;
 const helpers = [];
 const options = () => ({ backend: engine.backend, fallback: engine.fallback });
 
@@ -21,24 +22,39 @@ async function encode(window) {
   return { encoded, encodeStart, encodeEnd:stamp() };
 }
 
+// The same warm pool can process a new file with different terms or beam.
+// Rebuild the token pipeline on a mode change without reloading the encoder.
+function configure(next) {
+  if ((config?.beam ?? 1) !== next.beam) searchWidth = undefined;
+  if (config?.terms !== next.terms || config?.beam !== next.beam) {
+    decoder.configure(next.terms, next.beam);
+  }
+  config = next;
+}
+
 function decode({ encoded, encodeStart, encodeEnd }) {
   const samples = encoded.samples;
   const levels = encoded.levels;
   const decodeStart = stamp();
   const text = decoder.decode(encoded);
   const decodeEnd = stamp();
-  return { samples, levels, text, frames:decoder.take_frames(), encodeStart, encodeEnd, decodeStart, decodeEnd };
+  const margins = config.wordScores ? decoder.take_margins() : undefined;
+  return { samples, levels, text, margins, frames:decoder.take_frames(), encodeStart, encodeEnd, decodeStart, decodeEnd };
 }
 
 async function assist({ port, model, language, wasm }) {
   await init({ module_or_path: wasm });
   engine = await TinyASR.load(model, language, 'cpu');
   decoder = engine.take_decoder();
-  port.onmessage = async ({data:{ samples, frames, levels }}) => {
+  port.onmessage = async ({data}) => {
     try {
+      if (data.config) return configure(data.config);
+      const { samples, frames, levels } = data;
       const input = Features.from_parts(samples, frames, levels);
       const part = decode(await encode(input));
-      port.postMessage(part, [part.frames.buffer,part.levels.buffer]);
+      const transfers = [part.frames.buffer,part.levels.buffer];
+      if (part.margins) transfers.push(part.margins.buffer);
+      port.postMessage(part, transfers);
     } catch (error) { fail(error); }
   };
 }
@@ -56,15 +72,19 @@ function assistants(language, count, limit) {
     const replies = [];
     port1.onmessage = ({data}) => replies.shift()(data);
     port1.onmessageerror = () => fail(new Error('Invalid CPU worker response'));
-    helpers.push(block => new Promise(resolve => {
+    const submit = block => new Promise(resolve => {
       const samples = block.samples;
       const levels = block.take_levels();
       const frames = block.into_frames();
       replies.push(resolve);
       port1.postMessage({ samples, frames, levels }, [frames.buffer, levels.buffer]);
-    }));
+    });
+    helpers.push({port:port1, submit});
   }
-  return helpers.slice(0, count - 1);
+  return helpers.slice(0,count-1).map(({port,submit}) => {
+    port.postMessage({config});
+    return submit;
+  });
 }
 
 async function parallelCPU(audio, first, workers, emit, time) {
@@ -151,7 +171,7 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
   const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
   // A fresh device can show a paragraph before the token search is built.
   // With a prepared decoder, keep the first projection on the GPU as well.
-  const opening = early && !searchWidth;
+  const opening = early && !searchWidth && config.beam === 1;
   if (opening) emit(decode(await encode(first)));
   let setup = 0;
   if (!searchWidth && engine.backend !== 'CPU') {
@@ -201,9 +221,10 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
       let remaining = results.reduce((n, item) => n + item.samples, 0);
       for (const item of results) {
         const {samples, levels, text, frames} = item;
+        const margins = config.wordScores ? item.margins : undefined;
         item.free();
         remaining -= samples;
-        emit({samples, levels, text, frames, remaining}, actual);
+        emit({samples, levels, text, frames, margins, remaining}, actual);
       }
     }
     if (inputError) throw inputError;
@@ -259,7 +280,7 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts }) {
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, beam, spelling, wordScores }) {
   if (!engine) await init({ module_or_path: wasm });
   const audio = audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
   try {
@@ -287,6 +308,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       self.postMessage({ type: 'loading' });
       await loadSpeech(model, { language, backend, cpuWorkers }, prepared);
     }
+    configure({terms:spelling?.terms ?? '',beam,wordScores});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);
       if (size > 1 && !helpers.length && !cpuModel) cpuModel = await requestModel(true);
@@ -308,8 +330,9 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       samples += n;
       const end = samples / 16000;
       const processedSeconds = (samples + (part.remaining ?? 0)) / 16000;
-      const words = wordTimes(text, frames, segmenter, start, end);
-      self.postMessage({ type:'segment', start, end, total, text, words, levels, processedSeconds, computeMs:time.ms,
+      const words = wordTimes(text, frames, segmenter, start, end, part.margins);
+      const result = applyDictionary({text,words},spelling,segmenter);
+      self.postMessage({ type:'segment', start, end, total, ...result, levels, processedSeconds, computeMs:time.ms,
         cpuWorkers:count(actual.backend), ...actual },
         [levels.buffer]);
     }
@@ -329,7 +352,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       await consume(input, next);
     }
     let setup = 0;
-    if (engine.backend !== 'CPU' && long) {
+    if (engine.backend !== 'CPU' && (long || beam === 4)) {
       setup = await parallelGPU(audio, first, emit, time, resumeCPU);
     } else {
       await consume(audio, first);

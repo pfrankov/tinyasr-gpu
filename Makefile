@@ -73,6 +73,10 @@ test-web: standalone
 	node tests/cache.mjs
 	node tests/browser.mjs --standalone
 	node tests/sdk.mjs
+	node tests/personal.mjs
+	CPU=1 node tests/personal.mjs
+	STANDALONE=1 node tests/personal.mjs
+	node tests/refinement.mjs
 	node tests/processing.mjs
 	node tests/parallel.mjs
 	STANDALONE=1 node tests/drop.mjs

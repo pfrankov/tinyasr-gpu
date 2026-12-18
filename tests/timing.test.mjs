@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import { atTime, wordTimes } from '../web/timing.js';
 
 const split = locale => new Intl.Segmenter(locale, { granularity:'word' });
+test('an optional score reports the closest token contest inside each Unicode word', () => {
+  const text = '«café, 𐐀a!»';
+  const frames = Array.from({length:text.length},(_,i)=>i+8);
+  const segmenter = split('en');
+  const plain = wordTimes(text,frames,segmenter,0,2);
+  const scores = Uint8Array.from([0,48,32,4,62,0,0,20,20,45,0,0]);
+  const words = wordTimes(text,frames,segmenter,0,2,scores);
+  assert.deepEqual(words.map(w=>w.margin),[.5,2.5]);
+  assert.deepEqual(words.map(({margin,...word})=>word),plain);
+  assert.throws(()=>wordTimes(text,frames,segmenter,0,2,scores.slice(1)),/margin/i);
+});
 test('a media clock rounded to microseconds keeps the selected speaker at a word boundary', () => {
   const change = 1698.6799999999998;
   const turns = [{start:1690.36, end:change}, {start:change, end:1702.28}];

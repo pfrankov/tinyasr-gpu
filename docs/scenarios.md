@@ -2,6 +2,16 @@
 
 These are the expected results for the app, SDK, CLI and deployment workflow. See [verification](verification.md) for the machines and paths actually tested, and [benchmarks](benchmarks.md) for commands and timing boundaries.
 
+## Dictionary, review and improvement
+
+| Action | Expected result |
+| --- | --- |
+| Add a name and the line `GitHub \| git hub`, save, reload and change the recording language. | The same list is visible in both languages. Editing it causes no model downloads. A pronunciation suggests a spelling for review. |
+| Select a dotted underline, listen and correct the word. Find the new spelling, then copy and save TXT. | The edit appears in search and both exports. Timestamps and speaker names remain attached to the recording. |
+| Check **Remember this replacement**, save and open the same file again. Try a language sharing its model. | The full matching word or phrase is replaced automatically only in the original language. Deleting that rule stops future substitutions. |
+| Press **Improve** on the English hour while a query is active. Cancel, repeat, edit and undo. | Reading and playback remain available. Cancellation keeps the first transcript. Completion keeps manual edits, the search, speaker settings and audio position. Undo restores the first version with the edits. |
+| Stop the first pass after a paragraph. Focus a timestamp and press a horizontal arrow, then Enter. | The word can be edited and exported. Improve is hidden for partial results. |
+
 ## Interface and languages
 
 | Action | Expected result |

@@ -46,6 +46,32 @@ try {
     raw.id='sample';raw.type='file';document.body.append(raw);
   });
   await page.locator('#sample').setInputFiles('tests/fixtures/ru.wav');
+  const quality=await page.evaluate(async()=>{
+    const {Transcriber}=await import('./tinyasr.mjs');
+    const file=document.getElementById('sample').files[0];
+    const asr=new Transcriber();
+    try {
+      const invalid=await asr.transcribe(file,{beam:3}).then(()=>'',e=>e.name);
+      const base=await asr.transcribe(file,{wordScores:true});
+      const changed=await asr.transcribe(file,{
+        replacements:[{from:'деревне',to:'деревне Иваново'}],
+        dictionary:['Название | полчаса'],wordScores:true
+      });
+      const improved=await asr.transcribe(file,{beam:4,wordScores:true});
+      const reset=await asr.transcribe(file);
+      return {invalid,base,changed,improved,reset};
+    } finally { asr.close(); }
+  });
+  assert.equal(quality.invalid,'RangeError');
+  assert.equal(quality.base.text,first);
+  assert.match(quality.changed.text,/деревне Иваново/);
+  assert.ok(quality.changed.segments[0].words.some(w=>w.suggestion?.text==='Название'));
+  assert.match(quality.improved.text,/прогуляться/);
+  for(const r of [quality.base,quality.improved]){
+    assert.ok(r.segments[0].words.every(w=>Number.isFinite(w.margin)&&w.margin>=0));
+  }
+  assert.equal(quality.reset.text,first);
+  assert.ok(quality.reset.segments[0].words.every(w=>!('margin' in w)));
   // This forces at least two windows. The next asynchronous GPU encode
   // must not borrow the first encoder's getters during token decoding.
   const multi = await page.evaluate(async()=>{

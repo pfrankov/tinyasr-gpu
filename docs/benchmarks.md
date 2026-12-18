@@ -48,6 +48,18 @@ The [latest browser comparison](web-performance.md) used `CPU_WORKERS=6`. Run ea
 
 The [earlier comparison](verification.md#browser) used two series of three passes in Chrome and Edge, reversing version and language order for the second series. WebKit used three passes per version and language.
 
+### Compare decoding settings
+
+Use the same file, hardware, backend and browser. Each line below runs in its own browser. Supply a local UTF-8 file with one entry per line, for example `GitHub | git hub`.
+
+```sh
+WORD_SCORES=1 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
+DICTIONARY=terms.txt WORD_SCORES=1 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
+DICTIONARY=terms.txt WORD_SCORES=1 BEAM=4 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
+```
+
+`BEAM` accepts `1` (default) or `4`. `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
+
 ### Use local weights
 
 The browser expects the compressed `.tzf.gz` archive. The native tools expect an unpacked `.tzf`. To prepare the English, Russian and Ukrainian browser package once, leave `TINYASR_MODELS_DIR` unset for the first download.

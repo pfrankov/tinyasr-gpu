@@ -4,7 +4,8 @@ use super::{Batch, Gpu, Plan, Usage, check, error_scopes, make_buffer, w};
 use crate::{
     decoder::{
         Decoded, Decoder,
-        tables::{MAX_FRAMES, TOKEN_STRIDE},
+        context::MAX_TABLE,
+        tables::{BEAM_BYTES, MAX_FRAMES, token_stride},
     },
     fbank,
 };
@@ -14,8 +15,10 @@ const SEARCH_STEPS: usize = 96;
 // Four cursor fields, six token IDs, alignment, hidden/cell/prediction rows.
 const STATE_BYTES: usize = (12 + 3 * WIDTH) * 4;
 const MAX_WINDOWS: usize = 96;
+const BEAM_WINDOWS: usize = 48;
 // A shared mapping buffer also serves a single 16 s encoder result.
-const _: () = assert!(MAX_WINDOWS * TOKEN_STRIDE * 4 <= (MAX_FRAMES - 2) * WIDTH * 4);
+const _: () = assert!(MAX_WINDOWS * token_stride(MAX_FRAMES, false) <= (MAX_FRAMES - 2) * WIDTH);
+const _: () = assert!(BEAM_WINDOWS * token_stride(MAX_FRAMES, true) <= (MAX_FRAMES - 2) * WIDTH);
 
 pub(super) struct Search {
     pipeline: w::ComputePipeline,
@@ -25,7 +28,9 @@ pub(super) struct Search {
     output: w::Buffer,
     sequences: w::Buffer,
     width: usize,
+    stride: usize,
     steps_per_frame: usize,
+    refine: bool,
 }
 
 fn storage(device: &w::Device, name: &str, size: usize, usage: Usage) -> w::Buffer {
@@ -61,23 +66,45 @@ impl Search {
             width * MAX_FRAMES * WIDTH * 4,
             Usage::COPY_DST,
         );
-        let spans = storage(device, "Frame ranges", width * 8, Usage::COPY_DST);
+        // The first 96 pairs are frame offsets and lengths. A sparse
+        // dictionary can follow, without using another storage binding.
+        let spans = storage(
+            device,
+            "Frame ranges and hints",
+            MAX_WINDOWS * 8 + MAX_TABLE * 4,
+            Usage::COPY_DST,
+        );
+        let stride = token_stride(MAX_FRAMES, decoder.refine);
         let output = storage(
             device,
             "Token and frame",
-            width * TOKEN_STRIDE * 4,
+            width * stride * 4,
             Usage::COPY_SRC,
         );
         let initial = storage(device, "Token gates", gates, Usage::empty());
         let sequences = storage(
             device,
             "Decoder state",
-            width * STATE_BYTES,
+            width
+                * if decoder.refine {
+                    BEAM_BYTES
+                } else {
+                    STATE_BYTES
+                },
             Usage::COPY_DST,
         );
         let shader = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("TinyASR token search"),
-            source: w::ShaderSource::Wgsl(include_str!("../decoder.wgsl").into()),
+            source: w::ShaderSource::Wgsl(if decoder.refine {
+                concat!(
+                    include_str!("../decoder.wgsl"),
+                    "\n",
+                    include_str!("../beam.wgsl")
+                )
+                .into()
+            } else {
+                include_str!("../decoder.wgsl").into()
+            }),
         });
         let pipeline_for = |name| {
             device.create_compute_pipeline(&w::ComputePipelineDescriptor {
@@ -89,6 +116,8 @@ impl Search {
                 cache: None,
             })
         };
+        // Slots 6 (one-best) and 7 (beam) have different WGSL layouts.
+        // Only the one used by the selected entry point is bound.
         let buffers = [
             &weights,
             &projections,
@@ -96,6 +125,7 @@ impl Search {
             &output,
             &initial,
             &params,
+            &sequences,
             &sequences,
         ];
         let group = |pipeline: &w::ComputePipeline, slots: &[u32]| {
@@ -112,8 +142,11 @@ impl Search {
                 entries: &entries,
             })
         };
-        let pipeline = pipeline_for("search");
-        let binding = group(&pipeline, &[0, 1, 2, 3, 4, 5, 6]);
+        let pipeline = pipeline_for(if decoder.refine { "refine" } else { "search" });
+        let binding = group(
+            &pipeline,
+            &[0, 1, 2, 3, 4, 5, if decoder.refine { 7 } else { 6 }],
+        );
         if kind == 1 {
             let prepare = pipeline_for("prepare");
             let bind = group(&prepare, &[0, 4, 5]);
@@ -136,19 +169,42 @@ impl Search {
             output,
             sequences,
             width,
-            steps_per_frame: if kind == 0 { 3 } else { 5 },
+            stride,
+            refine: decoder.refine,
+            steps_per_frame: if decoder.refine {
+                if kind == 0 { 4 } else { 24 }
+            } else if kind == 0 {
+                3
+            } else {
+                5
+            },
         })
     }
 
-    fn run(&self, gpu: &Gpu, spans: &[[u32; 2]]) -> u64 {
+    fn run(&self, gpu: &Gpu, spans: &mut [[u32; 2]], hints: &[u32]) -> u64 {
         let n = spans.len();
         let longest = spans.iter().map(|s| s[1]).max().unwrap() as usize;
-        let blocks = (longest * self.steps_per_frame).div_ceil(SEARCH_STEPS);
-        let bytes = (n * TOKEN_STRIDE * 4) as u64;
+        let blocks =
+            (longest * self.steps_per_frame + usize::from(self.refine)).div_ceil(SEARCH_STEPS);
+        let bytes = (n * self.stride * 4) as u64;
+        if !hints.is_empty() {
+            gpu.queue.write_buffer(
+                &self.spans,
+                (MAX_WINDOWS * 8) as u64,
+                bytemuck::cast_slice(hints),
+            );
+            for span in spans.iter_mut() {
+                span[1] |= 1 << 16;
+            }
+        }
         gpu.queue
             .write_buffer(&self.spans, 0, bytemuck::cast_slice(spans));
         let mut commands = gpu.device.create_command_encoder(&Default::default());
-        commands.clear_buffer(&self.sequences, 0, Some((n * STATE_BYTES) as u64));
+        commands.clear_buffer(
+            &self.sequences,
+            0,
+            Some((n * if self.refine { BEAM_BYTES } else { STATE_BYTES }) as u64),
+        );
         {
             let mut pass = commands.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.pipeline);
@@ -169,13 +225,20 @@ impl Gpu {
         decoder: &Decoder,
         limit: usize,
     ) -> Result<usize, String> {
-        if let Some(search) = &self.search {
+        if let Some(search) = &self.search
+            && search.refine == decoder.refine
+        {
             return Ok(search.width);
         }
+        self.search = None;
         let scopes = error_scopes(&self.device);
         // Restrict the activation arena as well as the token queue.
-        self.capacity = self.capacity.min(limit.clamp(8, MAX_WINDOWS) / 8);
-        let width = self.capacity * 8;
+        let capacity = self.capacity.min(limit.clamp(8, MAX_WINDOWS) / 8);
+        let width = (capacity * 8).min(if decoder.refine {
+            BEAM_WINDOWS
+        } else {
+            MAX_WINDOWS
+        });
         let search = Search::new(self, decoder, width)?;
         check(scopes).await?;
         super::ready(&self.queue).await?;
@@ -193,9 +256,10 @@ impl Gpu {
         features: &[&[f32]],
     ) -> Result<Vec<Decoded>, String> {
         let search = self.search.as_ref().ok_or("Token search not initialized")?;
-        if features.is_empty() || features.len() > search.width {
+        if search.refine != decoder.refine || features.is_empty() || features.len() > search.width {
             return Err("Invalid search batch".into());
         }
+        let stride = search.stride;
         let dst = search.projections.clone();
         let scopes = error_scopes(&self.device);
         // Similar lengths keep the workgroups busy. The search reads the
@@ -207,8 +271,9 @@ impl Gpu {
         // several large workspaces alive while the GPU drains its queue.
         let mut largest = 0;
         let mut offset = 0;
-        let mut groups = Vec::with_capacity(sorted.len().div_ceil(self.capacity));
-        for group in sorted.chunks(self.capacity) {
+        let capacity = (search.width / 8).min(self.capacity);
+        let mut groups = Vec::with_capacity(sorted.len().div_ceil(capacity));
+        for group in sorted.chunks(capacity) {
             let inputs: Vec<_> = group.iter().map(|&i| features[i]).collect();
             let plans: Vec<_> = inputs
                 .iter()
@@ -227,12 +292,16 @@ impl Gpu {
         for (batch, inputs, start) in groups {
             self.submit(&batch, &inputs, &dst, start, None)?;
         }
-        let bytes = self.search.as_ref().unwrap().run(self, &spans);
+        let bytes = self
+            .search
+            .as_ref()
+            .unwrap()
+            .run(self, &mut spans, &decoder.hints.data);
         let result = self.download::<u32>(bytes, scopes).await?;
         spans
             .iter()
-            .zip(result.as_chunks::<TOKEN_STRIDE>().0)
-            .map(|(span, tokens)| decoder.render(tokens, span[1] as usize))
+            .zip(result.chunks_exact(stride))
+            .map(|(span, tokens)| decoder.render(tokens, (span[1] & 0xffff) as usize))
             .collect()
     }
 }

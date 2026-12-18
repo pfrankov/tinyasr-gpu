@@ -1,8 +1,9 @@
 // A transcript has one text stream even when two voices overlap. Prefer the
 // voice covering most of each word, retaining the same voice on ties. A cue
 // can land in a pause because ASR and segmentation use different frame grids.
-export function labelSpeakers(segments, turns) {
+export function labelSpeakers(segments, turns, corrections = []) {
   const result = [];
+  let correction=0;
   let next = 0,
     previous,
     before;
@@ -26,6 +27,11 @@ export function labelSpeakers(segments, turns) {
     const after = turns[next];
     best ??= !before || (after && after.start - end < start - before.end) ? after : before;
     previous = best?.speaker;
+    // A re-decode can merge adjacent turns. Keep a manual assignment
+    // attached to its words even if it now ends inside a paragraph.
+    const middle=(start+end)/2;
+    while (correction<corrections.length && corrections[correction].end<=middle) correction++;
+    if (corrections[correction]?.start<=middle) return corrections[correction].speaker;
     return previous;
   }
 

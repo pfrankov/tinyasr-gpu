@@ -128,6 +128,14 @@ pub struct Features {
     levels: Vec<u8>,
 }
 
+impl Features {
+    // A language prior can produce text even for digitally silent padding.
+    // Only bypass inference if every filter-bank cell is at its exact floor.
+    fn silent(&self) -> bool {
+        self.frames.iter().all(|&v| v == f32::EPSILON.ln())
+    }
+}
+
 // Transfer features between WASM instances for audio preparation and
 // parallel CPU inference. The single-worker path keeps them in place.
 #[wasm_bindgen]
@@ -171,6 +179,10 @@ pub struct Encoding {
 
 #[wasm_bindgen]
 impl Encoding {
+    pub fn into_projection(self) -> Vec<f32> {
+        self.projection
+    }
+
     #[wasm_bindgen(getter)]
     pub fn levels(&self) -> Vec<u8> {
         self.levels.clone()
@@ -178,18 +190,36 @@ impl Encoding {
 }
 
 #[wasm_bindgen]
-pub struct TokenDecoder(Decoder, Vec<u16>);
+pub struct TokenDecoder(Decoder, Vec<u16>, Vec<u8>);
 
 #[wasm_bindgen]
 impl TokenDecoder {
+    pub fn configure(&mut self, dictionary: &str, beam: u32) -> Result<(), JsError> {
+        self.0.configure(dictionary, beam).map_err(JsError::new)
+    }
+
     pub fn decode(&mut self, encoded: Encoding) -> Result<String, JsError> {
-        let result = self.0.decode(&encoded.projection).map_err(JsError::new)?;
+        if encoded.projection.is_empty() {
+            self.1.clear();
+            self.2.clear();
+            return Ok(String::new());
+        }
+        self.decode_projection(encoded.projection)
+    }
+
+    pub fn decode_projection(&mut self, projection: Vec<f32>) -> Result<String, JsError> {
+        let result = self.0.decode(&projection).map_err(JsError::new)?;
         self.1 = result.frames;
+        self.2 = result.margins;
         Ok(result.text)
     }
 
     pub fn take_frames(&mut self) -> Vec<u16> {
         std::mem::take(&mut self.1)
+    }
+
+    pub fn take_margins(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.2)
     }
 }
 
@@ -199,6 +229,7 @@ pub struct Segment {
     pub levels: Vec<u8>,
     pub text: String,
     pub frames: Vec<u16>,
+    pub margins: Vec<u8>,
 }
 
 #[wasm_bindgen]
@@ -254,7 +285,7 @@ impl TinyASR {
     pub fn take_decoder(&mut self) -> Result<TokenDecoder, JsError> {
         self.decoder
             .take()
-            .map(|decoder| TokenDecoder(decoder, Vec::new()))
+            .map(|decoder| TokenDecoder(decoder, Vec::new(), Vec::new()))
             .ok_or_else(|| JsError::new("Decoder already in use"))
     }
 
@@ -286,26 +317,42 @@ impl TinyASR {
             .gpu
             .as_mut()
             .ok_or_else(|| JsError::new("GPU unavailable"))?;
-        let inputs: Vec<_> = windows.iter().map(|w| w.frames.as_slice()).collect();
-        let run = crate::gpu::bounded(gpu.recognize(&engine.template, &decoder.0, &inputs)).await;
+        let inputs: Vec<_> = windows
+            .iter()
+            .filter(|w| !w.silent())
+            .map(|w| w.frames.as_slice())
+            .collect();
+        let run = if inputs.is_empty() && !windows.is_empty() {
+            Ok(Vec::new())
+        } else {
+            crate::gpu::bounded(gpu.recognize(&engine.template, &decoder.0, &inputs)).await
+        };
         let Some(results) = engine.gpu_result(run).map_err(|e| JsError::new(&e))? else {
             // Give the worker back the original windows. It can now stream
             // each CPU result immediately instead of blocking on the batch.
             self.pending = windows;
             return Ok(None);
         };
-        if results.len() != windows.len() {
+        if results.len() != inputs.len() {
             return Err(JsError::new("Missing token output"));
         }
+        let mut results = results.into_iter();
         Ok(Some(
             windows
                 .into_iter()
-                .zip(results)
-                .map(|(window, result)| Segment {
-                    samples: window.samples,
-                    levels: window.levels,
-                    text: result.text,
-                    frames: result.frames,
+                .map(|window| {
+                    let result = if window.silent() {
+                        Default::default()
+                    } else {
+                        results.next().unwrap()
+                    };
+                    Segment {
+                        samples: window.samples,
+                        levels: window.levels,
+                        text: result.text,
+                        frames: result.frames,
+                        margins: result.margins,
+                    }
                 })
                 .collect(),
         ))
@@ -317,11 +364,14 @@ impl TinyASR {
     }
 
     pub async fn encode(&mut self, window: Features) -> Result<Encoding, JsError> {
-        let projection = self
-            .encoder
-            .encode(window.frames)
-            .await
-            .map_err(|e| JsError::new(&e))?;
+        let projection = if window.silent() {
+            Vec::new()
+        } else {
+            self.encoder
+                .encode(window.frames)
+                .await
+                .map_err(|e| JsError::new(&e))?
+        };
         Ok(Encoding {
             samples: window.samples,
             levels: window.levels,

@@ -19,6 +19,27 @@ const semantic = createSearch(searchUpdate);
 let current, spoken, tabStop, following = true;
 let seconds = 0;
 const player = initPlayer(sync, adjacent, excerpt);
+let editWord;
+
+export const needsReview = word => !word.reviewed && (word.suggestion || word.margin <= 1);
+
+export function nextReview(after) {
+  let first;
+  for (const item of rows) {
+    for (const word of item.words) {
+      if (!needsReview(word)) continue;
+      first ??= {item,word};
+      if (word.start >= after) return review(item,word);
+    }
+  }
+  if (first) review(first.item,first.word);
+  function review(item,word) {
+    if (pane.scrollHeight>pane.clientHeight) follow(false);
+    const el = item.node.querySelector('[data-word="'+word.from+'"]');
+    scrollToText(el,true);
+    editWord(item,word);
+  }
+}
 
 function excerpt(t) {
   const row = atTime(rows, t);
@@ -137,6 +158,10 @@ function render(item, hit) {
         el.dataset.word = word.from;
         el.textContent = s;
         if (word === spoken) el.className = 'spoken';
+        if (needsReview(word)) {
+          el.classList.add('uncertain');
+          el.title = strings.checkWord;
+        }
         parent.append(el);
       } else parent.append(s);
       offset = limit;
@@ -315,8 +340,24 @@ function makeRow(part) {
   const line = document.createElement('span');
   const node = document.createElement('bdi');
   const item = { ...part, row, node, stamp, line };
+  function focusWord(index) {
+    const word=item.words[index];
+    if (!word) { stamp.focus({preventScroll:true}); return; }
+    const target=node.querySelector('[data-word="'+word.from+'"]');
+    target.tabIndex=-1;
+    target.setAttribute('role','button');
+    target.setAttribute('aria-label',strings.checkWord+' · '+item.text.slice(word.from,word.to));
+    target.focus({preventScroll:true});
+    if (pane.scrollHeight>pane.clientHeight) follow(false);
+    scrollToText(target);
+  }
   stamp.tabIndex = -1;
   stamp.onkeydown = event => {
+    if (event.key==='ArrowRight' || event.key==='ArrowLeft') {
+      event.preventDefault();
+      focusWord(event.key==='ArrowRight'?0:item.words.length-1);
+      return;
+    }
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
     event.preventDefault();
     const next = rows[rows.indexOf(item) + (event.key === 'ArrowUp' ? -1 : 1)];
@@ -330,6 +371,7 @@ function makeRow(part) {
   time.textContent = clock(part.start);
   stamp.lang = ui;
   stamp.setAttribute('aria-label', strings.jump + time.textContent);
+  stamp.setAttribute('aria-keyshortcuts','ArrowRight ArrowLeft ArrowDown ArrowUp');
   stamp.className = 'stamp';
   stamp.append(time);
   line.dir = 'auto';
@@ -337,11 +379,27 @@ function makeRow(part) {
   line.append(node);
   row.append(stamp, line);
   if (!tabStop) focusStamp(stamp);
+  node.onkeydown=event=>{
+    if (event.altKey || event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const i=item.words.findIndex(w=>w.from===Number(event.target.dataset.word));
+    if (i<0) return;
+    if (event.key==='Enter' || event.key===' ') editWord?.(item,item.words[i]);
+    else if (event.key==='ArrowRight') focusWord(i+1);
+    else if (event.key==='ArrowLeft') focusWord(i-1);
+    else if (event.key==='Escape') focusWord(-1);
+    else return;
+    event.preventDefault();
+  };
   row.addEventListener('click', event => {
     if (!event.target.closest('button') && !getSelection().isCollapsed) return;
     const start = event.target.dataset.word;
-    const word = start != null && part.words.find(w => w.from === Number(start));
-    player.seekTo(word ? word.start : part.start);
+    const word = start != null && item.words.find(w => w.from === Number(start));
+    if (word && (event.altKey || needsReview(word)) && editWord?.(item,word)) return;
+    player.seekTo(word ? word.start : item.start);
+  });
+  row.addEventListener('dblclick', event => {
+    const word = item.words.find(w=>w.from===Number(event.target.dataset.word));
+    if (word && editWord?.(item,word)) getSelection().removeAllRanges();
   });
   return item;
 }
@@ -390,6 +448,17 @@ export function replaceTranscript(parts, edit) {
     while (prior[next]?.start < part.start) prior[next++].row.remove();
     let item = prior[next];
     if (item && item.start === part.start && item.end === part.end && item.text === part.text) {
+      // A second decode can agree on all letters but change their timing
+      // and review state. Speaker-only regrouping keeps the existing DOM.
+      if (item.words!==part.words) {
+        const changed = item.words.length!==part.words.length || item.words.some((w,i)=>{
+          const next=part.words[i];
+          return w.from!==next.from || w.to!==next.to || Boolean(needsReview(w))!==Boolean(needsReview(next));
+        });
+        item.words=part.words;
+        item.windowIndex=part.windowIndex;
+        if (changed) render(item);
+      }
       next++;
     } else {
       item = makeRow(part);
@@ -468,7 +537,8 @@ export function resetReader() {
   player.reset();
 }
 
-export function initReader() {
+export function initReader(reviewWord) {
+  editWord=reviewWord;
   // Lines reflow on rotation, when opening search or when a toolbar wraps.
   new ResizeObserver(() => {
     if (!pane.clientHeight) return;
@@ -487,7 +557,7 @@ export function initReader() {
   document.addEventListener('keydown', event => {
     if (event.key !== '/' || !rows.length || pane.closest('.replacing') || event.defaultPrevented ||
         event.ctrlKey || event.metaKey || event.altKey ||
-        event.target.closest('#speakers,input,select,textarea,[contenteditable]')) return;
+        event.target.closest('dialog,#speakers,input,select,textarea,[contenteditable]')) return;
     event.preventDefault();
     openSearch();
   });

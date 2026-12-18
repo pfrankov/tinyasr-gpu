@@ -39,6 +39,9 @@ try {
     const recognize=(cpuWorkers)=>new Transcriber({backend:'cpu',cpuWorkers});
     const single=recognize(1);
     const ref=await single.transcribe(recording);
+    const custom={wordScores:true,dictionary:['GitHub | гит хаб'],
+      replacements:[{from:'полчаса',to:'тридцать минут'}],beam:4};
+    const edited=await single.transcribe(recording,custom);
     const full=large && await single.transcribe(repeat(21));
     single.close();
     const dual=recognize(2);
@@ -47,6 +50,7 @@ try {
     const r=await dual.transcribe(recording,{onProgress:e=>{
       if(e.type==='segment')events.push({start:e.start,computeMs:e.computeMs});
     }});
+    const improved=await dual.transcribe(recording,custom);
     const next=await dual.transcribe(recording);
     const controller=new AbortController();
     const abort=await dual.transcribe(recording,{signal:controller.signal,onProgress:e=>{
@@ -67,7 +71,7 @@ try {
       }
       pool.close();
     }
-    return {ref,r,events,next,abort,short,restart,poolRuns,full};
+    return {ref,r,edited,improved,events,next,abort,short,restart,poolRuns,full};
   },{input:picker,large:process.env.TINYASR_TEST_LARGE==='1'});
   assert.equal(stats.ref.cpuWorkers,1);
   assert.equal(stats.short.cpuWorkers,1);
@@ -77,6 +81,9 @@ try {
   assert.equal(stats.abort,'AbortError');
   assert.equal(stats.restart.text,stats.short.text);
   assert.deepEqual(stats.r.segments,stats.ref.segments);
+  assert.deepEqual(stats.improved.segments,stats.edited.segments);
+  assert.match(stats.improved.text,/тридцать минут/);
+  assert.ok(stats.improved.segments.every(p => p.words.some(w => Number.isFinite(w.margin))));
   assert.deepEqual(stats.r.segments,stats.next.segments);
   assert.deepEqual(stats.events.map(e=>e.start),stats.ref.segments.map(s=>s.start));
   assert.equal(stats.events.at(-1).computeMs, stats.r.computeMs);

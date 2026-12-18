@@ -68,14 +68,14 @@ async function example(options, expectedDevice) {
   } finally {await page.close();}
 }
 
-async function repeated(page, backend, count, warm = false) {
+async function repeated(page, backend, count, warm = false, beam = 1) {
   await page.evaluate(() => {
     if (document.getElementById('fixture')) return;
     const fixture = document.createElement('input');
     fixture.type='file'; fixture.id='fixture'; fixture.hidden=true; document.body.append(fixture);
   });
   await page.locator('#fixture').setInputFiles('tests/fixtures/ru.wav');
-  return page.evaluate(async ({backend,count,warm})=>{
+  return page.evaluate(async ({backend,count,warm,beam})=>{
     const {Transcriber,prepareModel}=await import('./transcriber.js');
     const model=new Transcriber({backend,cpuWorkers:2});
     try {
@@ -91,11 +91,13 @@ async function repeated(page, backend, count, warm = false) {
       view.setUint32(4,36+size,true);
       view.setUint32(40,size,true);
       const file = new Blob([header,...Array(count).fill(wave.subarray(44))],{type:'audio/wav'});
-      const result = await model.transcribe(file);
-      if (backend==='auto' && count===25) result.repeat = await model.transcribe(file);
+      const request=beam===4 ? {beam,wordScores:true,dictionary:['Марина Лосева'],
+        replacements:[{from:'полчаса',to:'тридцать минут'}]} : {};
+      const result = await model.transcribe(file,request);
+      if (backend==='auto' && count===25) result.repeat = await model.transcribe(file,request);
       return result;
     } finally {model.close();}
-  },{backend,count,warm});
+  },{backend,count,warm,beam});
 }
 
 // An automatic selection must not fill the large GPU queue on a CPU-only
@@ -135,7 +137,7 @@ async function cpuReadAhead() {
   }
 }
 
-async function lossTest(inBatch=false, warm=false) {
+async function lossTest(inBatch=false, warm=false, beam=1) {
   const count=inBatch ? 25 : 7;
   const page=await open({patch:`
     const request = GPUAdapter.prototype.requestDevice;
@@ -153,7 +155,7 @@ async function lossTest(inBatch=false, warm=false) {
     const pipeline=GPUComputePassEncoder.prototype.setPipeline;
     let searching=false;
     GPUComputePassEncoder.prototype.setPipeline=function(p) {
-      if (p.label==='search') searching=true;
+      if (p.label==='${beam===4?'refine':'search'}') searching=true;
       return pipeline.call(this,p);
     };
     const submit = GPUQueue.prototype.submit;
@@ -168,7 +170,7 @@ async function lossTest(inBatch=false, warm=false) {
     };
   `});
   try {
-    const result = await repeated(page,'auto',count,warm);
+    const result = await repeated(page,'auto',count,warm,beam);
     const [first,...rest]=result.segments;
     // A prepared GPU decoder handles even the opening window. Losing its
     // first token submission leaves that entire window for the CPU.
@@ -184,11 +186,12 @@ async function lossTest(inBatch=false, warm=false) {
     assert.equal(end,result.duration);
     // Punctuation depends on the surrounding speech. Compare identical audio
     // with an uninterrupted run, and independently count every spoken word.
-    const uninterrupted = await repeated(page,'cpu',count);
+    const uninterrupted = await repeated(page,'cpu',count,false,beam);
     const withoutBackend = ({ start, end, text }) => ({ start, end, text });
     assert.deepEqual(result.segments.map(withoutBackend),uninterrupted.segments.map(withoutBackend));
     const words = text => text.toLowerCase().match(/\p{L}+/gu);
-    assert.deepEqual(words(result.text),Array(count).fill(words(EXPECTED)).flat());
+    const expected=beam===4?EXPECTED.replace('полчаса','тридцать минут'):EXPECTED;
+    assert.deepEqual(words(result.text),Array(count).fill(words(expected)).flat());
     if (inBatch) {
       assert.equal(result.cpuWorkers,2);
       assert.equal(result.repeat.cpuWorkers,2);
@@ -197,7 +200,7 @@ async function lossTest(inBatch=false, warm=false) {
       assert.deepEqual(result.segments.map(s=>s.words),uninterrupted.segments.map(s=>s.words));
       if (!warm) await assert.rejects(repeated(page,'webgpu',count),/GPU|[Dd]evice|[Bb]uffer|[Mm]ap/);
     }
-    console.log('Lost GPU and resumed on CPU',result.duration,'seconds');
+    console.log('Lost GPU and resumed on CPU',result.duration,'seconds, beam',beam);
   } finally {await page.close();}
 }
 
@@ -225,6 +228,14 @@ async function partialExport() {
     const rows = await page.locator('#text p span').allTextContents();
     assert.ok(rows.length && rows[0].startsWith('Стоит уделить полчаса'));
     await savePartial(page, 'Встреча-часть.txt', rows);
+    // A partial transcript still supports spelling review. A full-file
+    // second pass would silently transcribe beyond the user's stop point.
+    await page.locator('#text p i').first().click({modifiers:['Alt']});
+    await page.locator('#wordValue').fill('Следует');
+    await page.locator('#saveWord').click();
+    assert.ok(await page.locator('#improve').isHidden());
+    assert.ok(await page.locator('#multiplier').isHidden());
+    await savePartial(page,'Встреча-часть.txt',[rows[0].replace(/^Стоит/,'Следует'),...rows.slice(1)]);
     // A new drop also takes priority while there are visible words and ASR
     // is still running. No intermediate click on Stop or New file.
     await page.locator('#text').drop({files:{name:'long.wav',mimeType:'audio/wav',buffer:data}});
@@ -303,6 +314,7 @@ try {
     await lossTest();
     await lossTest(true);
     await lossTest(true,true);
+    await lossTest(true,true,4);
   }
   await invalidAndCancel();
   await partialExport();

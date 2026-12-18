@@ -1,5 +1,7 @@
 # Benchmark results and verification
 
+[Personal dictionary, word review and beam 4](recognition.md) covers the two browser decoders, Russian word error rates, and the cost of automatic review on one-hour files.
+
 **December 18, 2026** · [File selection to full text, speaker labels and first search](startup.md) · [Browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
 
 Measurements from December 16–17, 2026 and the separately identified reference runs. See [how to run the benchmarks](benchmarks.md), [individual runs (CSV)](benchmarks.csv), [how to recalculate the tables](benchmarks.md#recalculate-the-results) and [test scenarios](scenarios.md).

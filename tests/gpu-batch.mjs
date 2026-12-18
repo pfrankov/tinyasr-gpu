@@ -84,6 +84,56 @@ try {
           batches.push(Array.from({length:width-1},(_,i)=>inputs[i%inputs.length]));
         }
         const failures=[];
+        // Reuse the prepared device with and without a vocabulary. A blank
+        // must still be allowed to win, and margins refer to UTF-16 units.
+        const dictionary=expected[0].text.slice(0,72)+'\nWebGPU\nМарина\n東京\nİstanbul';
+        for (const terms of [dictionary,'']) {
+          decoder.configure(terms,1);
+          const check=inputs[0];
+          const text=decoder.decode(await engine.encode(check()));
+          const frames=decoder.take_frames(), margins=decoder.take_margins();
+          if (!terms && text!==expected[0].text) failures.push({field:'reset'});
+          const [x]=await engine.recognize([check()],decoder);
+          const scores=x.margins, times=x.frames;
+          if (x.text!==text || frames.length!==text.length || times.length!==text.length ||
+              frames.some((t,i)=>t!==times[i]) || margins.length!==text.length || scores.length!==text.length ||
+              scores.some((v,i)=>v>127 || Math.abs(v-margins[i])>1)) failures.push({field:'hints or margins'});
+          x.free();
+        }
+        decoder.configure('',4);
+        const silentClip=clip(48000,true);
+        const silence=await AudioFile.open({read:async(a,b)=>silentClip.subarray(a,b)},silentClip.length);
+        const quiet=decoder.decode(await engine.encode(await silence.next_window()));
+        silence.free();
+        if (/[\p{L}\p{N}]/u.test(quiet)) failures.push({field:'silence',quiet});
+        const encoded=await engine.encode(inputs[0]());
+        const samples=encoded.samples, levels=encoded.levels;
+        const projection=encoded.into_projection();
+        const refined=decoder.decode_projection(projection);
+        const timings=decoder.take_frames(), evidence=decoder.take_margins();
+        if (!samples||!levels.length||!refined.trim()||timings.length!==refined.length||
+            evidence.length!==refined.length||timings.some((t,i)=>t>=projection.length/512 || (i && timings[i-1]>t))||
+            evidence.some(s=>s>127)||decoder.decode(await engine.encode(inputs[0]()))!==refined) {
+          failures.push({field:'beam 4'});
+        }
+        await engine.prepare_search(decoder,48);
+        const [gpuBeam]=await engine.recognize([inputs[0]()],decoder);
+        if(gpuBeam.text!==refined||gpuBeam.frames.length!==timings.length ||
+          gpuBeam.frames.some((f,i)=>f!==timings[i]))failures.push({field:'device beam',actual:gpuBeam.text,expected:refined});
+        gpuBeam.free();
+        decoder.configure(dictionary,4);
+        const withHints=decoder.decode_projection(projection);
+        const hintFrames=decoder.take_frames(), hintScores=decoder.take_margins();
+        const [hinted,trailing]=await engine.recognize([inputs[0](),inputs[1]()],decoder);
+        const scores=hinted.margins, times=hinted.frames;
+        if(hinted.text!==withHints || times.length!==withHints.length ||
+          scores.length!==withHints.length || times.some((f,i)=>f!==hintFrames[i]) ||
+          scores.some((s,i)=>Math.abs(s-hintScores[i])>1) || trailing.text.trim()) {
+          failures.push({field:'beam, dictionary or margins',actual:hinted.text,expected:withHints});
+        }
+        hinted.free(); trailing.free();
+        decoder.configure('',1);
+        await engine.prepare_search(decoder,96);
         for (const group of batches) {
           const results=await engine.recognize(group.map(create=>create()),decoder);
           if (results.length!==group.length) throw Error('Dropped a window');

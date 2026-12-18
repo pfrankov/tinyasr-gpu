@@ -129,7 +129,7 @@ try {
   const gate = new Promise(resolve => { release = resolve; });
   await page.route(ru.url, async route => {await gate; await route.abort().catch(()=>{});});
   await Promise.all([page.waitForRequest(ru.url), prepare.click()]);
-  await page.getByText('Отменить',{exact:true}).click();
+  await page.getByRole('button',{name:'Отменить',exact:true}).click();
   release();
   await page.getByText('Скачать заранее',{exact:true}).waitFor();
   assert.equal(await state(page),'missing');

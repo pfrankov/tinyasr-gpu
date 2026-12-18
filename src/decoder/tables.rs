@@ -7,7 +7,16 @@ use super::{D, Decoded, Decoder};
 use half::f16;
 
 pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
-pub(crate) const TOKEN_STRIDE: usize = MAX_FRAMES * 5 + 1;
+const _: () = assert!(MAX_FRAMES <= 512);
+// Beam 4 can exhaust five zero-duration rounds and emit once again
+// before it is forced to advance to the next frame.
+pub(crate) const fn token_stride(frames: usize, refine: bool) -> usize {
+    let per_frame = if refine { 6 } else { 5 };
+    frames * per_frame + 1
+}
+// Exact layout of one BeamState in beam.wgsl. A shader test checks this
+// stride against Naga. Only an explicit refinement allocates this arena.
+pub(crate) const BEAM_BYTES: usize = 152 + 6 * (4 + 384 * 32) + (38400 + 1) * 8 + 121 * 3 * D * 4;
 
 #[derive(Default)]
 pub(crate) struct Tables {
@@ -91,6 +100,15 @@ impl Decoder {
             offsets[22] = table.vector(&[conv.gate]);
         }
         debug_assert_eq!(self.durations.is_some(), offsets[15] != 0);
+        if self.refine {
+            offsets[23] = table.data.len() as u32;
+            for &k in &self.ids {
+                table.data.push(u32::from(
+                    k != 12 && self.pieces[k].chars().any(char::is_alphanumeric),
+                ));
+            }
+            table.data.resize(table.data.len().next_multiple_of(4), 0);
+        }
         table.offsets = offsets;
         table
     }
@@ -101,17 +119,17 @@ impl Decoder {
         // A zero sentinel means the GPU did not finish. An empty, completely
         // processed recording has a one and emits no tokens.
         let used = records[0] as usize;
-        if used == 0 || used > records.len() || used > frames * 5 + 1 {
+        if used == 0 || used > records.len() || used > token_stride(frames, self.refine) {
             return Err("Incomplete GPU token search".into());
         }
         for &packed in &records[1..used] {
             let k = (packed & 0xffff) as usize;
-            let t = (packed >> 16) as usize;
+            let t = ((packed >> 16) & 511) as usize;
             if k == 0 || k >= self.ids.len() || t >= frames || t < previous {
                 return Err("Invalid GPU token or time".into());
             }
             let id = self.ids[k];
-            out.append(id, &self.pieces[id], t);
+            out.append(id, &self.pieces[id], t, (packed >> 25) as u8);
             previous = t;
         }
         Ok(out.finish())
@@ -121,29 +139,7 @@ impl Decoder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::decoder::{Lstm, Matrix};
-
-    fn model() -> Decoder {
-        let mut pieces = vec![String::new(); 13];
-        pieces[4] = "▁тест".into();
-        pieces[8] = "🌙".into();
-        let matrix = |rows: usize| Matrix {
-            rows: (0..rows * D).map(|i| i as f32).collect(),
-            bias: vec![0.; rows],
-        };
-        Decoder {
-            pieces,
-            ids: vec![0, 4, 8, 12],
-            embedding: (0..13 * D).map(|i| i as f32).collect(),
-            conv: vec![0.; D * 8],
-            conv2: None,
-            lstm: None,
-            language: None,
-            decoder: matrix(D),
-            logits: matrix(4),
-            durations: None,
-        }
-    }
+    use crate::decoder::{Lstm, Matrix, tests::model};
 
     #[test]
     fn tables_keep_selected_embedding_ids_and_dot_product_order() {
@@ -188,13 +184,43 @@ mod tests {
     }
 
     #[test]
+    fn six_emissions_fit_in_a_single_refined_frame_only() {
+        let mut d = model();
+        let tokens = [7, 1, 1, 1, 1, 1, 1];
+        assert!(d.render(&tokens, 1).is_err());
+        d.configure("", 4).unwrap();
+        assert_eq!(
+            d.render(&tokens, 1).unwrap().text,
+            "тест тест тест тест тест тест"
+        );
+        assert!(d.render(&[8, 1, 1, 1, 1, 1, 1, 1], 1).is_err());
+    }
+
+    #[test]
+    fn last_frame_and_token_margin_share_one_readback_word() {
+        let d = model();
+        let s = d
+            .render(
+                &[3, (12 << 25) | (1 << 16) | 1, (127 << 25) | (399 << 16) | 2],
+                MAX_FRAMES,
+            )
+            .unwrap();
+        assert_eq!(s.text, "тест🌙");
+        assert_eq!(s.frames, [1, 1, 1, 1, 399, 399]);
+        assert_eq!(s.margins, [12, 12, 12, 12, 127, 127]);
+    }
+
+    #[test]
     fn token_readback_enforces_bounds_and_preserves_utf16_frames() {
         let d = model();
         let s = d.render(&[4, 1, (3 << 16) | 3, (4 << 16) | 2], 5).unwrap();
         assert_eq!(s.text, "тест🌙");
         assert_eq!(s.frames, [0, 0, 0, 0, 4, 4]);
         assert_eq!(d.render(&[1, 100], 1).unwrap().text, "");
-        assert!(d.render(&[0; TOKEN_STRIDE], MAX_FRAMES).is_err());
+        assert!(
+            d.render(&[0; token_stride(MAX_FRAMES, false)], MAX_FRAMES)
+                .is_err()
+        );
         assert!(d.render(&[3, 1], 4).is_err());
         assert!(d.render(&[2, 0], 4).is_err());
         assert!(d.render(&[2, 4], 4).is_err());

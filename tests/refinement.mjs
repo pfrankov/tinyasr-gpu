@@ -1,0 +1,86 @@
+// Repeat the real English hour without restarting diarization or playback.
+import { chromium, webkit } from 'playwright';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { serve } from '../scripts/serve.mjs';
+import { spec, stubAppModels, stubSearch, waitForResult } from './pinned.mjs';
+
+const {server,url}=await serve();
+const kind=process.env.BROWSER==='webkit'?webkit:chromium;
+const browser=await kind.launch(kind===chromium?{channel:process.env.CHROME_CHANNEL,args:['--mute-audio']}:undefined);
+try {
+  const page=await browser.newPage({locale:'en-US',reducedMotion:'reduce',viewport:{width:1270,height:850}});
+  const failures=[],downloads=[];
+  page.on('pageerror',e=>failures.push(e.message));
+  page.on('request',r=>{
+    if(r.method()!=='GET') failures.push(r.method());
+    if(r.url().startsWith('https://')) downloads.push(r.url());
+  });
+  page.setDefaultTimeout(90000);
+  await stubAppModels(page,spec('en'));
+  await stubSearch(page,'en');
+  await page.goto(process.env.STANDALONE?pathToFileURL(resolve('target/instant-voice-to-text.html')).href:url);
+  const el=id=>page.locator('#'+id);
+  await el('example').click();
+  await waitForResult(page,{timeout:300000});
+  await el('manageSpeakers').click();
+  const timing=await el('speakerTiming').innerText();
+  await page.locator('#speakerList input').first().fill('Alice');
+  await page.keyboard.press('Escape');
+  const first=page.locator('#text p').first();
+  await first.locator('i').nth(2).click({modifiers:['Alt']});
+  const corrected='Ada Lovelace';
+  await el('wordValue').fill(corrected);
+  await el('saveWord').click();
+  assert.match(await first.innerText(),/Alice/);
+  assert.match(await first.innerText(),/Ada Lovelace/);
+  await el('query').fill(corrected);
+  await page.waitForSelector('#text mark.current');
+  assert.equal(await page.locator('#text mark.current').innerText(),corrected);
+  const snapshot=async()=>page.evaluate(()=>{
+    const get=id=>document.getElementById(id);
+    return {soundtrack:get('player').src,time:get('player').currentTime,words:get('text').textContent,
+      speed:get('factor').textContent,voices:get('manageSpeakers').textContent,query:get('query').value};
+  });
+  const before=await snapshot();
+  await el('improve').click();
+  await page.waitForSelector('#improve[data-mode="cancel"]');
+  assert.equal((await snapshot()).words,before.words);
+  await el('improve').click();
+  await page.waitForSelector('#improve[data-mode="improve"]');
+  assert.deepEqual(await snapshot(),before);
+  const modelCount=()=>downloads.filter(x=>x===spec('en').url || x.endsWith('.onnx')).length;
+  const count=modelCount();
+  await el('improve').click();
+  await page.waitForSelector('#improve[data-mode="undo"]',{timeout:300000});
+  assert.equal(await el('notice').isVisible(),false,await el('notice').innerText());
+  const after=await snapshot();
+  assert.equal(after.time,before.time);
+  assert.equal(after.soundtrack,before.soundtrack);
+  assert.equal(after.voices,before.voices);
+  assert.notEqual(after.words,before.words);
+  assert.equal(after.query,corrected);
+  assert.equal(await page.locator('#text mark.current').innerText(),corrected);
+  assert.match(await first.innerText(),/Alice/);
+  await el('manageSpeakers').click();
+  assert.equal(await el('speakerTiming').innerText(),timing);
+  await el('showSpeakers').uncheck();
+  assert.match(await first.innerText(),/Ada Lovelace/);
+  await el('showSpeakers').check();
+  await page.keyboard.press('Escape');
+  await el('improve').click();
+  const restored=await snapshot();
+  assert.deepEqual(restored,before);
+  assert.equal(modelCount(),count);
+  await el('improve').click();
+  await page.waitForSelector('#improve[data-mode="cancel"]');
+  const released=page.workers().map(worker=>worker.waitForEvent('close',{timeout:15000}));
+  await el('home').click();
+  await el('browse').waitFor();
+  await Promise.all(released);
+  assert.equal(page.workers().length,0);
+  assert.equal(await el('text').textContent(),'');
+  assert.deepEqual(failures,[]);
+  console.log(browser.version(),'speaker names, correction, active search, player, cancellation, commit and undo on the English hour passed.');
+} finally {await browser.close();server.close()}

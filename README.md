@@ -14,6 +14,10 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
 The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
 
+Use **Dictionary** to save names and technical terms in this browser. Each recording uses the list automatically. For example, enter `GitHub | git hub` to offer the preferred spelling when the two words are heard. Click a dotted underline to replay the phrase, correct it once, or **Remember this replacement** for the recording language.
+
+**Improve** runs a second transcription with beam width 4. You can keep reading, cancel the pass or undo its result. The default pass uses beam width 1. See [personal dictionaries, word review and measured accuracy](docs/recognition.md).
+
 When a file enters the page or you open the file picker, the app starts downloading missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
 ## Benchmarks
@@ -59,7 +63,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-Pass `{ diarization: true }` as the second argument to detect speakers. Use `prepareModel('en')` and `prepareSpeakerModels()` to start downloads early, or `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
+Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en')` and `prepareSpeakerModels()` to start downloads early, or `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 
 ### Native builds
 
