@@ -86,6 +86,8 @@ export function suggestWords(segments: readonly Segment[], options: {
   checks: Set<Word>;
   suggestions: Map<Word,SpellingSuggestion>;
   learned: string[];
+  /** Clear mentions in this recording, for optional playback comparisons. */
+  mentions: {text:string;start:number;end:number}[];
   strong: string[];
 };
 export interface TranscriptionOptions extends RequestOptions {
@@ -117,6 +119,10 @@ export class Transcriber {
   /** Prepare saved speech and optionally speaker models. No weight downloads. Returns false if speech weights are missing. */
   warmup(options?: {diarization?: boolean}): Promise<boolean>;
   transcribe(file:Blob, options?:TranscriptionOptions): Promise<Result>;
+  /** Request up to four alternative readings for a word or phrase after
+   * transcription. Pass the audio Blob from onAudio for a video. Uses the
+   * loaded or cached checkpoint and returns an empty array if none is cached. */
+  alternatives(audio:Blob,segment:Segment,index:number,options?:{count?:number;signal?:AbortSignal}):Promise<string[]>;
   close(): void;
 }
 

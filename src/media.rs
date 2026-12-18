@@ -320,6 +320,69 @@ impl Recording {
         Ok(())
     }
 
+    // Use a fresh demuxer for a local word check. Seek before the interval
+    // to prime the codec and resampler, then trim on the 16 kHz clock.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn excerpt(mut self, start: f64, end: f64) -> Result<Vec<f32>, String> {
+        use symphonia::core::{
+            formats::{SeekMode, SeekTo},
+            units::Time,
+        };
+        if !start.is_finite()
+            || !end.is_finite()
+            || start < 0.
+            || end <= start
+            || ((end - start) * RATE as f64).round() > WINDOW as f64
+        {
+            return Err("Invalid review interval".into());
+        }
+        let rate = RATE as f64;
+        let mut skip = (start * rate).round() as usize;
+        if start > 1. {
+            let track = self
+                .format
+                .tracks()
+                .iter()
+                .find(|t| t.id == self.track)
+                .ok_or("Missing audio track")?;
+            let tb = track.time_base.ok_or("Missing time base")?;
+            let origin = tb
+                .calc_time(track.start_ts)
+                .ok_or("Invalid audio start")?
+                .as_secs_f64();
+            let time = Time::try_from_secs_f64(origin + start - 0.5).ok_or("Invalid seek time")?;
+            let pos = self
+                .format
+                .seek(
+                    SeekMode::Coarse,
+                    SeekTo::Time {
+                        time,
+                        track_id: Some(self.track),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+            let actual = tb
+                .calc_time(pos.actual_ts)
+                .ok_or("Invalid audio timestamp")?
+                .as_secs_f64()
+                - origin;
+            if !(0.0..=2.).contains(&(start - actual)) {
+                return Err("No nearby audio seek point".into());
+            }
+            skip = ((start - actual) * rate).round() as usize;
+        }
+        let n = ((end - start) * rate).round() as usize;
+        while !self.eof && self.pending.len() < skip + n {
+            self.packet()?;
+        }
+        if self.pending.len() < skip + audio::MIN_SAMPLES || n < audio::MIN_SAMPLES {
+            return Err("Insufficient audio for review".into());
+        }
+        self.pending.truncate(skip + n);
+        self.pending.drain(..skip);
+        Ok(self.pending)
+    }
+
     pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
         // Two seconds of look-ahead protect the last utterance even for
         // compressed formats whose duration is not known until EOF.
@@ -339,6 +402,39 @@ impl Recording {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn review_seeks_to_the_requested_audio_instead_of_the_first_window() {
+        for (data, start) in [
+            (include_bytes!("../tests/fixtures/ru.wav").as_slice(), 2.25),
+            (include_bytes!("../web/example.opus").as_slice(), 28.43),
+        ] {
+            let open = || Recording::open(Box::new(Cursor::new(data))).unwrap();
+            let mut stream = open();
+            let from = (start * RATE as f64).round() as usize;
+            let mut audio = Vec::new();
+            while audio.len() < from + RATE {
+                audio.extend(stream.next_chunk().unwrap().unwrap());
+            }
+            let clip = open().excerpt(start, start + 1.).unwrap();
+            assert_eq!(clip.len(), RATE);
+            let expected = &audio[from..from + RATE];
+            let energy: f32 = expected.iter().map(|x| x * x).sum();
+            let error: f32 = expected
+                .iter()
+                .zip(clip)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum();
+            assert!(
+                energy > 0. && error / energy < 0.02,
+                "t={start} residual={}",
+                error / energy
+            );
+            assert!(open().excerpt(start, start + 16.1).is_err());
+            assert!(open().excerpt(-1., 1.).is_err());
+            assert!(open().excerpt(f64::NAN, 1.).is_err());
+        }
+    }
 
     #[test]
     fn stereo_input_survives_packet_and_window_boundaries() {

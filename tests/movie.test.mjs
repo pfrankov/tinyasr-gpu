@@ -5,6 +5,20 @@ import { readAhead } from '../web/read-ahead.js';
 import { packetEdits } from '../web/movie-fragments.js';
 import { movieTimeline, playbackPart, isMovie, playbackWave } from '../web/soundtrack.js';
 
+test('short excerpt seeks read small blocks without truncating a larger codec request',async()=>{
+  const requests=[];
+  const block=64*1024;
+  const reader=readAhead(block*20,async (from,to)=>{
+    requests.push(to-from);
+    return new Uint8Array(to-from);
+  },false,block);
+  assert.equal((await reader.read(0,512)).length,512);
+  assert.equal((await reader.read(1024,2048)).length,1024);
+  assert.equal((await reader.read(8*block,8*block+4096)).length,4096);
+  assert.equal((await reader.read(12*block,14*block)).length,2*block);
+  assert.deepEqual(requests,[block,block,2*block]);
+});
+
 test('movie read-ahead overlaps decoding, joins boundaries and serializes seeks', async () => {
   const size = 512 * 1024;
   const data = Uint8Array.from({length: 2 * size + 19}, (_, i) => i % 127);

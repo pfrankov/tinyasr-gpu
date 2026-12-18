@@ -1,5 +1,6 @@
 import { workerLimit } from './parallelism.js';
 import { dictionaryPlan } from './dictionary.js';
+import { reviewSpan } from './choices.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
 import { analyzeVoices } from './diarization.js';
@@ -35,6 +36,7 @@ export class Transcriber {
   #backend;
   #language;
   #active;
+  #review;
 
   constructor({ backend = 'auto', language = 'ru', cpuWorkers } = {}) {
     const { hardwareConcurrency: cores, deviceMemory: memory } = navigator;
@@ -124,6 +126,35 @@ export class Transcriber {
     return true;
   }
 
+  // Use the existing worker, or reopen a cached checkpoint after idle
+  // eviction. Reviewing a word must never start a weight download.
+  async alternatives(file,segment,index,{count=1,signal}={}) {
+    if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected the playback audio');
+    const span=reviewSpan(segment,index,count);
+    signal?.throwIfAborted();
+    if (!this.#worker && !await this.warmup()) return [];
+    signal?.throwIfAborted();
+    if (this.#active || this.#review || !this.#worker) throw Error('Recognizer in use');
+    const worker=this.#worker;
+    const review=this.#review={};
+    const cancel=()=>this.close();
+    signal?.addEventListener('abort',cancel,{once:true});
+    try {
+      return await new Promise((resolve,reject)=>{
+        review.reject=reject;
+        worker.onerror=worker.onmessageerror=e=>reject(Error(e.message||'Review worker failed'));
+        worker.onmessage=({data})=>data.type==='alternatives'
+          ? resolve(data.choices) : reject(Error(data.message||'Word review failed'));
+        worker.postMessage({type:'alternatives',file,language:this.#language,
+          start:segment.start,end:segment.end,span});
+      });
+    } finally {
+      signal?.removeEventListener('abort',cancel);
+      if (this.#review===review) this.#review=null;
+      worker.onmessage=worker.onerror=worker.onmessageerror=null;
+    }
+  }
+
   async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
     dictionary, replacements, vocabulary, beam = 1, wordScores = false } = {}) {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
@@ -134,6 +165,7 @@ export class Transcriber {
     if (typeof wordScores !== 'boolean') throw new TypeError('Expected a boolean for wordScores');
     const start = performance.now();
     const spelling = dictionaryPlan(this.#language, dictionary, replacements, vocabulary);
+    if (this.#review) this.close();
     if (vocabulary?.length) wordScores=true;
     const segments = [];
     const parts = [];
@@ -295,6 +327,8 @@ export class Transcriber {
   }
 
   close() {
+    this.#review?.reject(new DOMException('Word review stopped', 'AbortError'));
+    this.#review=null;
     this.#warming?.controller.abort();
     this.#warming = null;
     for (const worker of this.#voiceWorkers) worker.terminate();

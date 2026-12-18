@@ -5,6 +5,8 @@ use std::rc::Rc;
 use wide::f32x4;
 
 const WIDTH: usize = 4;
+// Wider search is confined to excerpts explicitly requested by the reader.
+const REVIEW_WIDTH: usize = 12;
 #[derive(Clone, Copy)]
 struct Token {
     id: usize,
@@ -120,6 +122,31 @@ impl Path {
 
 impl Decoder {
     pub(crate) fn beam_four(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
+        let paths = self.beam_paths(ep, false)?;
+        let winner = select_path(&paths, &self.pieces).ok_or("Empty token search")?;
+        Ok(self.render_path(winner))
+    }
+
+    pub(crate) fn alternatives(&mut self, ep: &[f32]) -> Result<Vec<(Decoded, f32)>, &'static str> {
+        let mut paths = self.beam_paths(ep, true)?;
+        paths.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+        let mut choices: Vec<(Decoded, f32)> = Vec::new();
+        for path in &paths {
+            let gap = paths[0].score - path.score;
+            if gap > 6. || choices.len() == REVIEW_WIDTH {
+                break;
+            }
+            let result = self.render_path(path);
+            if result.text.chars().any(char::is_alphanumeric)
+                && !choices.iter().any(|(p, _)| p.text == result.text)
+            {
+                choices.push((result, gap));
+            }
+        }
+        Ok(choices)
+    }
+
+    fn beam_paths(&mut self, ep: &[f32], review: bool) -> Result<Vec<Path>, &'static str> {
         if ep.is_empty()
             || !ep.len().is_multiple_of(D)
             || ep.len() > 400 * D
@@ -142,8 +169,11 @@ impl Decoder {
         let mut logits = vec![0.; self.ids.len()];
         let mut duration = [0.; 5];
         let mut pairs = Vec::with_capacity(WIDTH * 5);
-        let mut rnnt = Vec::with_capacity(WIDTH * WIDTH);
-        let contextual = !self.hints.data.is_empty();
+        let width = if review { REVIEW_WIDTH } else { WIDTH };
+        let mut rnnt = Vec::with_capacity(width * WIDTH);
+        // Dictionary spellings are separate choices in the editor. Keep
+        // the alternatives from the audio independent of a previous edit.
+        let contextual = !review && !self.hints.data.is_empty();
         for t in 0..frames {
             let mut live = std::mem::take(&mut lattice[t]);
             for round in 0..=5 {
@@ -151,7 +181,7 @@ impl Decoder {
                     break;
                 }
                 live.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-                live.truncate(WIDTH);
+                live.truncate(width);
                 let mut stay = Vec::new();
                 rnnt.clear();
                 for (index, h) in live.iter_mut().enumerate() {
@@ -166,7 +196,11 @@ impl Decoder {
                     }
                     self.logits.apply(&joined, &mut logits);
                     let norm = log_sum_exp(&logits);
-                    let (winner, margin) = self.rank_logits(h.prefix, &mut logits);
+                    let (winner, margin) = if contextual {
+                        self.rank_logits(h.prefix, &mut logits)
+                    } else {
+                        super::top_two(&logits)
+                    };
                     if let Some(head) = &self.durations {
                         head.apply(&joined, &mut duration);
                         let norm = log_sum_exp(&duration);
@@ -233,7 +267,7 @@ impl Decoder {
                 // pairs globally, one emission or a blank per frame.
                 if !tdt {
                     rnnt.sort_unstable_by(|a, b| b.1.score.total_cmp(&a.1.score));
-                    for &(index, output) in rnnt.iter().take(WIDTH) {
+                    for &(index, output) in rnnt.iter().take(width) {
                         let mut child = live[index].child(output);
                         if t + 1 == frames {
                             child.score -= Context::refund(child.prefix)
@@ -245,7 +279,10 @@ impl Decoder {
                 live = stay;
             }
         }
-        let winner = select_path(&lattice[frames], &self.pieces).ok_or("Empty token search")?;
+        Ok(lattice.pop().unwrap())
+    }
+
+    fn render_path(&self, winner: &Path) -> Decoded {
         let mut result = Decoded::default();
         for token in winner.text.iter() {
             result.append(
@@ -255,13 +292,43 @@ impl Decoder {
                 token.margin,
             );
         }
-        Ok(result.finish())
+        result.finish()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn review_returns_distinct_hypotheses_and_leaves_the_main_decoder_alone() {
+        let mut d = crate::decoder::tests::model();
+        d.pieces[8] = "▁текст".into();
+        d.logits.rows.fill(0.);
+        d.logits.bias.copy_from_slice(&[-6., 3., 2., -7.]);
+        d.configure("текст\nGitHub", 4).unwrap();
+        let x = [0.; D];
+        let before = d.decode(&x).unwrap();
+        let choices = d.alternatives(&x).unwrap();
+        assert_eq!(
+            choices
+                .iter()
+                .map(|(p, _)| p.text.as_str())
+                .collect::<Vec<_>>(),
+            ["тест", "текст"]
+        );
+        assert!(
+            choices
+                .iter()
+                .all(|(p, _)| p.text.encode_utf16().count() == p.frames.len())
+        );
+        assert_eq!(choices[0].1, 0.);
+        assert!((choices[1].1 - 1.).abs() < 1e-4);
+        assert_eq!(d.decode(&x).unwrap().text, before.text);
+        assert!(d.alternatives(&[f32::NAN; D]).is_err());
+        assert_eq!(d.decode(&x).unwrap().text, before.text);
+        assert!(d.refine);
+    }
     #[test]
     fn evidence_from_several_spellings_can_beat_a_blank_but_silence_stays_empty() {
         let pieces = ["", "Мир", "мир"].map(str::to_owned);

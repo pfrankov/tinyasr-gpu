@@ -166,6 +166,42 @@ try {
   await page.unroute(model.url);
   for (const link of [...voiceUrls,...searchUrls]) await page.unroute(link);
   await page.context().setOffline(true);
+  // Two word editors can share a single slow cache load. Dismissing the
+  // first must not leave an earlier idle timeout for the second one.
+  await page.evaluate(()=>{
+    const later=window.setTimeout, clear=window.clearTimeout;
+    const timers=window.reviewTimers=new Set();
+    window.setTimeout=(callback,ms,...args)=>{
+      const id=later(callback,ms,...args);
+      if (ms===60000) timers.add(id);
+      return id;
+    };
+    window.clearTimeout=id=>{timers.delete(id);clear(id);};
+    window.Worker=class extends Worker {
+      postMessage(message,transfer) {
+        if (message.type==='warmup' && !window.resumeModel) {
+          window.resumeModel=()=>super.postMessage(message,transfer);
+          return;
+        }
+        return super.postMessage(message,transfer);
+      }
+    };
+  });
+  const openWord=i=>at('#text i').nth(i).click({modifiers:['Alt']});
+  await openWord(0);
+  await page.waitForFunction(()=>Boolean(window.resumeModel),null,{timeout:6000});
+  await page.keyboard.press('Escape');
+  await openWord(1);
+  await page.evaluate(()=>window.resumeModel());
+  await at('#wordDialog[open] #wordChoices[aria-busy=false]').waitFor({state:'attached'});
+  assert.equal(await at('#wordValue').inputValue(),'уделить');
+  assert.equal(await page.evaluate(()=>window.reviewTimers.size),1);
+  await page.keyboard.press('Escape');
+  const speech=page.workers();
+  assert.equal(speech.length,1);
+  await Promise.all([speech[0].waitForEvent('close',{timeout:5000}),page.clock.fastForward(61000)]);
+  assert.equal(page.workers().length,0);
+  assert.equal(await at('#player').getAttribute('src'),retained);
   await drop('#text', wav('офлайн.wav'));
   await waitForResult(page);
   assert.equal(await at('#filename').textContent(),'офлайн.wav');

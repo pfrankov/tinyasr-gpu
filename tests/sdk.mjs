@@ -25,6 +25,14 @@ try {
     const asr = new Transcriber();
     try { return await asr.warmup(); } finally { asr.close(); }
   }),false);
+  const cold=await page.evaluate(async()=>{
+    const {Transcriber}=await import('./tinyasr.mjs');
+    const asr=new Transcriber();
+    const part={text:'test',start:0,end:1,words:[{from:0,to:4,start:0,end:1}]};
+    try {return await asr.alternatives(new Blob(['unused']),part,0);}
+    finally {asr.close();}
+  });
+  assert.deepEqual(cold,[]);
   assert.deepEqual(traffic,[url,url+'tinyasr.mjs']);
   await page.locator('body').drop({files:'tests/fixtures/ru.wav'});
   await page.locator('#status').filter({hasText:/Готово/}).waitFor({timeout:90000});
@@ -61,8 +69,21 @@ try {
         dictionary:['Название | полчаса'],wordScores:true
       });
       const improved=await asr.transcribe(file,{beam:4,wordScores:true});
+      const segment=improved.segments[0];
+      const idx=segment.words.findIndex(w=>segment.text.slice(w.from,w.to)==='полчаса');
+      const before=JSON.stringify(segment);
+      const choices=await asr.alternatives(file,segment,idx);
+      if (JSON.stringify(segment)!==before) throw Error('Choice lookup changed a segment');
+      const cancelled=await asr.alternatives(file,segment,idx,{signal:AbortSignal.abort()}).then(()=>'',e=>e.name);
+      const bad=await asr.alternatives(file,segment,-1).then(()=>'',e=>e.name);
+      const controller=new AbortController();
+      const active=asr.alternatives(file,segment,idx,{signal:controller.signal}).then(()=>'',e=>e.name);
+      controller.abort();
+      if (await active!=='AbortError') throw Error('Active review did not stop');
+      const reopened=await asr.alternatives(file,segment,idx);
+      if (JSON.stringify(choices)!==JSON.stringify(reopened)) throw Error('Changed choices after reopening cached model');
       const reset=await asr.transcribe(file);
-      return {invalid,base,changed,improved,reset,learned,checks:review.checks.size,observed:review.learned};
+      return {invalid,base,changed,improved,reset,learned,checks:review.checks.size,observed:review.learned,choices,cancelled,bad};
     } finally { asr.close(); }
   });
   assert.equal(quality.invalid,'RangeError');
@@ -71,6 +92,10 @@ try {
   assert.ok(quality.learned.segments[0].words.every(w=>Number.isFinite(w.margin)));
   assert.equal(quality.checks,0);
   assert.ok(quality.observed.includes('прогуляться'));
+  assert.ok(Array.isArray(quality.choices) && quality.choices.length<=4);
+  assert.equal(quality.choices.length,new Set(quality.choices).size);
+  assert.equal(quality.cancelled,'AbortError');
+  assert.equal(quality.bad,'RangeError');
   assert.match(quality.changed.text,/деревне Иваново/);
   assert.ok(quality.changed.segments[0].words.some(w=>w.suggestion?.text==='Название'));
   assert.match(quality.improved.text,/прогуляться/);

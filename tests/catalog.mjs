@@ -36,6 +36,17 @@ try {
   });
   for (const {model} of models) await stubModel(page, model);
   await stubSpeakers(page);
+  if (quality) await page.addInitScript(()=>{
+    window.lookup=[];
+    window.Worker=class extends Worker {
+      postMessage(message,transfer) {
+        if (message.type==='alternatives') {
+          this.addEventListener('message',({data})=>window.lookup.push(data.type),{once:true});
+        }
+        return super.postMessage(message,transfer);
+      }
+    };
+  });
   await page.goto(url);
   assert.equal(await page.locator('#language option').count(),94);
   assert.deepEqual(requests,[]);
@@ -73,6 +84,17 @@ try {
       const other=data=>Object.fromEntries(Object.entries(data).filter(([k])=>k!==key));
       assert.deepEqual(other(after),other(before),tag+' changed another language');
       if (after[key]) assert.ok(JSON.parse(after[key]).entries.length<=MAX_SAVED_WORDS,tag);
+      const words=page.locator('#text i');
+      await words.nth(Math.floor(await words.count()/2)).click({modifiers:['Alt']});
+      await page.locator('#wordDialog[open] #wordChoices[aria-busy=false]').waitFor({state:'attached',timeout:15000});
+      const labels=await page.locator('#wordChoices button').allTextContents();
+      const replies=await page.evaluate(()=>window.lookup.splice(0));
+      if (labels.length<4 || replies.length) assert.deepEqual(replies,['alternatives'],tag+' '+device);
+      assert.ok(labels.length<=4 && labels.every(s=>s.trim().length && s.length<=96),tag);
+      assert.equal(new Set(labels).size,labels.length,tag);
+      await page.keyboard.press('Escape');
+      assert.equal(await transcript(),text,tag);
+      assert.deepEqual(await observations(),after,tag+' learned a preview');
       await page.locator('#improve').click();
       await page.locator('#improve[data-mode=undo], #notice:not([hidden])').first().waitFor();
       assert.equal(await page.locator('#notice').isVisible(),false,tag);

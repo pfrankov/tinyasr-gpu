@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
 The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
 
-Use **Dictionary** to save names and technical terms in this browser. For example, `GitHub | git hub` offers the preferred spelling when the two words are heard. Click a dotted underline to listen, or double-click any word. **Correct** saves your spelling for the recording language. Ordinary words keep their capitalization in each sentence.
+Use **Dictionary** to save names and technical terms in this browser. For example, `GitHub | git hub` offers the preferred spelling when the two words are heard. Click a dotted underline or double-click any word to [listen and compare spellings](docs/recognition.md#check-a-word). Pick a suggestion, edit it or type your own. **Correct** saves your spelling for the recording language. Ordinary words keep their capitalization in each sentence.
 
 The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 

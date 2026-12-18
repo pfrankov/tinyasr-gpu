@@ -6,6 +6,8 @@ import init, { TinyASR, AudioFile, Features } from './tinyasr.js';
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
 import { applyDictionary } from './dictionary.js';
+import { readAhead } from './read-ahead.js';
+import { audioChoices } from './choices.js';
 import { voiceModel } from './voice-worker.js';
 
 let engine, decoder, segmenter, cpuModel, searchWidth, config;
@@ -369,7 +371,37 @@ function fail(error) {
   self.postMessage({ type:'error', message:error.message || String(error) });
 }
 
+// Re-create one encoder window from the player's local audio. Starting
+// mid-window would change the acoustic context of short words. Only search
+// the nearby frames, even when the reader clicked late in a long file.
+async function alternatives({file,start,end,span,language}) {
+  // Demuxers jump between headers, seek points and nearby packets. Bound
+  // the total work even on unindexed media and avoid large speculative reads.
+  let remaining=20*1024*1024, reads=0;
+  const reader=readAhead(file.size,(a,b)=>{
+    remaining-=b-a;
+    if (remaining<0 || ++reads>320) throw Error('No nearby audio seek point');
+    return file.slice(a,b).arrayBuffer();
+  },false,64*1024);
+  const audio=await AudioFile.open(reader,file.size);
+  const input=await audio.excerpt(start,end);
+  const encoded=await engine.encode(input);
+  // 17 frames on the left prime the predictor. 15 on the right include
+  // the emission delay and enough of the next word to find the boundary.
+  const first=Math.max(0,Math.round((span.start-start)*25)-17);
+  const last=Math.ceil((span.end-start)*25)+15;
+  const paths=decoder.alternatives(encoded,first,last);
+  try {
+    const readings=paths.map(({text,frames,gap})=>({text,gap,words:wordTimes(text,frames,segmenter,
+      start+first*.04,Math.min(end,start+last*.04))}));
+    self.postMessage({type:'alternatives',choices:audioChoices(span,readings,language)});
+  } finally {
+    for (const path of paths) path.free();
+  }
+}
+
 const tasks = new Map([
+  ['alternatives',alternatives],
   ['warmup', warmup],
   ['cpu-helper', assist], ['packets', packets], ['features', features],
   ['voice-model', voiceModel], ['voice-reader', readVoices]

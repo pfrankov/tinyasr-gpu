@@ -178,10 +178,14 @@ async function checkSdk(page) {
         onProgress: e => progress.push(e.type),
         onSpeakerProgress: e => voice.push(e.type)
       });
+      const segment = joint.segments[0];
+      const index = segment.words.findIndex(w => segment.text.slice(w.from, w.to) === 'полчаса');
+      const spellings = await asr.alternatives(playback, segment, index);
       const direct = await asr.transcribe(video);
       const labeled = await diarize(video, { backend: 'cpu' });
       return {
         stopped,
+        spellings,
         type: playback.type,
         text: joint.text,
         match: joint.text === direct.text,
@@ -196,6 +200,7 @@ async function checkSdk(page) {
     }
   });
   assert.ok(result.stopped && result.same && result.match);
+  assert.ok(result.spellings.length <= 4 && !result.spellings.includes('полчаса'));
   assert.equal(result.type, 'audio/wav');
   assert.match(result.text, speech);
   assert.ok(result.timing.every(t => Math.abs(t - 5.4) < 0.002));
@@ -303,6 +308,10 @@ async function checkApp(page, traffic) {
     .locator('header')
     .drop({ files: { name: 'camera.MOV', mimeType: '', buffer: await readFile(file('camera.MOV')) } });
   await ready('camera.MOV');
+  await page.locator('#text i').filter({ hasText: /^полчаса$/ }).first().click({ modifiers: ['Alt'] });
+  await page.locator('#wordDialog[open] #wordChoices[aria-busy=false]').waitFor({ state: 'attached' });
+  assert.deepEqual(await page.evaluate(() => window.reviewAudio), ['audio/wav', 'alternatives']);
+  await page.keyboard.press('Escape');
   const player = await el('player').getAttribute('src');
   assert.ok(Math.abs((await el('player').evaluate(p => p.duration)) - 5.4) < 0.003);
   await el('seek').evaluate(x => {
@@ -395,6 +404,10 @@ try {
     window.Worker = class extends Worker {
       postMessage(message, transfer) {
         window.jobs.push(message.type || 'asr');
+        if (message.type === 'alternatives') {
+          window.reviewAudio = [message.file.type];
+          this.addEventListener('message', e => window.reviewAudio.push(e.data.type), { once: true });
+        }
         return super.postMessage(message, transfer);
       }
     };

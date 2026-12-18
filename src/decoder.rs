@@ -10,7 +10,7 @@ use crate::tzf::Language;
 use std::collections::BTreeMap;
 use wide::f32x4;
 
-const D: usize = 512;
+pub(crate) const D: usize = 512;
 type Row = [f32; D];
 type Tensors = BTreeMap<String, Vec<f32>>;
 

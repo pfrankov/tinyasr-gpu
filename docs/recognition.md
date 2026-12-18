@@ -40,9 +40,11 @@ These are heuristics. Two people can have similar names and a repeated spelling 
 **Review** selects one example per disputed spelling. It includes specific alternatives, such as two uncertain readings with different accents, and unusual words with multiple close decisions. A single weak syllable is common, especially in familiar words. Clear repeat mentions help rule those cases out. There is no fixed quota. The number shown is a reading aid and cannot estimate the number of errors.
 
 1. Click a dotted underline or press **Review**. Double-click any other word or use Alt/Option-click. From a focused timestamp, use Left or Right to select a word, then Enter to edit.
-2. Play the short excerpt. If the alternative came from this recording, a second play button lets you compare the two occurrences. Choose **Keep original** to confirm the current word, or type a correction. A single word can become a phrase.
-3. **Correct** updates the text and saves your spelling for this recording language. Close variants can help immediately at uncertain occurrences in the open document. A rewrite such as a number or an unrelated phrase remains a suggestion elsewhere. If the browser cannot save the word, the edit stays in this document and the app tells you.
+2. Play the excerpt. Choose from up to four spellings or type your own. A single word can become a phrase. For a suggestion from the same recording, a second play button lets you compare the two occurrences. Press Down in the text field to reach the choices, Left or Right to move and Enter to put one in the field. Down returns to the field. You can keep typing while the model checks the audio.
+3. **Correct** updates the text and saves your spelling for this recording language. **Keep original** confirms the existing word. Escape closes the editor without saving. Close variants can help immediately at uncertain occurrences in the open document. A rewrite such as a number or an unrelated phrase remains a suggestion elsewhere. If the browser cannot save the word, the edit stays in this document and the app tells you.
 4. To forget a spelling, select its recording language, open **Dictionary**, remove the word under **Your corrections** and save. Clear the text area to remove shared spellings.
+
+The editor first looks in your dictionary, the current transcript and any saved words for the recording language. For example, the Russian sample contains a clear instance of `солидной наружности` later in the hour. It can supply a two-word choice for the earlier fused spelling. If there is room, the model also checks the selected passage locally. Opening the editor never downloads another checkpoint. When there is no close match, the field still accepts your spelling. Previewing a choice leaves the transcript and dictionary unchanged.
 
 The transcript, playback cues, search, clipboard copy and TXT export use the revised words. Edits keep the surrounding audio timeline. Replacing one word with several divides its interval between the new words. Word times are approximate. A phrase must fit in a recognition window.
 
@@ -74,7 +76,8 @@ const settings = {
   wordScores: true
 };
 
-const first = await asr.transcribe(file, settings);
+let playback;
+const first = await asr.transcribe(file, { ...settings, onAudio: audio => { playback = audio; } });
 const { checks, suggestions } = suggestWords(first.segments, { language: 'en', ...settings });
 const review = [];
 for (const { text, words } of first.segments) {
@@ -91,6 +94,12 @@ for (const { text, words } of first.segments) {
   }
 }
 
+// Call on demand with the original segment and zero-based word index.
+function spellings(segment, index, signal) {
+  const count = segment.words[index].suggestion?.count ?? 1;
+  return asr.alternatives(playback, segment, index, { count, signal });
+}
+
 // Call this only when the user asks for another pass.
 function improve(signal) {
   return asr.transcribe(file, { ...settings, beam: 4, signal });
@@ -101,7 +110,11 @@ function closeRecording() {
 }
 ```
 
-The pure function `suggestWords` returns `checks` and `suggestions` keyed by the original word objects. It leaves the text intact. The app applies proposals marked `automatic` before displaying the result. A host can supply previously learned spellings as `knownWords` and the reliable subset as `strong`, keeping each language separate.
+After transcription finishes, `alternatives` returns zero to four distinct strings from the speech model. Use the playback Blob from `onAudio` so that MP4 and MOV use their extracted audio. Pass 1–12 consecutive words from one segment. The recognizer handles one request at a time. Use an `AbortSignal` when the editor closes. If the weights are no longer in memory or in the browser cache, the list is empty. Keep the field editable if the audio format cannot seek or the request fails.
+
+The worker seeks to the selected encoder window (up to 16 seconds) to preserve the acoustic context. It searches only the selected frames with 680 ms of left context and 600 ms of right context, clipped to the window. The decoder explores up to 12 paths. Timing, nearby words, spelling and relative model scores filter out duplicates and unlikely readings. The scores rank alternatives and have no probability calibration. The first pass and **Improve** keep their own search widths.
+
+The pure function `suggestWords` returns `checks` and `suggestions` keyed by the original word objects and up to 1,024 clear `mentions` with text and start and end times in seconds. It leaves the text intact. The app applies proposals marked `automatic` before displaying the result. A host can supply previously learned spellings as `knownWords` and the reliable subset as `strong`, keeping each language separate.
 
 Use `vocabulary` for personal corrections. The SDK also provides an explicit `replacements` option for callers who require whole-word substitutions regardless of confidence. Those rules run once, longest first, without cascading. The app uses `vocabulary`. Dictionary hints are limited to 512 variants, 8,192 UTF-16 code units in total and up to 12 words and 96 UTF-16 code units per spelling.
 
@@ -138,6 +151,19 @@ The scorer folds `ё` into `е` and ignores punctuation, so we also compared the
 
 - With the saved correction `Нёбо` → `Небо`, each pass changed one word on the 775 recordings. Both changes agreed with the reference for a description of the northern lights. The first pass also suggested the same correction on a different reading of that sentence.
 - With just `Небо` in the shared dictionary, beam 1 stayed identical. Beam 4 changed one `нёбо` to `небо` in a description of the sky and removed one comma in another recording.
+
+### How often was the right spelling offered?
+
+On December 18, 2026, we ran the [SDK choice benchmark](../scripts/benchmark-choices.mjs) in Chrome 159.0.8154.110 on an Apple M4 Pro with WebGPU. Each query used the loaded Russian model with no dictionary. Time spans the full `alternatives` call, from reading local audio to receiving the list. The browser rendered no editor during this measurement.
+
+| Russian FLEURS | Files with probes | Errors probed | Any options | Reference first | Reference in up to 4 | Median | 95th percentile |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development | 50 of 356 | 57 | 55 | 28 | 35 | 88 ms | 105 ms |
+| Test | 144 of 775 | 163 | 159 | 89 | 114 | 89 ms | 108 ms |
+
+The [selection script](../scripts/score-review.py) aligns first-pass words and references using Python's `SequenceMatcher` with `autojunk=False`. It keeps isolated one-for-one substitutions with a raw margin at most 1 and at least three letters on each side. It excludes numbers and words split by normalization. The browser verifies the original word and score before each request. Reference matching ignores case and treats `е` and `ё` as equivalent. The reference stays outside the recognizer.
+
+The correct spelling appeared in **114 of 163** selected test cases (69.9%). This measures how often a reader could pick the reference for that specific kind of error. The app's shorter review queue uses different selection rules. A suggestion changes the document only after confirmation, so these hits give no automatic WER credit. Both splits informed development of the filters.
 
 ## Automatic correction checks
 
@@ -237,6 +263,7 @@ do
     node scripts/benchmark-batches.mjs .cache/test 1 ru > ".cache/dictionary-$beam.jsonl"
   python3 scripts/score-review.py .cache/test/references.tsv ".cache/dictionary-$beam.jsonl"
 done
+node scripts/benchmark-choices.mjs .cache/test .cache/beam-1.jsonl
 ```
 
 With `WORD_SCORES=1`, each run evaluates complete files in order with fresh in-memory language storage. The default scorer applies automatic changes and evaluates review items. Pass `--threshold 1` to score the raw words with the earlier threshold. For the single-word check use a UTF-8 file containing only `Небо` as `DICTIONARY`.
@@ -258,6 +285,10 @@ node tests/word-review.mjs
 CPU=1 node tests/word-review.mjs
 STANDALONE=1 node tests/word-review.mjs
 node tests/word-review.mjs --public
+node tests/word-choices.mjs
+CPU=1 node tests/word-choices.mjs
+STANDALONE=1 node tests/word-choices.mjs
+node tests/word-choices.mjs --public
 ```
 
 The [Russian hour check](../tests/word-review.mjs) covers capitalization, learning, language isolation, review, search, export and improvement. The English automatic check extracts two excerpts of *White Nights* in memory. It transcribes the shorter clip before and after the full hour, plays both occurrences in the longer excerpt, reloads the page, checks a second language, saves a user override, clears the automatic list and rechecks the override. The public run uses the deployed page and actual model downloads.
@@ -269,4 +300,4 @@ node tests/catalog.mjs /path/to/samples --quality
 node tests/gpu-batch.mjs /path/to/samples
 ```
 
-The app check saves the dictionary, reloads it, requests each language, compares both passes on WebGPU and CPU, and undoes improvement. The lower-level test compares the GPU token search against the WASM decoder on the same encoder output, including frame indices, quantized margins, silence and switching back to an empty dictionary. See the [expected interface behavior](scenarios.md#dictionary-review-and-improvement).
+The app check saves the dictionary, reloads it, requests each language, opens and dismisses the word editor, compares both passes on WebGPU and CPU, and undoes improvement. The lower-level test compares the GPU token search against the WASM decoder on the same encoder output, including frame indices, quantized margins, silence and switching back to an empty dictionary. See the [expected interface behavior](scenarios.md#dictionary-review-and-improvement).

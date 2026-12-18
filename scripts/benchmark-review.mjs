@@ -16,9 +16,9 @@ const measure=`
   export function initQuality(options) {
     const quality=create(options);
     const ready=quality.ready;
-    quality.ready=function(file,parts,stats) {
+    quality.ready=function(file,parts,stats,audio) {
       const start=performance.now();
-      const result=ready.call(this,file,parts,stats);
+      const result=ready.call(this,file,parts,stats,audio);
       const end=performance.now();
       window.reviewTiming={model:stats.computeMs,check:end-start,text:end-window.sampleStart};
       return result;

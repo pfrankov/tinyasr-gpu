@@ -221,6 +221,42 @@ impl TokenDecoder {
     pub fn take_margins(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.2)
     }
+
+    /// Read-only hypotheses for one short excerpt. Keep the projection in
+    /// WASM and leave the normal speech decoder and its dictionary in place.
+    pub fn alternatives(
+        &mut self,
+        encoded: Encoding,
+        first: usize,
+        last: usize,
+    ) -> Result<Vec<Reading>, JsError> {
+        if encoded.projection.is_empty() {
+            return Ok(Vec::new());
+        }
+        let end = last.min(encoded.projection.len() / crate::decoder::D);
+        if first >= end {
+            return Err(JsError::new("Invalid word frame interval"));
+        }
+        let range = first * crate::decoder::D..end * crate::decoder::D;
+        Ok(self
+            .0
+            .alternatives(&encoded.projection[range])
+            .map_err(JsError::new)?
+            .into_iter()
+            .map(|(p, gap)| Reading {
+                text: p.text,
+                frames: p.frames,
+                gap,
+            })
+            .collect())
+    }
+}
+
+#[wasm_bindgen(getter_with_clone)]
+pub struct Reading {
+    pub text: String,
+    pub frames: Vec<u16>,
+    pub gap: f32,
 }
 
 #[wasm_bindgen(getter_with_clone)]
@@ -467,6 +503,15 @@ impl AudioFile {
     #[wasm_bindgen(jspi)]
     pub fn next_window(&mut self) -> Result<Option<Features>, JsError> {
         Ok(self.next_pcm()?.map(|pcm| self.1.make(&pcm)))
+    }
+
+    #[wasm_bindgen(jspi)]
+    pub fn excerpt(self, start: f64, end: f64) -> Result<Features, JsError> {
+        if self.2.is_some() {
+            return Err(JsError::new("Use the presentation audio for review"));
+        }
+        let pcm = self.0.excerpt(start, end).map_err(|e| JsError::new(&e))?;
+        Ok(self.1.make(&pcm))
     }
 
     #[wasm_bindgen(jspi)]

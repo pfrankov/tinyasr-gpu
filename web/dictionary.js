@@ -40,16 +40,7 @@ export function mixedAlphabet(s) {
     (/\p{Script=Greek}/u.test(s) && /\p{Script=Cyrillic}/u.test(s));
 }
 
-// People also edit amounts, expand abbreviations and rephrase whole
-// passages. Only a related spelling may be reused automatically. Compute
-// the edit distance once per saved form, outside the audio loop.
-function spellingChange(source,target) {
-  if (mixedAlphabet(source+target)) return false;
-  if (!/^\p{L}[\p{L}\p{M}]+$/u.test(source) || !/^\p{L}[\p{L}\p{M}]+$/u.test(target)) return false;
-  const a=[...source], b=[...target];
-  if (Math.min(a.length,b.length)<4) return false;
-  const limit=Math.floor(Math.max(a.length,b.length)/2);
-  if (Math.abs(a.length-b.length)>limit) return false;
+export function spellingDistance(a,b) {
   const row=Array.from({length:b.length+1},(_,i)=>i);
   for (let i=1;i<=a.length;i++) {
     let diagonal=row[0];
@@ -60,7 +51,20 @@ function spellingChange(source,target) {
       diagonal=prior;
     }
   }
-  if (row[b.length]>limit) return false;
+  return row[b.length];
+}
+
+// People also edit amounts, expand abbreviations and rephrase whole
+// passages. Only a related spelling may be reused automatically. Compute
+// the edit distance once per saved form, outside the audio loop.
+function spellingChange(source,target) {
+  if (mixedAlphabet(source+target)) return false;
+  if (!/^\p{L}[\p{L}\p{M}]+$/u.test(source) || !/^\p{L}[\p{L}\p{M}]+$/u.test(target)) return false;
+  const a=[...source], b=[...target];
+  if (Math.min(a.length,b.length)<4) return false;
+  const limit=Math.floor(Math.max(a.length,b.length)/2);
+  if (Math.abs(a.length-b.length)>limit) return false;
+  if (spellingDistance(a,b)>limit) return false;
   // The model can choose the spelling at the token immediately before
   // the differing letters. Keep both boundaries, including insertions.
   let start=0,end=0;

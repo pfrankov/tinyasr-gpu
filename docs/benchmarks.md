@@ -144,6 +144,17 @@ To compare with [the previous review logic](https://github.com/pfrankov/tinyasr-
 
 `model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from the sample click end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
 
+### On-demand spelling choices
+
+Use the [Russian FLEURS corpus](#corpora-and-accuracy) and a standard beam-1 run with word scores. Run from the repository root with the Chrome and model paths above. Replace `test` with `dev` throughout for the development split.
+
+```sh
+BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > .cache/beam-1.jsonl
+node scripts/benchmark-choices.mjs .cache/test .cache/beam-1.jsonl
+```
+
+The [choice benchmark](../scripts/benchmark-choices.mjs) reopens each selected WAV with the built SDK. It measures one word at a time and verifies the original first-pass spelling and score. `first` and `any` count reference matches at rank one and anywhere in the list. [Results and selection criteria](recognition.md#how-often-was-the-right-spelling-offered) explain which errors qualify.
+
 ## Measuring file startup
 
 Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
