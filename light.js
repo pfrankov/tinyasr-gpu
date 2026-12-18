@@ -75,6 +75,8 @@ export function lightField(canvas) {
   const pointer = {x:0,y:0};
   const aim = {x:0,y:0};
   let visible = false, last = 0, id, image, time = .25, dark;
+  const moving = () => visible && !choose.hidden && !document.hidden && !reduced.matches &&
+    !choose.classList.contains('capturing');
 
   function draw() {
     if (!image) return;
@@ -83,7 +85,7 @@ export function lightField(canvas) {
   }
   function frame(now) {
     // The last queued frame can arrive before the intersection observer.
-    if (!visible || choose.hidden || document.hidden || reduced.matches) return;
+    if (!moving()) return;
     const dt = min(80, now - last);
     if (dt >= 39) {
       last = now;
@@ -98,15 +100,16 @@ export function lightField(canvas) {
   function restart() {
     cancelAnimationFrame(id);
     last = performance.now();
-    if (visible && !choose.hidden && !document.hidden && !reduced.matches) id = requestAnimationFrame(frame);
+    if (moving()) id = requestAnimationFrame(frame);
   }
   window.addEventListener('pointermove', e => {
-    if (!visible || reduced.matches) return;
+    if (!moving()) return;
     aim.x = e.clientX / innerWidth * 2 - 1;
     aim.y = e.clientY / innerHeight * 2 - 1;
   }, {passive:true});
   document.addEventListener('visibilitychange',restart);
   reduced.addEventListener('change',restart);
+  new MutationObserver(restart).observe(choose,{attributes:true,attributeFilter:['class','hidden']});
   new IntersectionObserver(([entry]) => {
     visible = entry.isIntersecting;
     restart();
