@@ -6,6 +6,9 @@ export const modelFor = language => selectModel(catalog, language);
 export const cacheLimit = 4;
 let database;
 const sessions = new Map(); // Only when the browser refuses persistent storage.
+const transfers = new Map();
+const keyFor = file => file.gzipSha256 ?? file.sha256;
+const groupFor = file => file.gzipSha256 ? 'recent' : file.name;
 
 function open() {
   return database ??= new Promise((resolve, reject) => {
@@ -82,10 +85,19 @@ export async function forgetWeights(key, group) {
   if (!sessions.delete(key)) await update(key, 'remove', undefined, group);
 }
 
-// Speculative warmup only reads saved weights. A download requires a
-// valid audio window or an explicit request to save the language.
-export async function loadModel(language, options = {}) {
-  return loadWeights(modelFor(language), 'recent', unpack, options);
+export function loadModel(language, options = {}) {
+  return loadWeights(modelFor(language), options);
+}
+
+// A file gesture only needs to fill missing slots. Do not read every
+// saved model into memory when the recognizer already owns its buffers.
+export function prepareWeight(file, {signal, onProgress, verifyCache, missing}) {
+  signal.throwIfAborted();
+  const options = {signal, onProgress, saveOnly:true, verifyCache};
+  // A miss from the displayed size calculation lets fetch run in the
+  // click handler, before the native dialog can suspend the page.
+  if (missing && !sessions.has(keyFor(file))) return acquire(file, options);
+  return loadWeights(file, options);
 }
 
 async function verified(spec, bytes) {
@@ -95,14 +107,14 @@ async function verified(spec, bytes) {
 
 // Both speaker analysis and semantic search load a pair of raw files.
 // Each file owns a cache slot, regardless of download completion order.
-export function loadFiles(files, signal, onProgress, { cachedOnly = false } = {}) {
+export function loadFiles(files, signal, onProgress, { cachedOnly = false, saveOnly = false } = {}) {
   const received = files.map(() => 0);
   const total = files.reduce((n, file) => n + file.size, 0);
-  return Promise.all(files.map((file, i) => loadWeights(file, file.name, verified, {
-    signal, cachedOnly,
+  return Promise.all(files.map((file, i) => loadWeights(file, {
+    signal, cachedOnly, saveOnly, verifyCache:true,
     onProgress(data) {
       signal.throwIfAborted();
-      if (data.cached) received[i] = file.size;
+      if (data.type === 'verifying') received[i] = file.size;
       if (data.type !== 'download') return;
       received[i] = data.loaded;
       onProgress?.({ type:'download', loaded:received.reduce((n, size) => n + size, 0), total });
@@ -110,14 +122,18 @@ export function loadFiles(files, signal, onProgress, { cachedOnly = false } = {}
   })));
 }
 
-async function loadWeights(spec, group, verify, { signal, onProgress, cachedOnly }) {
-  const key = spec.gzipSha256 ?? spec.sha256;
+async function loadWeights(spec, options) {
+  const {signal, onProgress, cachedOnly, saveOnly} = options;
+  const key = keyFor(spec), group = groupFor(spec);
   signal?.throwIfAborted();
+  if (!cachedOnly && transfers.has(key)) return acquire(spec, options);
   const local = sessions.has(key);
-  const cached = local ? sessions.get(key) : await read(key, false).catch(() => null);
+  const onlyKey = saveOnly && !options.verifyCache;
+  const cached = local ? sessions.get(key) : await read(key, onlyKey).catch(() => null);
   signal?.throwIfAborted();
   if (cached) {
     onProgress?.({ type: 'verifying', cached: true });
+    if (onlyKey) return;
     try {
       // Upgrade a saved archive in place on its first use, even offline.
       // All subsequent opens check the pinned SHA-256 of the unpacked bytes.
@@ -129,6 +145,7 @@ async function loadWeights(spec, group, verify, { signal, onProgress, cachedOnly
       }
       // A consumer can transfer its buffer into a worker. Keep session
       // storage independent even when the browser denies IndexedDB.
+      if (saveOnly) return;
       return local ? raw.slice() : raw;
     } catch (error) {
       signal?.throwIfAborted();
@@ -137,17 +154,75 @@ async function loadWeights(spec, group, verify, { signal, onProgress, cachedOnly
     }
   }
   if (cachedOnly) return null;
+  return acquire(spec, options);
+}
+
+// A picker, a replacement drop and a worker may all need the same file.
+// Share the fetch, verification and cache write. Each consumer can leave
+// independently, and a late subscriber sees the current byte count.
+function acquire(spec, {signal, onProgress, saveOnly}) {
+  const key = keyFor(spec);
+  let job = transfers.get(key);
+  const first = !job;
+  if (first) {
+    job = { controller:new AbortController(), clients:new Set(), readers:0 };
+    transfers.set(key, job);
+  }
+  return new Promise((resolve, reject) => {
+    function leave() {
+      if (!job.clients.delete(client)) return;
+      signal?.removeEventListener('abort', cancel);
+      if (!saveOnly) job.readers--;
+      if (!job.clients.size && transfers.get(key) === job) {
+        transfers.delete(key);
+        job.controller.abort();
+      }
+    }
+    function cancel() {
+      leave();
+      reject(signal.reason);
+    }
+    const client = {
+      progress(data) {
+        try { onProgress?.(data); }
+        catch (error) { leave(); reject(error); }
+      },
+      finish(raw, error) {
+        leave();
+        if (error) reject(error);
+        // Workers transfer ownership. Only simultaneous readers need copies.
+        else resolve(saveOnly ? undefined : job.readers ? raw.slice() : raw);
+      }
+    };
+    job.clients.add(client);
+    if (!saveOnly) job.readers++;
+    signal?.addEventListener('abort', cancel, {once:true});
+    if (!first) return client.progress(job.latest);
+    function finish(raw, error) {
+      if (transfers.get(key) === job) transfers.delete(key);
+      for (const item of job.clients) item.finish(raw, error);
+    }
+    const priority = spec.gzipSha256 ? 'high' : saveOnly && spec.name.startsWith('search-') ? 'low' : 'auto';
+    fetchAndSave(spec, job.controller.signal, data => {
+      job.latest = data;
+      for (const item of job.clients) item.progress(data);
+    }, priority).then(raw => finish(raw), error => finish(null, error));
+  });
+}
+
+async function fetchAndSave(spec, signal, onProgress, priority) {
+  const key = keyFor(spec), group = groupFor(spec);
   // Report the start of an actual request even if its first byte is slow.
   let percent = 0;
-  onProgress?.({ type: 'download', loaded: 0, total: spec.gzipSize ?? spec.size });
+  onProgress({ type: 'download', loaded: 0, total: spec.gzipSize ?? spec.size });
   const bytes = await download(spec, signal, (loaded, total) => {
     const now = Math.floor(100 * loaded / total);
-    if (now !== percent) onProgress?.({ type: 'download', loaded, total });
+    if (now !== percent) onProgress({ type: 'download', loaded, total });
     percent = now;
-  });
+  }, priority);
   signal?.throwIfAborted();
-  onProgress?.({ type: 'verifying', cached: false });
-  const raw = await verify(spec, bytes, signal);
+  onProgress({ type: 'verifying', cached: false });
+  const raw = spec.gzipSha256 ? await unpack(spec, bytes, signal) : await verified(spec, bytes);
   signal?.throwIfAborted();
   if (group === 'recent') {
     for (const item of catalog.models) sessions.delete(item.gzipSha256);

@@ -2,16 +2,24 @@ import { workerLimit } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
 import { analyzeVoices } from './diarization.js';
-import { loadFiles, loadModel, modelFor } from './models.js';
+import { loadFiles, loadModel, modelFor, prepareWeight } from './models.js';
 import { voiceModels } from './voice-models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
 export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
 export async function prepareModel(language, options = {}) {
-  modelFor(language);
-  await prepareRuntime(options.signal);
-  await loadModel(language, options);
-  return modelFor(language);
+  const model = modelFor(language);
+  const controller = new AbortController();
+  const signal = options.signal ? AbortSignal.any([controller.signal,options.signal]) : controller.signal;
+  try {
+    await Promise.all([
+      prepareWeight(model, {signal, onProgress:options.onProgress, verifyCache:true}),
+      prepareRuntime(signal)
+    ]);
+    return model;
+  } finally {
+    controller.abort();
+  }
 }
 
 // Keep one loaded model in a dedicated worker. Each request is a local Blob.
