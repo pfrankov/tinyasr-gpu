@@ -52,9 +52,9 @@ export async function prepareSpeakerModels({ signal, onProgress } = {}) {
   }
 }
 
-// The joint pipeline uses the packet worker as coordinator. A standalone
+// The joint pipeline uses the feature worker as coordinator. A standalone
 // diarize call owns a reader but uses exactly the same model and grid code.
-export async function analyzeVoices(runtime, reader, { backend, limit, signal, onProgress, pool }, start) {
+export async function analyzeVoices(runtime, reader, { backend, limit, signal, onProgress, pool, priming }, start) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const workers = pool ?? [];
@@ -66,9 +66,12 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
       cancel = () => reject(signal.reason);
       signal?.addEventListener('abort', cancel, { once: true });
       async function prepare(windows) {
+        if (priming) await priming;
+        controller.signal.throwIfAborted();
         const ports = [];
+        const cpuLanes = windows ? Math.max(1, Math.min(limit, Math.floor(windows / 3))) : 1;
         let loading;
-        async function startLane(index, requested) {
+        async function startLane(index, requested, transfer) {
           const fresh = !workers[index];
           const weights = fresh ? await (loading ??= loadFiles(voiceModels, controller.signal, onProgress)) : undefined;
           controller.signal.throwIfAborted();
@@ -84,22 +87,24 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
               if (data.type === 'error') reject(new Error(data.message));
               else ready(data);
             };
-            // Worker copies preserve the cached byte arrays even without IndexedDB.
+            // Move the verified buffers off the page. Only a CPU device
+            // that needs more lanes must return them for another worker.
             helper.postMessage(
               {
                 type: 'voice-model',
                 port: channel.port2,
+                share: !index && cpuLanes > 1,
                 ...(fresh ? { wasm: runtime.wasm, backend: requested, weights } : {})
               },
-              [channel.port2]
+              fresh && transfer ? [channel.port2, ...weights.map(w => w.buffer)] : [channel.port2]
             );
           });
         }
-        const first = await startLane(0, backend);
+        const first = await startLane(0, backend, true);
         controller.signal.throwIfAborted();
-        const count =
-          first.backend === 'CPU' && windows ? Math.max(1, Math.min(limit, Math.floor(windows / 3))) : 1;
-        await Promise.all(Array.from({ length: count - 1 }, (_, i) => startLane(i + 1, 'cpu')));
+        const count = first.backend === 'CPU' ? cpuLanes : 1;
+        loading = first.weights;
+        await Promise.all(Array.from({ length: count - 1 }, (_, i) => startLane(i + 1, 'cpu', i + 2 === count)));
         controller.signal.throwIfAborted();
         const ceiling = navigator.deviceMemory >= 8 ? 32 : navigator.deviceMemory >= 4 ? 12 : 6;
         const width = Math.min(first.capacity, ceiling);

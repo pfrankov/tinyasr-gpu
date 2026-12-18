@@ -46,9 +46,9 @@ function openSearch() {
 }
 
 function clearSearch() {
+  query.focus({preventScroll:true});
   query.value = '';
   search();
-  query.focus({preventScroll:true});
 }
 
 function closeSearch() {
@@ -236,27 +236,27 @@ function searchUpdate(data) {
   selection();
 }
 
-function requestRelated(term) {
+function requestRelated(term, immediate = false) {
   if (model && meaningful(term) && rows.some(item => !item.matched)) {
-    status ??= {type:'waiting'};
-    semantic.request(model, term, rows);
-  } else {
+    if (!status || status.type === 'ready') status = {type:'waiting'};
+    semantic.request(model, term, rows, {immediate});
+  } else if (!term || status) {
     status = null;
     semantic.close();
   }
 }
 
-function search() {
+function search(event) {
   unmark();
   cursor = -1;
   hits = [];
   restoreTime = null;
   viewingMatch = false;
-  if (status?.type === 'ready') status = null;
   const term = query.value.trim();
   pattern = term ? new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu') : null;
   if (pattern) rows.forEach(index);
-  requestRelated(term);
+  requestRelated(term, event?.inputType === 'insertFromPaste' || event?.type === 'compositionend' ||
+    event?.data?.length > 1);
   if (hits.length) move(0);
   else selection();
 }
@@ -287,7 +287,7 @@ export function addWindow(part) {
   if (pattern) {
     index(item);
     if (cursor < 0 && hits.length) move(0);
-    if (status) semantic.request(model, query.value.trim(), rows, true);
+    if (status) semantic.request(model, query.value.trim(), rows, {append:true});
     else if (!item.matched) requestRelated(query.value.trim());
     selection();
   }
@@ -482,7 +482,10 @@ export function initReader() {
       closeSearch();
     }
   };
-  query.addEventListener('input', event => { if (!event.isComposing) search(); });
+  query.addEventListener('focus', () => {
+    if (!query.value) semantic.prepare(model, rows);
+  });
+  query.addEventListener('input', event => { if (!event.isComposing) search(event); });
   query.addEventListener('compositionend', search);
   query.addEventListener('keydown', event => {
     if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); move(cursor + (event.shiftKey ? -1 : 1)); }
@@ -491,7 +494,7 @@ export function initReader() {
   $('next').onclick = () => move(cursor + 1);
   $('retrySearch').onclick = () => {
     semantic.close();
-    requestRelated(query.value.trim());
+    requestRelated(query.value.trim(), true);
     query.focus({preventScroll:true});
   };
   const detach = () => { if (pane.scrollHeight > pane.clientHeight) follow(false); };

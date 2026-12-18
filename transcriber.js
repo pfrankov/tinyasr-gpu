@@ -2,7 +2,8 @@ import { workerLimit } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
 import { analyzeVoices } from './diarization.js';
-import { loadModel, modelFor } from './models.js';
+import { loadFiles, loadModel, modelFor } from './models.js';
+import { voiceModels } from './voice-models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
 export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
@@ -17,6 +18,7 @@ export async function prepareModel(language, options = {}) {
 // Cancellation tears down the worker, including in the middle of a CPU pass.
 export class Transcriber {
   #worker;
+  #warming;
   #helpers = [];
   #voiceWorkers = [];
   #cpuWorkers;
@@ -33,6 +35,85 @@ export class Transcriber {
     this.#backend = backend;
   }
 
+  // A file picker or a drag can leave enough time to verify the saved
+  // checkpoint and create the device. Never download weights on intent.
+  async warmup({ diarization = false } = {}) {
+    if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
+    if (this.#warming) return this.#warming.ready;
+    if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
+    if (this.#worker && (!diarization || this.#voiceWorkers.length)) return true;
+    const state = this.#warming = { controller:new AbortController() };
+    state.speech = this.#warm(state, diarization);
+    state.ready = state.speech.then(async loaded => {
+      await state.voice;
+      state.controller.signal.throwIfAborted();
+      return loaded;
+    });
+    try {
+      return await state.ready;
+    } catch (error) {
+      state.controller.abort();
+      throw error;
+    } finally {
+      if (this.#warming === state) this.#warming = null;
+    }
+  }
+
+  async #warm(state, diarization) {
+    const {signal} = state.controller;
+    const model = !this.#worker && await loadModel(this.#language, { signal, cachedOnly:true });
+    if (!model && !this.#worker) return false;
+    const runtime = await prepareRuntime(signal);
+    // A recording that arrived during the cache read takes priority.
+    // It can start the speaker and batched decoder branches on its own.
+    const idle = !this.#active;
+    const start = async (data, buffers) => {
+      signal.throwIfAborted();
+      const thread = new Worker(runtime.worker);
+      if (data.type === 'warmup') state.loading = thread;
+      let stop;
+      try {
+        await new Promise((resolve, reject) => {
+          stop = () => reject(signal.reason);
+          signal.addEventListener('abort', stop, { once:true });
+          thread.onerror = thread.onmessageerror = e => reject(Error(e.message || 'Worker failed'));
+          thread.onmessage = ({data}) => data.type === 'error' ? reject(Error(data.message)) : resolve();
+          thread.postMessage({ ...data, backend:this.#backend, wasm:runtime.wasm }, buffers);
+        });
+        return thread;
+      } catch (error) {
+        thread.terminate();
+        throw error;
+      } finally {
+        if (state.loading === thread) state.loading = null;
+        signal.removeEventListener('abort', stop);
+        thread.onerror = thread.onmessageerror = thread.onmessage = null;
+      }
+    };
+    async function prepareVoice() {
+      const weights = await loadFiles(voiceModels, signal, undefined, {cachedOnly:true});
+      if (!weights.every(Boolean)) return;
+      return start({ type:'voice-model', weights }, weights.map(w=>w.buffer));
+    }
+    if (diarization && idle && !this.#voiceWorkers.length) {
+      // Only the voice branch waits for this worker. A failed speculative
+      // initialization must not prevent transcription or poison the pool.
+      state.voice = prepareVoice().then(worker => {
+        if (!worker) return;
+        if (signal.aborted) worker.terminate();
+        else this.#voiceWorkers.push(worker);
+      }, () => {});
+    }
+    if (model) {
+      const worker = await start({ type:'warmup', model, language:this.#language,
+        cpuWorkers:this.#cpuWorkers, batch:idle }, [model.buffer]);
+      if (signal.aborted) worker.terminate();
+      signal.throwIfAborted();
+      this.#worker = worker;
+    }
+    return true;
+  }
+
   async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform } = {}) {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
@@ -41,14 +122,19 @@ export class Transcriber {
     const start = performance.now();
     const segments = [];
     const parts = [];
-    const fresh = !this.#worker;
     const controller = new AbortController();
     this.#active = { controller };
+    const warming = this.#warming;
+    warming?.loading?.postMessage({ type:'activate' });
     let worker, voices, textReady = false;
     const preparation = [];
     // After the final ASR window only the voice branch can still be busy.
     // Tear it down on abort and keep the idle recognizer for the next file.
-    const cancel = () => textReady ? controller.abort() : this.close();
+    const cancel = () => {
+      if (!textReady) return this.close();
+      warming?.controller.abort();
+      controller.abort();
+    };
     const { port1, port2 } = new MessageChannel();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
@@ -56,10 +142,13 @@ export class Transcriber {
       // probe must not hold up cancellation or launch a worker after it.
       const cancelled = new Promise((_, reject) => { this.#active.reject = reject; });
       const [runtime, movie] = await Promise.race([
-        Promise.all([prepareRuntime(controller.signal), isMovie(file)]),
+        // An unsuccessful speculative start leaves no speech worker.
+        // Validate the selected file and use the ordinary load in that case.
+        Promise.all([prepareRuntime(controller.signal), isMovie(file), warming?.speech.catch(() => {})]),
         cancelled
       ]);
       controller.signal.throwIfAborted();
+      const fresh = !this.#worker;
       worker = this.#worker ??= new Worker(runtime.worker);
       return await new Promise((resolve, reject) => {
         this.#active.reject = reject;
@@ -116,20 +205,28 @@ export class Transcriber {
         };
         // File access stays with the page that owns the Blob. One request at
         // a time, no base64, with ownership of every block moved to the worker.
-        const serve = port => async ({data: {start, end, weights}}) => {
+        const serve = port => async ({data: {start, end, weights, cachedOnly}}) => {
           try {
-            const block = weights
-              ? (await loadModel(this.#language, { signal: controller.signal, onProgress })).buffer
-              : await file.slice(start, end).arrayBuffer();
+            let block;
+            if (weights) {
+              const bytes = await loadModel(this.#language, {
+                signal:controller.signal, cachedOnly, onProgress:cachedOnly ? undefined : onProgress
+              });
+              block = bytes?.buffer;
+            } else block = await file.slice(start, end).arrayBuffer();
             controller.signal.throwIfAborted();
-            port.postMessage(block, [block]);
-          } catch (error) { reject(error); }
+            port.postMessage(block, block ? [block] : []);
+          } catch (error) {
+            // A lost device can still use the verified in-memory encoder
+            // if the cache entry for extra CPU helpers has been evicted.
+            if (cachedOnly && !controller.signal.aborted) port.postMessage(null);
+            else reject(error);
+          }
         };
         port1.onmessage = serve(port1);
         let audioPorts;
         const transfers = [port2];
-        if (movie || diarization || onWaveform ||
-            (this.#backend !== 'cpu' && navigator.gpu && this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
+        if (movie || diarization || onWaveform || (this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
           const filePort = new MessageChannel();
           const control = new MessageChannel();
           const pcm = new MessageChannel();
@@ -144,17 +241,18 @@ export class Transcriber {
             thread.postMessage({type, wasm:runtime.wasm, size:file.size, ...ports, ...options}, Object.values(ports));
             return thread;
           };
-          const reader = helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
-            {movie:movie ? file : undefined, playback:movie && Boolean(onAudio), diarization});
+          helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
+            {movie:movie ? file : undefined});
+          const reader = helper('features', {input:pcm.port2,output:input.port1},
+            {playback:movie && Boolean(onAudio), diarization});
           if (diarization) {
             // Keep the speaker branch independent. Failure to get its weights
             // or run its model must not discard recognized words.
             voices = analyzeVoices(runtime, reader, {
               backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
-              signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers
+              signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers, priming:warming?.voice
             }, start).then(diarization => ({diarization}), speakerError => ({speakerError}));
           }
-          helper('features',{input:pcm.port2,output:input.port1});
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
           transfers.push(control.port1, input.port2);
         }
@@ -181,6 +279,8 @@ export class Transcriber {
   }
 
   close() {
+    this.#warming?.controller.abort();
+    this.#warming = null;
     for (const worker of this.#voiceWorkers) worker.terminate();
     this.#voiceWorkers.length = 0;
     for (const helper of this.#helpers) helper.terminate();

@@ -2,22 +2,7 @@ import init, { AudioFile, FeatureExtractor, Features } from './tinyasr.js';
 import { movieAudio } from './movie.js';
 import { movieTimeline, playbackPart } from './soundtrack.js';
 import { speakerFeed, voiceReader } from './voice-worker.js';
-
-// The codec reads small packets and may seek. Amortize page/worker round
-// trips with a single read-ahead window bounded to 512 KiB.
-export function readAhead(size, pull) {
-  let base = 0;
-  let cache = new Uint8Array();
-  return {
-    async read(start, end) {
-      if (start < base || end > base + cache.length) {
-        base = start;
-        cache = new Uint8Array(await pull(start, Math.min(size, start + 524288)));
-      }
-      return cache.subarray(start - base, end - base);
-    }
-  };
-}
+import { readAhead } from './read-ahead.js';
 
 export function source(port, size) {
   return readAhead(
@@ -36,7 +21,7 @@ async function openAudio({ wasm, file, size, movie }) {
   const metadata = await movieAudio(movie);
   const { stream } = metadata;
   const edits = movieTimeline(metadata);
-  const audio = await AudioFile.open(readAhead(stream.size, stream.read), stream.size);
+  const audio = await AudioFile.open(readAhead(stream.size, stream.read, true), stream.size);
   if (edits) audio.set_timeline(edits);
   return audio;
 }
@@ -54,10 +39,9 @@ export async function readVoices(data) {
 // Keep packet decoding and feature extraction off the WebGPU worker. Neither
 // helper holds the checkpoint. Buffers change owners at each handoff.
 export async function packets(data) {
-  const { control, output, diarization, playback } = data;
+  const { control, output } = data;
   const audio = await openAudio(data);
   output.postMessage({ type: 'open', duration: audio.duration });
-  const voices = diarization && speakerFeed(audio.duration);
   let demand = 0,
     busy = false;
   control.onmessage = async ({ data: n }) => {
@@ -67,18 +51,14 @@ export async function packets(data) {
     try {
       while (demand > 0) {
         const pcm = await audio.next_pcm();
-        const sent = voices && voices(pcm);
         if (!pcm) {
-          output.postMessage({ type: 'end', playback });
+          output.postMessage({ type: 'end' });
           audio.free();
           control.close();
-          await sent;
           return;
         }
-        const part = playback ? playbackPart(pcm) : undefined;
-        output.postMessage({ type: 'pcm', pcm, part }, [pcm.buffer]);
+        output.postMessage({ type: 'pcm', pcm }, [pcm.buffer]);
         demand--;
-        if (sent) await sent;
       }
       busy = false;
     } catch (e) {
@@ -88,19 +68,39 @@ export async function packets(data) {
   };
 }
 
-export async function features({ wasm, input, output }) {
+export async function features({ wasm, input, output, playback, diarization }) {
   await init({ module_or_path: wasm });
   const fbank = FeatureExtractor.create();
-  input.onmessage = ({ data }) => {
+  let voices;
+  // The codec can decode the next packet while this worker reads the
+  // previous window for all three consumers. Only features move on to
+  // the recognizer, so the speaker queue can retain the original PCM.
+  function extract(data) {
+    if (data.type === 'open' && diarization) voices = speakerFeed(data.duration);
+    if (data.type === 'end') {
+      output.postMessage({ type: 'end', playback });
+      return voices?.();
+    }
     if (data.type !== 'pcm') return output.postMessage(data);
+    const queued = voices?.(data.pcm);
+    const part = playback ? playbackPart(data.pcm) : undefined;
     const w = fbank.extract(data.pcm);
     const samples = w.samples,
       levels = w.take_levels(),
       frames = w.into_frames();
-    output.postMessage({ type: 'window', samples, levels, frames, part: data.part }, [
+    output.postMessage({ type: 'window', samples, levels, frames, part }, [
       levels.buffer,
       frames.buffer
     ]);
+    return queued;
+  }
+  // Preserve order and propagate backpressure to the four-window producer.
+  let pending = Promise.resolve();
+  input.onmessage = ({ data }) => {
+    pending = pending.then(() => extract(data)).catch(e => {
+      input.close();
+      output.postMessage({ type: 'error', message: e.message || String(e) });
+    });
   };
 }
 
@@ -122,13 +122,23 @@ export function stream({ control, input, waveform }) {
         control.postMessage(n);
       }
     }
+    function waitFor(count, budget) {
+      if (done || queue.length >= count) return;
+      return new Promise(resolve => {
+        let timer;
+        function finish() {
+          wake = undefined;
+          clearTimeout(timer);
+          resolve();
+        }
+        wake = () => { if (done || queue.length >= count) finish(); };
+        if (budget) timer = setTimeout(finish, budget);
+      });
+    }
     async function next_window() {
       if (done && !queue.length) return;
       prefetch(1);
-      if (!queue.length)
-        await new Promise(resolve => {
-          wake = resolve;
-        });
+      if (!queue.length) await waitFor(1);
       target--;
       const data = queue.shift();
       if (data.type === 'error') throw Error(data.message);
@@ -148,7 +158,7 @@ export function stream({ control, input, waveform }) {
     input.onmessage = ({ data }) => {
       if (data.type === 'open') {
         total = data.duration;
-        opened({ duration: data.duration, prefetch, next_window, free });
+        opened({ duration: data.duration, buffered:() => queue.length, prefetch, waitFor, next_window, free });
         return;
       }
       if (waveform && data.type === 'window') {
@@ -164,7 +174,6 @@ export function stream({ control, input, waveform }) {
       if (data.type !== 'window') done = true;
       else prefetch(0);
       wake?.();
-      wake = undefined;
     };
   });
 }

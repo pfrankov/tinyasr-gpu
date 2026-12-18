@@ -39,9 +39,8 @@ async function read(key, onlyKey) {
   });
 }
 
-// Store compressed bytes and update the LRU in one transaction. A cache hit
-// updates only the small usage record. Reads and writes are keyed by digest,
-// so a change of language or model revision cannot return another checkpoint.
+// Keep verified, ready-to-use bytes under the download's immutable digest.
+// Only the four speech slots need recency updates. Other groups own one key.
 async function update(key, operation, bytes, group) {
   const db = await open();
   return new Promise((resolve, reject) => {
@@ -50,6 +49,7 @@ async function update(key, operation, bytes, group) {
     const usage = tx.objectStore('usage');
     const order = usage.get(group);
     order.onsuccess = () => {
+      if (operation === 'touch' && order.result?.[0] === key) return;
       const recent = (order.result ?? []).filter(id => id !== key);
       if (operation === 'remove') weights.delete(key);
       else {
@@ -82,8 +82,8 @@ export async function forgetWeights(key, group) {
   if (!sessions.delete(key)) await update(key, 'remove', undefined, group);
 }
 
-// Called only after the first valid audio window, or by explicit prefetch.
-// No audio, path, or file name participates in the request.
+// Speculative warmup only reads saved weights. A download requires a
+// valid audio window or an explicit request to save the language.
 export async function loadModel(language, options = {}) {
   return loadWeights(modelFor(language), 'recent', unpack, options);
 }
@@ -95,11 +95,11 @@ async function verified(spec, bytes) {
 
 // Both speaker analysis and semantic search load a pair of raw files.
 // Each file owns a cache slot, regardless of download completion order.
-export function loadFiles(files, signal, onProgress) {
+export function loadFiles(files, signal, onProgress, { cachedOnly = false } = {}) {
   const received = files.map(() => 0);
   const total = files.reduce((n, file) => n + file.size, 0);
   return Promise.all(files.map((file, i) => loadWeights(file, file.name, verified, {
-    signal,
+    signal, cachedOnly,
     onProgress(data) {
       signal.throwIfAborted();
       if (data.cached) received[i] = file.size;
@@ -110,7 +110,7 @@ export function loadFiles(files, signal, onProgress) {
   })));
 }
 
-async function loadWeights(spec, group, verify, { signal, onProgress }) {
+async function loadWeights(spec, group, verify, { signal, onProgress, cachedOnly }) {
   const key = spec.gzipSha256 ?? spec.sha256;
   signal?.throwIfAborted();
   const local = sessions.has(key);
@@ -119,15 +119,24 @@ async function loadWeights(spec, group, verify, { signal, onProgress }) {
   if (cached) {
     onProgress?.({ type: 'verifying', cached: true });
     try {
-      const raw = await verify(spec, cached, signal);
-      if (!local) await update(key, 'touch', undefined, group).catch(() => {});
-      return raw;
+      // Upgrade a saved archive in place on its first use, even offline.
+      // All subsequent opens check the pinned SHA-256 of the unpacked bytes.
+      const archive = spec.gzipSize && cached.byteLength === spec.gzipSize;
+      const raw = archive ? await unpack(spec, cached, signal) : await verified(spec, cached);
+      signal?.throwIfAborted();
+      if (!local && group === 'recent') {
+        await update(key, archive ? 'save' : 'touch', raw, group).catch(() => {});
+      }
+      // A consumer can transfer its buffer into a worker. Keep session
+      // storage independent even when the browser denies IndexedDB.
+      return local ? raw.slice() : raw;
     } catch (error) {
       signal?.throwIfAborted();
       await forgetWeights(key, group).catch(() => {});
       throw error;
     }
   }
+  if (cachedOnly) return null;
   // Report the start of an actual request even if its first byte is slow.
   let percent = 0;
   onProgress?.({ type: 'download', loaded: 0, total: spec.gzipSize ?? spec.size });
@@ -144,10 +153,10 @@ async function loadWeights(spec, group, verify, { signal, onProgress }) {
     for (const item of catalog.models) sessions.delete(item.gzipSha256);
   }
   try {
-    await update(key, 'save', bytes, group);
+    await update(key, 'save', raw, group);
   } catch {
     // IndexedDB may be unavailable e.g. in private or file:// contexts.
-    sessions.set(key, bytes);
+    sessions.set(key, raw.slice());
   }
   return raw;
 }
