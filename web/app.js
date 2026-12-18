@@ -662,10 +662,10 @@ $('record').onclick = async () => {
   let finish;
   const finished=recordVoice(controller.signal,languageName(language.value),audio=>{
     clearTimeout(idleTimer);
-    preload('microphone');
     $('liveText').lang=locale(language.value);
     finish=liveTranscript(recognizer(),audio,{signal:controller.signal,...quality.options()},
       error=>message(error)===strings.network);
+    preload('microphone');
   });
   microphone={controller,finished};
   const take=await finished;

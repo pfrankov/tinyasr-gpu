@@ -278,6 +278,8 @@ In the five-minute CPU run the result view showed confirmed paragraphs at 26 ms.
 
 Live processing trades more computation for earlier feedback. The displayed ASR time includes active work on provisional phrases. It excludes pauses, waiting for audio and downloads. A cold start or a slow device can leave a backlog when recording ends. [Run the microphone checks](benchmarks.md#live-microphone) to measure those effects on another machine.
 
+The browser now requests the speech and speaker weights while loading WebAssembly. In a controlled test, we delayed each WASM and model response by 1.5 seconds in fresh Chrome profiles. With the Russian fixture the median time from capture to first text went from 3.817 s at `4bd3a9d` to 2.211 s across three pairs. This measures overlapping delays. Real first-use latency depends on the connection. The [control test](../tests/microphone-controls.mjs) holds the WASM response until it has checked all five English model requests.
+
 - [Two speakers](../tests/microphone-live.mjs) checks both labels before Stop, scrolling up and following the newest phrase, timestamped TXT parity with the downloaded WAV and worker release after cancellation.
 - [Real-time input](../tests/microphone.mjs) ran for five minutes in Chrome. The speech and speaker engines remained active during capture. With the page offline from 75 seconds onward, the resulting 300.112-second WAV still supported transcription, search, export and a second pass.
 - [Live SDK](../tests/live-sdk.mjs) feeds the packaged module in stages up to 100.25 seconds. It checks draft replacement, exact segment and speaker parity, word scores, voice worker failure and cancellation. Finishing after a flush with unchanged audio required no new speaker observations.

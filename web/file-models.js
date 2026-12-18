@@ -31,7 +31,7 @@ export async function prepareFileModels(code, signal, {missing, onSpeech, onProg
   const files = filesFor(code);
   if (searchOnly) {
     // Live inference owns speech and voice weights from the first frame.
-    return Promise.all(files.slice(1+voiceModels.length).map(file=>
+    return Promise.allSettled(files.slice(1+voiceModels.length).map(file=>
       prepareWeight(file,{signal,missing:missing?.has(file.url)})));
   }
   const lead = onSpeech && (!missing || missing.has(files[0].url)) ? speechLead(signal) : null;

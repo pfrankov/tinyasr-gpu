@@ -14,12 +14,27 @@ export async function checkMicrophone(browser,url) {
   p.setDefaultTimeout(10000);
   const expected=[spec('en').url,...voiceUrls,...searchModelFor('en').files.map(f=>f.url)].sort();
   const requests=[],errors=[];
+  // A slow WASM download must not delay any of the model requests once
+  // permission is granted. The standalone HTML already embeds the runtime.
+  const runtime=Promise.withResolvers();
+  if (url.startsWith('http')) await p.route(new URL('./tinyasr_bg.wasm',url).href,async route=>{
+    await runtime.promise;
+    await route.continue();
+  },{times:1});
   p.on('pageerror',e=>errors.push(e.message));
-  await p.route('https://**/*',r=>{
+  const pendingModels=Promise.withResolvers();
+  await p.route('https://**/*',async r=>{
     requests.push(r.request().url());
-    return r.abort('internetdisconnected');
+    await pendingModels.promise;
+    await r.abort('internetdisconnected').catch(()=>{});
   });
   await p.addInitScript(()=>{
+    const send=window.fetch;
+    window.modelSignals=[];
+    window.fetch=(url,options)=>{
+      if (String(url).startsWith('https://')) modelSignals.push(options.signal);
+      return send(url,options);
+    };
     const paint=CanvasRenderingContext2D.prototype.putImageData;
     window.draws=0;
     CanvasRenderingContext2D.prototype.putImageData=function(...args){
@@ -99,7 +114,9 @@ export async function checkMicrophone(browser,url) {
   assert.ok(await el('language').isDisabled() && await el('backend').isDisabled());
   await el('recordTime').filter({hasText:'00:01'}).waitFor();
   const initialDraws=await p.evaluate(()=>draws);
+  runtime.resolve();
   assert.deepEqual(requests.slice().sort(),expected);
+  assert.equal(await p.evaluate(()=>modelSignals.filter(signal=>!signal.aborted).length),expected.length);
   await el('pauseRecording').click({timeout:1500});
   assert.equal(await el('recordStatus').innerText(),'Paused');
   assert.equal(await p.evaluate(()=>prompts.at(-1).track.enabled),false);
@@ -129,6 +146,8 @@ export async function checkMicrophone(browser,url) {
   assert.equal(await p.evaluate(()=>prompts.at(-1).track.readyState),'live');
   await el('cancelRecording').click();
   await idle('record');
+  await p.waitForFunction(()=>modelSignals.every(signal=>signal.aborted),null,{timeout:3000});
+  pendingModels.resolve();
   assert.equal(await p.evaluate(()=>prompts.at(-1).track.readyState),'ended');
   await p.waitForFunction(n=>draws>n+1,await p.evaluate(()=>draws));
   assert.ok(await el('problem').isHidden());

@@ -45,7 +45,9 @@ export async function prepareSpeakerModels({ signal, onProgress } = {}) {
 
 // The joint pipeline uses the feature worker as coordinator. A standalone
 // diarize call owns a reader but uses exactly the same model and grid code.
-export async function analyzeVoices(runtime, reader, { backend, limit, signal, onProgress, pool, priming }, start) {
+export async function analyzeVoices(runtime, reader, {
+  backend, limit, signal, onProgress, pool, priming, speakerWeights
+}, start) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const workers = pool ?? [];
@@ -64,7 +66,7 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
         controller.signal.throwIfAborted();
         const ports = [];
         const cpuLanes = windows ? Math.max(1, Math.min(limit, Math.floor(windows / 3))) : 1;
-        let loading;
+        let loading = speakerWeights;
         async function startLane(index, requested, transfer) {
           const fresh = !workers[index];
           controller.signal.throwIfAborted();

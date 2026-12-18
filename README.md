@@ -26,7 +26,7 @@ When you drag in a file, open the file picker or start recording, the app downlo
 
 Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). Words appear as you speak. The last phrase and speaker labels can change as the browser hears more context. A single speaker stays unlabeled. Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
 
-Pause and resume as needed. **Finish recording** releases the microphone, completes the last phrase and finalizes the speaker groups. Playback, word review, search, **Improve** and TXT export work just as they do for uploaded audio. On first use the browser downloads the models while it records. If they are still loading when you finish, processing continues from the buffered audio.
+Pause and resume as needed. **Finish recording** releases the microphone, completes the last phrase and finalizes the speaker groups. Playback, word review, search, **Improve** and TXT export work just as they do for uploaded audio. On first use the browser downloads the models while it records. If they are still loading when you finish, processing continues from the buffered audio. To have the models ready before a meeting, choose **Download now** for the language you plan to use.
 
 Use the download icon next to the title to keep the original WAV, including if transcription fails. **Cancel** discards the take. If the system interrupts the audio stream, the app stops and keeps the audio it has already received. Download the file before leaving the result. The app keeps no recording library.
 

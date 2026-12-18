@@ -191,6 +191,16 @@ export class Transcriber {
       // Blob.arrayBuffer() cannot be interrupted. A slow four-byte format
       // probe must not hold up cancellation or launch a worker after it.
       const cancelled = new Promise((_, reject) => { this.#active.reject = reject; });
+      // Live input has a known format. Download models while the runtime
+      // compiles. Each worker still consumes its own bytes or load error, even
+      // when the request settles before the worker starts listening.
+      let speechWeights, speakerWeights;
+      if (live && !warming) {
+        if (!this.#worker) speechWeights = loadModel(this.#language, {signal:controller.signal, onProgress});
+        if (diarization && !this.#voiceWorkers.length)
+          speakerWeights = loadFiles(voiceModels, controller.signal, onSpeakerProgress);
+        void Promise.allSettled([speechWeights, speakerWeights]);
+      }
       const [runtime, movie] = await Promise.race([
         // An unsuccessful speculative start leaves no speech worker.
         // Validate the selected file and use the ordinary load in that case.
@@ -265,9 +275,9 @@ export class Transcriber {
           try {
             let block;
             if (weights) {
-              const bytes = await loadModel(this.#language, {
+              const bytes = await (!cachedOnly && speechWeights ? speechWeights : loadModel(this.#language, {
                 signal:controller.signal, cachedOnly, onProgress:cachedOnly ? undefined : onProgress
-              });
+              }));
               block = bytes?.buffer;
             } else block = await file.slice(start, end).arrayBuffer();
             controller.signal.throwIfAborted();
@@ -321,7 +331,8 @@ export class Transcriber {
           // A missing speaker model must not discard recognized words.
           voices = analyzeVoices(runtime, reader, {
             backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
-            signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers, priming:warming?.voice
+            signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers,
+            priming:warming?.voice, speakerWeights
           }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
         }
         worker.postMessage({
