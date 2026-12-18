@@ -29,14 +29,14 @@ async function setup(code, blocked = false) {
   await page.evaluate(async()=>{
     window.reader = await import('./reader.js');
     const {showResult} = await import('./display.js');
-    window.start = lines=>{
+    window.start = (lines,backend)=>{
       showResult(true);
       document.getElementById('waiting').hidden = true;
       reader.resetReader();
       window.parts = [];
       window.add = text=>{
         const start = parts.length * 10;
-        const part = {text,start,end:start+10,words:[]};
+        const part = {text,start,end:start+10,words:[],backend};
         parts.push(part);
         reader.addWindow(part);
       };
@@ -209,6 +209,61 @@ try {
   ],()=>{}));
   assert.equal(await el('counter').textContent(),'3 / 3');
   assert.equal(await active.innerText(),'00:20');
+  // Finish while the model is still opening. The last incomplete batch
+  // must be indexed even if the previous acknowledgement arrives later.
+  await query.blur();
+  await page.evaluate(lines=>{
+    window.indexed.length = 0;
+    start(lines,'WebGPU');
+    reader.finishReader(lines.length*10);
+  },Array.from({length:73},(_,i)=>docs[i===1 ? 1 : 0]));
+  await page.waitForFunction(()=>indexed.length>=4);
+  assert.deepEqual(await page.evaluate(()=>indexed),[[0,24,[]],[24,24,[]],[48,24,[]],[72,1,[]]]);
+  assert.equal(await query.inputValue(),'');
+  assert.equal(await el('counter').textContent(),'');
+  await page.evaluate(text=>{
+    for(let i=0;i<24;i++)add(text);
+    const input=document.getElementById('query');
+    input.value='экономия средств';
+    input.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste'}));
+  },docs[0]);
+  await done();
+  assert.equal(await active.innerText(),'00:10');
+  assert.equal(requests,settled);
+  // Spare the CPU when the recognizer switches away from the GPU.
+  // The page can post the initial batch before Playwright observes creation.
+  // Listen before resetting the previous document and track this exact worker.
+  const [background] = await Promise.all([
+    page.waitForEvent('worker',{timeout:5000}),
+    page.evaluate(text=>start(Array(9).fill(text),'WebGPU'),docs[0])
+  ]);
+  await page.waitForFunction(()=>indexed.at(-1)[1]===9);
+  const cancelled = background.waitForEvent('close',{timeout:5000});
+  await page.evaluate(text=>reader.addWindow({start:90,end:100,words:[],text,backend:'CPU'}),docs[1]);
+  await cancelled;
+  assert.equal(page.workers().length,0);
+  await query.fill('экономия средств');
+  await done();
+  assert.equal(await active.innerText(),'01:30');
+  // Only the first 512 paragraphs are speculative. Explicit search covers
+  // a unique semantic match beyond the limit, without redoing the prefix.
+  await query.blur();
+  await page.evaluate(([a,b])=>{
+    window.indexed.length = 0;
+    start([...Array(521).fill(a),b],'WebGPU');
+    reader.finishReader(5220);
+  },docs);
+  await page.waitForFunction(()=>indexed.some(([from,n])=>from+n>=512));
+  assert.deepEqual(await page.evaluate(()=>indexed.at(-1)),[504,8,[]]);
+  await query.fill('экономия средств');
+  await done();
+  assert.deepEqual(await page.evaluate(()=>indexed.at(-1)),[512,10,[]]);
+  assert.equal(await active.getAttribute('datetime'),'PT5210S');
+  assert.equal(requests,settled);
+  const closed = page.workers()[0].waitForEvent('close',{timeout:5000});
+  await page.evaluate(()=>reader.resetReader());
+  await closed;
+  assert.equal(page.workers().length,0);
   await page.close();
 
   // English interface, German recording, persistent storage denied.

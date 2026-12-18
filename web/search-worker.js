@@ -15,5 +15,6 @@ self.onmessage = ({data}) => {
   } else {
     for (const text of paragraphs) vectors.push(model.encode(text));
   }
+  if (term === undefined) return self.postMessage({indexed:true});
   self.postMessage({ rows: relatedRows(vectors, model.encode(term), new Set(excluded), model.alignment) });
 };

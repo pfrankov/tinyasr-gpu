@@ -42,7 +42,14 @@ impl Recognizer {
     /// "auto" is the only mode allowed to switch backends. Explicit requests
     /// must fail visibly if that device is missing, including in benchmarks.
     pub async fn load(bytes: &[u8], language: &str, backend: &str) -> Result<Self, String> {
-        let (encoder, decoder) = Encoder::load(bytes, language, backend).await?;
+        let (encoder, decoder) = Encoder::load(
+            bytes,
+            language,
+            backend,
+            #[cfg(feature = "gpu")]
+            None,
+        )
+        .await?;
         Ok(Self {
             encoder,
             decoder,
@@ -84,7 +91,12 @@ impl Recognizer {
 }
 
 impl Encoder {
-    async fn load(bytes: &[u8], language: &str, backend: &str) -> Result<(Self, Decoder), String> {
+    async fn load(
+        bytes: &[u8],
+        language: &str,
+        backend: &str,
+        #[cfg(feature = "gpu")] startup: Option<Result<gpu::Program, String>>,
+    ) -> Result<(Self, Decoder), String> {
         let (weights, decoder) = Weights::load(bytes, language).await?;
         let template = Plan::new(&weights.index, weights::MAX_TIME * 2);
         let mut fallback = None;
@@ -92,7 +104,7 @@ impl Encoder {
         let gpu = if backend == "cpu" {
             None
         } else {
-            match gpu::bounded(gpu::Gpu::new(&weights, &template, backend)).await {
+            match gpu::bounded(gpu::Gpu::new(&weights, &template, backend, startup)).await {
                 Ok(gpu) => Some(gpu),
                 Err(e) if backend == "auto" => {
                     fallback = Some(e);

@@ -48,6 +48,64 @@ try {
   await page.locator('#again').click();
   assert.deepEqual(traffic,[]);
 
+  // Scheduling must see chunks smaller than one percent even while the
+  // UI rounds them to zero. Abort mid-gzip and verify nothing was saved.
+  const progress=await page.evaluate(async prefix=>{
+    const {modelFor,prepareWeight}=await import('./models.js');
+    const controller=new AbortController();
+    const bytes=[],events=[];
+    const request=window.fetch;
+    const chunks=new Uint8Array(prefix);
+    window.fetch=()=>new Response(new ReadableStream({
+      start(out){for(let i=0;i<3;i++)out.enqueue(chunks.subarray(i*8192,(i+1)*8192));}
+    }));
+    try {
+      await prepareWeight(modelFor('ru'),{
+        signal:controller.signal,missing:true,onProgress:data=>events.push(data.loaded),
+        headStart:{progress(n){bytes.push(n);if(bytes.length===3)controller.abort();}}
+      });
+    } catch(error) {
+      return {bytes,events,error:error.name};
+    } finally {window.fetch=request;}
+  },Array.from((await archive(ru)).subarray(0,24576)));
+  assert.deepEqual(progress,{bytes:[8192,16384,24576],events:[0],error:'AbortError'});
+  assert.equal(await state(page),'missing');
+
+  // A real query takes over a background read immediately, even while
+  // speech has the network preference. The two clients share one fetch.
+  const promoted=await page.evaluate(async()=>{
+    const {prepareWeight,loadFiles,forgetWeights}=await import('./models.js');
+    const data=new Uint8Array(128*1024+1);
+    const hash=await crypto.subtle.digest('SHA-256',data);
+    const file={name:'search-test',size:data.length,url:'/local-test',
+      sha256:Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')};
+    const gate=Promise.withResolvers(),reading=Promise.withResolvers();
+    const {signal}=new AbortController();
+    let calls=0,promotions=0;
+    const request=window.fetch;
+    window.fetch=()=>{
+      calls++;
+      return new Response(new ReadableStream({start(c){
+        c.enqueue(data.subarray(0,-1));
+        c.enqueue(data.subarray(-1));
+        c.close();
+      }}));
+    };
+    try {
+      const save=prepareWeight(file,{missing:true,signal,
+        headStart:{promise:gate.promise,onDemand(){promotions++;gate.resolve();}},
+        onProgress(e){if(e.loaded)reading.resolve();}});
+      await reading.promise;
+      const result=loadFiles([file],signal);
+      // Also unblock a broken implementation so the assertion reports it.
+      gate.resolve();
+      const [[copy]]=await Promise.all([result,save]);
+      await forgetWeights(file.sha256,file.name);
+      return [calls,promotions,copy.byteLength];
+    } finally {window.fetch=request;}
+  });
+  assert.deepEqual(promoted,[1,1,128*1024+1]);
+
   // An offline first attempt must fail clearly, and remain retryable.
   await stubSpeakers(page);
   const searchUrls = await stubSearch(page,'ru');

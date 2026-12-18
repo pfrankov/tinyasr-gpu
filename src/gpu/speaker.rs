@@ -131,28 +131,45 @@ fn batch(plan: &Plan<Op>, count: usize) -> Batch {
     }
 }
 
-impl Gpu {
-    pub async fn speaker(weights: &[f32], preference: &str) -> Result<Self, String> {
-        Self::create(
+impl Program {
+    pub async fn speaker(preference: &str) -> Result<Self, String> {
+        Self::compile(
             preference,
             w::Features::TIMESTAMP_QUERY,
             "Speaker analysis",
             include_str!("../speaker.wgsl"),
-            bytemuck::cast_slice(weights),
-            |device| Program {
-                capacity: 1,
-                slots: MAX_STEPS,
-                kernels: KERNELS
+            |device| {
+                KERNELS
                     .into_iter()
                     .filter(|&k| {
                         k != "recurrent4"
                             || device.features().contains(w::Features::TIMESTAMP_QUERY)
                     })
-                    .collect(),
-                output_bytes: MAX_CLIPS * FRAMES * 8 * 4 + tune::BYTES as usize,
+                    .collect()
             },
         )
         .await
+    }
+}
+
+impl Gpu {
+    pub async fn speaker(
+        weights: &[f32],
+        preference: &str,
+        startup: Option<Result<Program, String>>,
+    ) -> Result<Self, String> {
+        let program = match startup {
+            Some(ready) => ready?,
+            None => Program::speaker(preference).await?,
+        };
+        program
+            .upload(
+                bytemuck::cast_slice(weights),
+                1,
+                MAX_STEPS,
+                MAX_CLIPS * FRAMES * 8 * 4 + tune::BYTES as usize,
+            )
+            .await
     }
     pub fn speaker_limit(&self, plan: &Plan<Op>) -> usize {
         let bytes = self.device.limits().max_storage_buffer_binding_size as usize;

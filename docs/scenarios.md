@@ -27,6 +27,9 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Drag one file onto the header or transcript, then across nested controls. Repeat with Amharic selected. | Loading starts on entry before the drop. Each file has one request. Amharic needs only the speech package and two speaker models. |
 | Cancel the picker, leave the page during a drag or change the recording language. | Unused requests stop. Completed, verified files remain saved. The page reports the remaining download size. |
 | Choose a file while the downloads are pending, then release only the speech package. | Speech recognition reuses the running download. Text and exact matching work before the speaker and search files arrive. Each feature becomes available independently. |
+| Hold every model response while opening a valid file on WebGPU, then click the logo. | Both speech and speaker shaders can compile before any weights arrive. No unverified data reaches either engine. Home closes all workers. |
+| With no GPU, hold the speech response during a long recording in Auto mode. | The decoder reads the opening window and at most 16 more. Cancelling releases the workers. |
+| Throttle speech or stop it mid-transfer. | The other readers resume if speech gains no bandwidth or stops making progress. A complete speech archive must pass both size and SHA-256 checks before use. |
 | Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one speech package and the two speaker models. Only missing search files for the selected language contribute to the download size. |
 | Prepare French, then select German. | Both languages use one `fr-de` package and the same speaker models. German uses its own vocabulary slot. |
 | Switch between simplified and traditional Chinese, then switch between Japanese scripts. | Each language shares one package across its scripts. The selected script reaches the engine. |
@@ -71,6 +74,8 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Search the English sample for `night`. Press Enter and Shift+Enter, then enter `[.*?]`. | One counter tracks all results in playback order. Punctuation is literal. The playhead stays in place. |
 | Search the Russian sample for `мебель` and press Enter. | The same field visits 04:41 and 07:21. A paragraph containing a literal match has no additional similarity entry. |
 | Focus the empty search field with an incomplete cache, then paste a multiword query. | Focus downloads no weights. Pasting starts a single lookup immediately and literal hits remain usable while the model loads. |
+| Transcribe on WebGPU with saved search files and leave the field empty. Finish partway through a batch. | A background worker starts after eight paragraphs, handles at most 24 at a time and includes the last partial batch. A switch to CPU stops unused background work. |
+| Search for a related phrase found only in paragraph 522. | Background indexing stops after 512 paragraphs. The query reuses the prefix and finds the later match. |
 | Repeat a search after speaker labels split a paragraph. | The index reuses unaffected rows. All hits remain in playback order and the selected passage stays in view. |
 | Enter `девочка осталась сиротой` in the Russian sample or `crying girl` in the English one. Resize to phone width. | The highlighted passage stays visible at 57:56 or 12:38, respectively. Clicking the timestamp seeks there. The query is absent from the recording. |
 | Delay the first search download, type another query and wait for more transcript rows. | Exact matches work immediately. Results apply only to the latest query. New paragraphs extend the index without delaying results for earlier text. |

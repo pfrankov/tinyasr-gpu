@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
-import { check, readExact, unpack } from '../web/weights.js';
+import { check, inflateSpeech, readExact, unpack } from '../web/weights.js';
 import { catalog, spec } from './pinned.mjs';
 import { languageNames, locale } from '../web/languages.js';
 
@@ -78,4 +78,41 @@ test('aborting a blocked model read cancels the source and ignores queued progre
   assert.ok(cancelled);
   await assert.rejects(waiting, {name:'AbortError'});
   assert.ok(!stalled.locked);
+});
+
+test('a streamed speech package must match both digests and both sizes', async () => {
+  const bytes = new TextEncoder().encode('approved '.repeat(1024));
+  const gz = gzipSync(bytes);
+  const digest = data => createHash('sha256').update(data).digest('hex');
+  const model = {size:bytes.length,sha256:digest(bytes),gzipSize:gz.length,gzipSha256:digest(gz)};
+  const chunks = [], input = stream(gz.subarray(0,3),gz.subarray(3,19),gz.subarray(19));
+  assert.deepEqual(await inflateSpeech(model,input,undefined,n=>chunks.push(n)),bytes);
+  assert.deepEqual(chunks,[3,19,gz.length]);
+  const modified = gz.slice().map((b,i)=>i===4 ? b^1 : b); // mtime differs, payload intact
+  await assert.rejects(inflateSpeech(model,stream(modified)),/SHA-256/);
+  await assert.rejects(inflateSpeech({...model,sha256:'0'.repeat(64)},stream(gz)),/SHA-256/);
+  for (const spec of [{size:1},{size:bytes.length+1},{gzipSize:gz.length-1},{gzipSize:gz.length+1}]) {
+    await assert.rejects(inflateSpeech({...model,...spec},stream(gz)),/model response/);
+  }
+  await assert.rejects(inflateSpeech(model,stream(gz.subarray(0,-1))),/model response/);
+  const failure = new TypeError('Network connection closed');
+  const interrupted = new ReadableStream({start(c) {c.error(failure);}});
+  await assert.rejects(inflateSpeech(model,interrupted),err=>err===failure);
+});
+
+test('cancellation releases an inflating stream and a paused background read', async () => {
+  for (const speech of [false,true]) {
+    const abort = new AbortController(), started = Promise.withResolvers(), closed = Promise.withResolvers();
+    const chunk = speech ? gzipSync('model').subarray(0,5) : new Uint8Array(128*1024);
+    const body = new ReadableStream({
+      start(c) { c.enqueue(chunk); },
+      cancel() { closed.resolve(); }
+    });
+    const task = speech ? inflateSpeech({size:5,gzipSize:25},body,abort.signal,started.resolve) :
+      readExact(body,chunk.length+1,abort.signal,started.resolve,new Promise(()=>{}));
+    await started.promise;
+    abort.abort();
+    await assert.rejects(task,{name:'AbortError'});
+    await closed.promise;
+  }
 });

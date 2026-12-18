@@ -18,16 +18,43 @@ use wasm_bindgen::prelude::*;
 pub struct SpeakerEngine(VoiceEngine);
 
 #[wasm_bindgen]
+pub struct PreparedSpeakers {
+    backend: String,
+    #[cfg(feature = "gpu")]
+    program: Result<crate::gpu::Program, String>,
+}
+
+#[wasm_bindgen]
 impl SpeakerEngine {
+    pub async fn prepare_gpu(backend: String) -> PreparedSpeakers {
+        #[cfg(feature = "gpu")]
+        let program = crate::gpu::bounded(crate::gpu::Program::speaker(&backend)).await;
+        PreparedSpeakers {
+            backend,
+            #[cfg(feature = "gpu")]
+            program,
+        }
+    }
+
     pub async fn load(
         segmentation: Vec<u8>,
         embedding: Vec<u8>,
         backend: String,
+        prepared: Option<PreparedSpeakers>,
     ) -> Result<Self, JsError> {
-        VoiceEngine::new(&segmentation, &embedding, &backend)
-            .await
-            .map(Self)
-            .map_err(|e| JsError::new(&e))
+        if prepared.as_ref().is_some_and(|p| p.backend != backend) {
+            return Err(JsError::new("Mismatched speaker backend"));
+        }
+        VoiceEngine::new(
+            &segmentation,
+            &embedding,
+            &backend,
+            #[cfg(feature = "gpu")]
+            prepared.map(|p| p.program),
+        )
+        .await
+        .map(Self)
+        .map_err(|e| JsError::new(&e))
     }
     #[wasm_bindgen(getter)]
     pub fn backend(&self) -> String {
@@ -63,6 +90,24 @@ impl SpeakerWindows {
     }
     pub fn into_vectors(self) -> Vec<f32> {
         self.0.vectors
+    }
+}
+
+#[wasm_bindgen]
+pub struct PreparedSpeech {
+    backend: String,
+    #[cfg(feature = "gpu")]
+    program: Result<crate::gpu::Program, String>,
+}
+
+#[wasm_bindgen]
+impl PreparedSpeech {
+    #[wasm_bindgen(getter)]
+    pub fn available(&self) -> bool {
+        #[cfg(feature = "gpu")]
+        return self.program.is_ok();
+        #[cfg(not(feature = "gpu"))]
+        false
     }
 }
 
@@ -158,20 +203,42 @@ pub struct Segment {
 
 #[wasm_bindgen]
 impl TinyASR {
+    // A failed attempt is consumed by the usual backend selection logic.
+    // Auto can use the CPU. A strict WebGPU request reports the error.
+    pub async fn prepare_gpu(backend: String) -> PreparedSpeech {
+        #[cfg(feature = "gpu")]
+        let program = crate::gpu::bounded(crate::gpu::Program::speech(&backend, None)).await;
+        PreparedSpeech {
+            backend,
+            #[cfg(feature = "gpu")]
+            program,
+        }
+    }
+
     pub async fn load(
         model: Vec<u8>,
         language: String,
         backend: String,
+        prepared: Option<PreparedSpeech>,
     ) -> Result<TinyASR, JsError> {
-        Encoder::load(&model, &language, &backend)
-            .await
-            .map(|(encoder, decoder)| Self {
-                encoder,
-                decoder: Some(decoder),
-                #[cfg(feature = "gpu")]
-                pending: Vec::new(),
-            })
-            .map_err(|e| JsError::new(&e))
+        if prepared.as_ref().is_some_and(|p| p.backend != backend) {
+            return Err(JsError::new("Mismatched speech backend"));
+        }
+        Encoder::load(
+            &model,
+            &language,
+            &backend,
+            #[cfg(feature = "gpu")]
+            prepared.map(|p| p.program),
+        )
+        .await
+        .map(|(encoder, decoder)| Self {
+            encoder,
+            decoder: Some(decoder),
+            #[cfg(feature = "gpu")]
+            pending: Vec::new(),
+        })
+        .map_err(|e| JsError::new(&e))
     }
 
     #[wasm_bindgen(getter)]

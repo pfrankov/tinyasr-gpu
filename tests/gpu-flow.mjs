@@ -13,6 +13,53 @@ const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['-
 const source=await readFile('dist/worker.js','utf8');
 const delay=350;
 
+// The devices and fixed shader modules do not depend on checkpoint bytes.
+// Keep all model responses pending and cancel while the page waits for them.
+async function prepareDuringDownload() {
+  const page = await browser.newPage({locale:'ru-RU'});
+  const errors = [], gate = Promise.withResolvers();
+  page.on('pageerror',error=>errors.push(error.message));
+  try {
+    await page.route(/^https:\/\//,async route=>{
+      await gate.promise;
+      await route.abort().catch(()=>{});
+    });
+    await page.route(url+'worker.js',route=>route.fulfill({
+      contentType:'text/javascript',
+      body:`{
+        const channel = new BroadcastChannel('compiled');
+        const compile = GPUDevice.prototype.createShaderModule;
+        GPUDevice.prototype.createShaderModule = function(descriptor) {
+          const shader = compile.call(this,descriptor);
+          channel.postMessage(descriptor.label);
+          return shader;
+        };
+      }\n`+source
+    }));
+    await page.goto(url);
+    await page.evaluate(()=>{
+      window.compiled = [];
+      window.programs = new BroadcastChannel('compiled');
+      programs.onmessage = ({data})=>compiled.push(data);
+    });
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'),page.locator('#browse').click()]);
+    await picker.setFiles('tests/fixtures/ru.wav');
+    await page.waitForFunction(()=>compiled.includes('TinyASR encoder') && compiled.includes('Speaker analysis'));
+    assert.equal(await page.locator('#text p').count(),0);
+    assert.ok(await page.locator('#transfer').isVisible());
+    const closed = page.workers().map(worker=>worker.waitForEvent('close',{timeout:5000}));
+    await page.locator('#home').click();
+    await Promise.all(closed);
+    assert.equal(page.workers().length,0);
+    assert.deepEqual(errors,[]);
+    console.log('Speech and speaker shaders started before either model arrived and released on Home.');
+  } finally {
+    gate.resolve();
+    await page.unrouteAll({behavior:'wait'});
+    await page.close();
+  }
+}
+
 function limitDevice() {
   Object.defineProperties(navigator,{
     hardwareConcurrency:{value:4},
@@ -94,6 +141,17 @@ async function verify(limited) {
   assert.ok(batches>1 && batches<log.events.length/2);
   if(limited) assert.equal(batches,2+Math.ceil((log.events.length-9)/16));
   assert.equal(await page.locator('#factor').textContent(),processingRate(log.duration,log.computeMs,'ru'));
+  if (!limited) {
+    await page.locator('#again').click();
+    await page.evaluate(()=>{window.measurement=null;});
+    await page.locator('#example').click();
+    await waitForResult(page,{timeout:180000});
+    const warm=await page.evaluate(()=>window.measurement);
+    assert.equal(warm.backend,'WebGPU');
+    assert.deepEqual(warm.digest,log.digest,'Reusing the GPU decoder changed the timed transcript');
+    assert.equal(warm.events[0].processed,warm.events[0].end);
+    assert.equal(warm.events[1].processed,warm.events[8].end);
+  }
   assert.deepEqual(faults,[]);
   console.log('Hour on WebGPU, batched progress, setup fences and displayed multiplier passed',batches);
   await page.close();
@@ -101,6 +159,7 @@ async function verify(limited) {
 }
 
 try {
+  await prepareDuringDownload();
   const digest=await verify(false);
   assert.deepEqual(await verify(true),digest,'Device limits changed the transcript or timing');
 } finally {

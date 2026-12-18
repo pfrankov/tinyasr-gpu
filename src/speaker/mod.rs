@@ -92,10 +92,15 @@ mod tests {
             .map(|&v| f32::from_le_bytes(v))
             .collect::<Vec<_>>();
         pollster::block_on(async {
-            let mut engine =
-                analysis::Engine::new(&read("segment.onnx"), &read("voice.onnx"), &backend)
-                    .await
-                    .unwrap();
+            let mut engine = analysis::Engine::new(
+                &read("segment.onnx"),
+                &read("voice.onnx"),
+                &backend,
+                #[cfg(feature = "gpu")]
+                None,
+            )
+            .await
+            .unwrap();
             assert!(engine.fallback.is_none());
             assert_eq!(engine.backend() == "CPU", backend == "cpu");
             assert!(engine.capacity() > 0);
@@ -157,7 +162,7 @@ mod tests {
         let mut scratch = cpu::Scratch::default();
         #[cfg(feature = "gpu")]
         let mut gpu = std::env::var("SPEAKER_GPU").ok().map(|backend| {
-            pollster::block_on(crate::gpu::Gpu::speaker(&models.weights, &backend)).unwrap()
+            pollster::block_on(crate::gpu::Gpu::speaker(&models.weights, &backend, None)).unwrap()
         });
         for (plan, input, gold) in [
             (&models.segment, x, "scores.f32"),

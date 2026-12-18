@@ -15,6 +15,38 @@ async function rows(key, prefix = 'diarization') {
   });
 }
 
+test('file startup pairs cover fresh and saved weights with identical timed speaker text', async () => {
+  const pairs = new Map(), digests = new Map(), browsers = new Map();
+  for (const r of await rows('runs','startup')) {
+    assert.ok(['win32','darwin'].includes(r.platform));
+    assert.ok(['ru','en'].includes(r.code));
+    assert.ok(['empty','saved'].includes(r.cache));
+    assert.match(r.hash,/^[a-f0-9]{64}$/);
+    if (digests.has(r.code)) assert.equal(r.hash,digests.get(r.code));
+    digests.set(r.code,r.hash);
+    if (browsers.has(r.platform)) assert.equal(r.browser,browsers.get(r.platform));
+    browsers.set(r.platform,r.browser);
+    assert.equal(+r.paragraphs,r.code==='ru'?277:274);
+    assert.equal(r.hit,r.code==='ru'?'57:56':'12:38');
+    assert.equal(+r.requests,r.cache==='empty'?5:0);
+    assert.ok(+r.firstMs>0 && +r.firstMs<=+r.textMs && +r.textMs<=+r.readyMs && +r.searchMs>0);
+    assert.ok(Math.abs(+r.selectionMs + +r.readyMs - +r.wallMs)<0.2);
+    const key=[r.platform,r.code,r.leadMs,r.mbps,r.pair].join('/');
+    const runs=pairs.get(key)??[];
+    runs.push(r.site+'-'+r.cache);
+    pairs.set(key,runs);
+  }
+  for (const os of ['win32','darwin']) {
+    for (const [profile,n] of [['ru/3000/100',4],['ru/0/100',4],['en/3000/100',2],['ru/3000/40',2],['ru/3000/1000',4]]) {
+      for (let i=1;i<=n;i++) {
+        const order=['baseline-empty','baseline-saved','candidate-empty','candidate-saved'];
+        assert.deepEqual(pairs.get([os,profile,i].join('/')),i%2?order:order.slice(2).concat(order.slice(0,2)));
+      }
+    }
+  }
+  assert.equal(pairs.size,32);
+});
+
 test('each browser comparison preserves the transcript, timing, turns and exported text', async () => {
   const builds = new Map(), recordings = new Map(), groups = new Map();
   for (const r of await rows('runs','web')) {

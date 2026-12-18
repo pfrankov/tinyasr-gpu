@@ -68,17 +68,21 @@ async function example(options, expectedDevice) {
   } finally {await page.close();}
 }
 
-async function repeated(page, backend, count) {
+async function repeated(page, backend, count, warm = false) {
   await page.evaluate(() => {
     if (document.getElementById('fixture')) return;
     const fixture = document.createElement('input');
     fixture.type='file'; fixture.id='fixture'; fixture.hidden=true; document.body.append(fixture);
   });
   await page.locator('#fixture').setInputFiles('tests/fixtures/ru.wav');
-  return page.evaluate(async ({backend,count})=>{
-    const {Transcriber}=await import('./transcriber.js');
+  return page.evaluate(async ({backend,count,warm})=>{
+    const {Transcriber,prepareModel}=await import('./transcriber.js');
     const model=new Transcriber({backend,cpuWorkers:2});
     try {
+      if (warm) {
+        await prepareModel('ru');
+        if (!await model.warmup()) throw Error('Expected a cached speech model');
+      }
       // Repeat the repository's mono PCM16 fixture without changing its rate.
       const wave = new Uint8Array(await document.getElementById('fixture').files[0].arrayBuffer());
       const header = wave.slice(0,44);
@@ -91,10 +95,47 @@ async function repeated(page, backend, count) {
       if (backend==='auto' && count===25) result.repeat = await model.transcribe(file);
       return result;
     } finally {model.close();}
-  },{backend,count});
+  },{backend,count,warm});
 }
 
-async function lossTest(inBatch=false) {
+// An automatic selection must not fill the large GPU queue on a CPU-only
+// device while blocked on the speech file. Demand includes the first window.
+async function cpuReadAhead() {
+  const page=await open({patch:`
+    Object.defineProperties(navigator,{
+      gpu:{value:undefined},hardwareConcurrency:{value:16},deviceMemory:{value:8}
+    });
+  `});
+  const gate=Promise.withResolvers();
+  try {
+    await page.route(model.url,async route=>{await gate.promise;await route.abort().catch(()=>{});});
+    const request=page.waitForRequest(model.url);
+    await page.evaluate(async()=>{
+      const {Transcriber}=await import('./transcriber.js');
+      const asr=new Transcriber({backend:'auto'});
+      const controller=new AbortController();
+      const file=await (await fetch('./example.opus')).blob();
+      window.waves=0;
+      const running=asr.transcribe(file,{signal:controller.signal,onWaveform(){waves++;}})
+        .then(()=>'',error=>error.name).finally(()=>asr.close());
+      window.stopReading=()=>{controller.abort();return running;};
+    });
+    await request;
+    await page.waitForFunction(()=>waves>=17);
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(()=>waves),17);
+    const closed=page.workers().map(worker=>worker.waitForEvent('close',{timeout:5000}));
+    assert.equal(await page.evaluate(()=>stopReading()),'AbortError');
+    await Promise.all(closed);
+    assert.equal(page.workers().length,0);
+  } finally {
+    gate.resolve();
+    await page.unrouteAll({behavior:'wait'});
+    await page.close();
+  }
+}
+
+async function lossTest(inBatch=false, warm=false) {
   const count=inBatch ? 25 : 7;
   const page=await open({patch:`
     const request = GPUAdapter.prototype.requestDevice;
@@ -127,9 +168,11 @@ async function lossTest(inBatch=false) {
     };
   `});
   try {
-    const result = await repeated(page,'auto',count);
+    const result = await repeated(page,'auto',count,warm);
     const [first,...rest]=result.segments;
-    assert.equal(first.backend,'WebGPU');
+    // A prepared GPU decoder handles even the opening window. Losing its
+    // first token submission leaves that entire window for the CPU.
+    assert.equal(first.backend,warm ? 'CPU' : 'WebGPU');
     assert.ok(rest.length && rest.every(s=>s.backend==='CPU'));
     assert.ok(result.fallback);
     assert.equal(Math.round(result.duration*16000),count*86400);
@@ -152,7 +195,7 @@ async function lossTest(inBatch=false) {
       assert.equal(result.repeat.backend,'CPU');
       assert.deepEqual(result.repeat.segments,uninterrupted.segments);
       assert.deepEqual(result.segments.map(s=>s.words),uninterrupted.segments.map(s=>s.words));
-      await assert.rejects(repeated(page,'webgpu',count),/GPU|[Dd]evice|[Bb]uffer|[Mm]ap/);
+      if (!warm) await assert.rejects(repeated(page,'webgpu',count),/GPU|[Dd]evice|[Bb]uffer|[Mm]ap/);
     }
     console.log('Lost GPU and resumed on CPU',result.duration,'seconds');
   } finally {await page.close();}
@@ -246,6 +289,7 @@ async function invalidAndCancel() {
 
 try {
   const engine=await example({},hardware?/^WebGPU$/:null);
+  await cpuReadAhead();
   await example({patch:"Object.defineProperty(navigator,'gpu',{value:undefined});"},/^CPU · WebGPU/);
   await example({patch:"Object.defineProperty(navigator,'gpu',{value:{requestAdapter:async()=>null}});"},/^CPU · WebGPU/);
   // A stuck request has a 30s deadline. Advance that timer in this fixture.
@@ -258,6 +302,7 @@ try {
     await example({patch:"GPUAdapter.prototype.requestDevice = async () => { throw Error('device denied'); };"},/^CPU · WebGPU/);
     await lossTest();
     await lossTest(true);
+    await lossTest(true,true);
   }
   await invalidAndCancel();
   await partialExport();

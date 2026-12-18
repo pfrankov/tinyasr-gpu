@@ -106,6 +106,25 @@ async function session(browser, url, code, action, complete = false) {
       await page.waitForFunction(()=>weights.every(w=>w.aborted));
       assert.equal(page.workers().length,0);
     } else {
+      const delayedCache = !url.startsWith('file:') && browser.browserType() === chromium;
+      if (delayedCache) await page.evaluate(()=>{
+        // Hold the cache completion callback after the database has its
+        // own copy. All three consumers can already use verified bytes.
+        Object.defineProperty(navigator,'deviceMemory',{value:8});
+        window.persist = Promise.withResolvers();
+        window.saving = 0;
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function(value,key) {
+          if (this.name==='weights') {
+            const tx = this.transaction, complete = tx.oncomplete;
+            tx.oncomplete = e=>{
+              window.saving++;
+              persist.promise.then(()=>complete.call(tx,e));
+            };
+          }
+          return put.call(this,value,key);
+        };
+      });
       await picker.setFiles('tests/fixtures/ru.wav');
       await target('transfer').waitFor();
       gates[0].resolve(await archive(speech));
@@ -123,6 +142,10 @@ async function session(browser, url, code, action, complete = false) {
       for (const [i,f] of search.entries()) gates[i+1+voiceModels.length].resolve(await fixture(f));
       await page.locator('.find[aria-busy=false]').waitFor();
       assert.ok(await target('retrySearch').isHidden());
+      if (delayedCache) {
+        await page.waitForFunction(()=>window.saving===5);
+        await page.evaluate(()=>persist.resolve());
+      }
       await target('again').click();
       await page.getByText('Models saved in this browser',{exact:true}).waitFor();
       assert.deepEqual(requests.slice().sort(),expected);

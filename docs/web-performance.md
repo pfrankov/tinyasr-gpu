@@ -4,7 +4,7 @@ December 18, 2026 · [Open the app](https://pfrankov.github.io/tinyasr-gpu/) · 
 
 Raw data · [SDK calls](web-runs.csv) · [App sessions](web-ui.csv) · [Warm queries](web-search.csv) · [First queries](web-search-start.csv)
 
-These timings cover the [measured build](https://github.com/pfrankov/tinyasr-gpu/tree/6105731e490de83083e95faae62f365ab94be8bc). For the subsequent change to first-visit loading, see [parallel model downloads](benchmarks.md#parallel-model-downloads).
+These timings cover the [measured build](https://github.com/pfrankov/tinyasr-gpu/tree/6105731e490de83083e95faae62f365ab94be8bc). See [parallel model downloads](benchmarks.md#parallel-model-downloads) for the file gesture and [file startup measurements](startup.md) for the subsequent comparison through speaker labels and the first search.
 
 ## Speech and speakers together
 

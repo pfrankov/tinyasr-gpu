@@ -18,7 +18,6 @@ use std::{
 };
 use wgpu::{self as w, BufferBindingType as Binding, BufferUsages as Usage};
 
-#[cfg(test)]
 const KERNELS: [&str; 19] = [
     "input_conv",
     "patches",
@@ -307,56 +306,47 @@ async fn ready(queue: &w::Queue) -> Result<(), String> {
     rx.await.map_err(|e| e.to_string())
 }
 
-struct Program {
-    capacity: usize,
-    slots: usize,
-    kernels: BTreeSet<&'static str>,
-    output_bytes: usize,
+// No checkpoint data is needed to compile the fixed WebGPU programs.
+// Keep the device in the same worker until the verified weights arrive.
+pub struct Program {
+    name: String,
+    device: w::Device,
+    queue: w::Queue,
+    layout: w::BindGroupLayout,
+    pipelines: BTreeMap<&'static str, w::ComputePipeline>,
+    fault: Fault,
 }
 
-impl Gpu {
-    pub async fn new(model: &Weights, template: &Plan, preference: &str) -> Result<Self, String> {
-        Self::create(
+impl Program {
+    pub async fn speech(preference: &str, template: Option<&Plan>) -> Result<Self, String> {
+        Self::compile(
             preference,
             w::Features::empty(),
             "TinyASR encoder",
             include_str!("encoder.wgsl"),
-            bytemuck::cast_slice(&model.packed),
-            |device| {
-                // Every language has a fixed operator sequence. The largest legal
-                // window bounds both reusable buffers, even after a very short file.
-                let capacity = if cfg!(target_arch = "wasm32") {
-                    Batch::capacity(template, device.limits().max_storage_buffer_binding_size)
-                } else {
-                    1
+            |_| {
+                let Some(template) = template else {
+                    return KERNELS.into_iter().collect();
                 };
-                let slots = Batch::slots(template, capacity);
                 let empty = vec![0; template.sizes.len()];
-                let kernels: BTreeSet<_> = template
+                template
                     .steps
                     .iter()
                     .skip(1)
                     .map(|s| s.dispatch(&empty).name)
                     .chain(["input_conv"])
-                    .collect();
-                Program {
-                    capacity,
-                    slots,
-                    kernels,
-                    output_bytes: template.output().len() * 4,
-                }
+                    .collect()
             },
         )
         .await
     }
 
-    async fn create(
+    async fn compile(
         preference: &str,
         optional: w::Features,
         label: &str,
         source: &str,
-        bytes: &[u8],
-        configure: impl FnOnce(&w::Device) -> Program,
+        kernels: impl FnOnce(&w::Device) -> BTreeSet<&'static str>,
     ) -> Result<Self, String> {
         let adapter = adapter(preference).await?;
         let info = adapter.get_info();
@@ -420,25 +410,7 @@ impl Gpu {
             label: Some(label),
             source: w::ShaderSource::Wgsl(source.into()),
         });
-        let Program {
-            capacity,
-            slots,
-            kernels,
-            output_bytes,
-        } = configure(&device);
-        let params = make_buffer(
-            &device,
-            "Parameters",
-            (slots * STRIDE) as u64,
-            Usage::UNIFORM | Usage::COPY_DST,
-        );
-        let readback = make_buffer(
-            &device,
-            "Encoder output",
-            output_bytes as u64,
-            Usage::MAP_READ | Usage::COPY_DST,
-        );
-        let pipelines = kernels
+        let pipelines = kernels(&device)
             .into_iter()
             .map(|entry| {
                 (
@@ -460,6 +432,45 @@ impl Gpu {
                 )
             })
             .collect();
+        check(scopes).await?;
+        Ok(Self {
+            name,
+            device,
+            queue,
+            layout,
+            pipelines,
+            fault,
+        })
+    }
+
+    async fn upload(
+        self,
+        bytes: &[u8],
+        capacity: usize,
+        slots: usize,
+        output_bytes: usize,
+    ) -> Result<Gpu, String> {
+        let Self {
+            name,
+            device,
+            queue,
+            layout,
+            pipelines,
+            fault,
+        } = self;
+        let scopes = error_scopes(&device);
+        let params = make_buffer(
+            &device,
+            "Parameters",
+            (slots * STRIDE) as u64,
+            Usage::UNIFORM | Usage::COPY_DST,
+        );
+        let readback = make_buffer(
+            &device,
+            "Encoder output",
+            output_bytes as u64,
+            Usage::MAP_READ | Usage::COPY_DST,
+        );
         if bytes.len() > device.limits().max_storage_buffer_binding_size as usize {
             return Err("GPU storage binding too small for encoder weights".into());
         }
@@ -481,7 +492,7 @@ impl Gpu {
         if let Some(e) = fault.lock().unwrap().take() {
             return Err(e);
         }
-        Ok(Self {
+        Ok(Gpu {
             name,
             capacity,
             #[cfg(target_arch = "wasm32")]
@@ -498,6 +509,37 @@ impl Gpu {
             readback,
             scratch: None,
         })
+    }
+}
+
+impl Gpu {
+    pub async fn new(
+        model: &Weights,
+        template: &Plan,
+        preference: &str,
+        startup: Option<Result<Program, String>>,
+    ) -> Result<Self, String> {
+        let program = match startup {
+            Some(ready) => ready?,
+            None => Program::speech(preference, Some(template)).await?,
+        };
+        // The largest legal window bounds both reusable buffers.
+        let capacity = if cfg!(target_arch = "wasm32") {
+            Batch::capacity(
+                template,
+                program.device.limits().max_storage_buffer_binding_size,
+            )
+        } else {
+            1
+        };
+        program
+            .upload(
+                bytemuck::cast_slice(&model.packed),
+                capacity,
+                Batch::slots(template, capacity),
+                template.output().len() * 4,
+            )
+            .await
     }
 
     pub async fn encode(&mut self, plan: &Plan, features: &[f32]) -> Result<Vec<f32>, String> {

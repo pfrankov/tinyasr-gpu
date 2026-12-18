@@ -57,14 +57,21 @@ fn crop(pcm: &[f32], activity: &[u8], bit: u8, clip: &mut Vec<f32>) -> usize {
 }
 
 impl Engine {
-    pub async fn new(seg: &[u8], voice: &[u8], backend: &str) -> Result<Self, String> {
+    pub async fn new(
+        seg: &[u8],
+        voice: &[u8],
+        backend: &str,
+        #[cfg(feature = "gpu")] startup: Option<Result<crate::gpu::Program, String>>,
+    ) -> Result<Self, String> {
         let models = Models::new(seg, voice)?;
         let mut fallback = None;
         #[cfg(feature = "gpu")]
         let gpu = if backend == "cpu" {
             None
         } else {
-            match crate::gpu::bounded(crate::gpu::Gpu::speaker(&models.weights, backend)).await {
+            match crate::gpu::bounded(crate::gpu::Gpu::speaker(&models.weights, backend, startup))
+                .await
+            {
                 Ok(gpu) => Some(gpu),
                 Err(e) if backend == "auto" => {
                     fallback = Some(e);

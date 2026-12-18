@@ -28,7 +28,7 @@ Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 
 1,000× means 1,000 seconds of audio per second of measured time. CPU numbers include the whole call after warm-up; WebGPU numbers time the model only. Native tests use different audio or settings. These are peak speeds, not a head-to-head comparison or first-run times.
 
-[Browser speed, time to first text, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
+[File selection to full transcript](docs/startup.md) · [Browser speed, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
 
 ## Quick start
 

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { resolve, extname } from 'node:path';
+import { resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 
@@ -9,8 +9,8 @@ const types = {'.html':'text/html; charset=utf-8', '.js':'text/javascript; chars
   '.css':'text/css; charset=utf-8', '.wasm':'application/wasm', '.opus':'audio/ogg',
   '.svg':'image/svg+xml', '.woff2':'font/woff2', '.txt':'text/plain; charset=utf-8', '.md':'text/plain; charset=utf-8'};
 
-export async function serve(port=0, {sdk=false, prefix='/'}={}) {
-  const root = fileURLToPath(new URL(sdk ? '../target/sdk/' : '../dist/', import.meta.url));
+export async function serve(port=0, {sdk=false, prefix='/', directory}={}) {
+  const root = directory ? resolve(directory)+sep : fileURLToPath(new URL(sdk ? '../target/sdk/' : '../dist/', import.meta.url));
   await stat(resolve(root, sdk ? 'tinyasr.mjs' : 'tinyasr_bg.wasm'));
   const server = createServer(async (req, res) => {
     try {

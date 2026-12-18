@@ -8,6 +8,8 @@ Text appears as it is recognized. A monologue keeps its original paragraphs and 
 
 Use the list to edit names or adjust the count. Select a name in the transcript to correct one line or add a **New speaker**. Hiding names restores the original paragraphs and leaves the count button available. If you manually merge the voices into one, select **Speakers** to return to **Auto** with your previous edits. Copy and TXT include visible names and always include timestamps.
 
+The [file startup comparison](startup.md) measures when speaker labels are ready, separately from the first paragraph and the complete transcript. With WebGPU, the speaker worker can compile its shaders while the two model files are still arriving.
+
 ## Combined processing
 
 See the [December 18 before-and-after results](web-performance.md) for the current pipeline. The following December 17 measurements remain available for comparison.
@@ -143,7 +145,7 @@ Packet decoding runs ahead of the feature worker by at most four windows. The fe
 
 The engine checks silence against valid samples before normalization. It leaves silent positions on the timeline and skips their network calls. For active windows, independent sums run together without changing their order within each window. On adapters with GPU timestamp queries the first suitable batch compares two ways of running the four recurrent layers. Both compute the same gates. The engine keeps the faster layout when the difference is clear. It submits bounded groups of speaker embeddings to a shared workspace and reads back the vectors together.
 
-The joint SDK path decodes once. It keeps up to 8 MiB of readily consumable samples in the speaker queue. If speaker model loading falls behind, additional windows wait in local Blobs. The queue applies backpressure at 64 MiB or 256 MiB when the browser reports at least 8 GB of memory. The movie player has its own PCM16 copy. A [local segmentation model](../NOTICE.md#speaker-models) tracks up to three voices in a ten-second window and up to two concurrent voices per frame. TitaNet-S projects isolated speech into 192-dimensional vectors. Overlapping windows are denser on short recordings and advance by 8.1 seconds on long ones. Rust SIMD and WGSL share the graph and weight layout. Each GPU dispatch stays within the adapter's buffer limits.
+The joint SDK path decodes once. The speaker queue keeps its first 8 MiB of samples ready for direct use and applies backpressure at 64 MiB. On devices reporting at least 8 GB of memory those two limits are 32 MiB and 256 MiB. If the speaker model falls behind, additional windows wait in local Blobs. The movie player has its own PCM16 copy. A [local segmentation model](../NOTICE.md#speaker-models) tracks up to three voices in a ten-second window and up to two concurrent voices per frame. TitaNet-S projects isolated speech into 192-dimensional vectors. Overlapping windows are denser on short recordings and advance by 8.1 seconds on long ones. Rust SIMD and WGSL share the graph and weight layout. Each GPU dispatch stays within the adapter's buffer limits.
 
 The global clustering step compares at most 1,280 observations sampled across the recording and assigns all remaining tracks to the resulting voices. It supports up to 32 groups. The retained observations allow count changes after workers exit. The limit is not a claim of reliable separation of 32 people.
 

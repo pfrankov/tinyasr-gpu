@@ -64,32 +64,32 @@ export async function analyzeVoices(runtime, reader, { backend, limit, signal, o
         let loading;
         async function startLane(index, requested, transfer) {
           const fresh = !workers[index];
-          const weights = fresh ? await (loading ??= loadFiles(voiceModels, controller.signal, onProgress)) : undefined;
           controller.signal.throwIfAborted();
-          if (fresh && !index) onProgress?.({ type: 'loading' });
-          return new Promise(ready => {
-            controller.signal.throwIfAborted();
-            const helper = (workers[index] ??= new Worker(runtime.worker));
+          const helper = (workers[index] ??= new Worker(runtime.worker));
+          const channel = new MessageChannel();
+          ports[index] = channel.port1;
+          const device = new Promise(ready => {
             helper.onerror = helper.onmessageerror = e =>
               reject(new Error(e.message || 'Speaker worker failed'));
-            const channel = new MessageChannel();
-            ports[index] = channel.port1;
             helper.onmessage = ({ data }) => {
               if (data.type === 'error') reject(new Error(data.message));
               else ready(data);
             };
-            // Move the verified buffers off the page. Only a CPU device
-            // that needs more lanes must return them for another worker.
-            helper.postMessage(
-              {
-                type: 'voice-model',
-                port: channel.port2,
-                share: !index && cpuLanes > 1,
-                ...(fresh ? { wasm: runtime.wasm, backend: requested, weights } : {})
-              },
-              fresh && transfer ? [channel.port2, ...weights.map(w => w.buffer)] : [channel.port2]
-            );
           });
+          // Start compiling before the weights arrive. The first message
+          // on a fresh lane carries verified weights, then only audio.
+          helper.postMessage({
+            type: 'voice-model', port: channel.port2,
+            share: !index && cpuLanes > 1,
+            ...(fresh ? { wasm: runtime.wasm, backend: requested } : {})
+          }, [channel.port2]);
+          if (fresh) {
+            const weights = await (loading ??= loadFiles(voiceModels, controller.signal, onProgress));
+            controller.signal.throwIfAborted();
+            if (!index) onProgress?.({ type: 'loading' });
+            channel.port1.postMessage(weights, transfer ? weights.map(w => w.buffer) : []);
+          }
+          return device;
         }
         const first = await startLane(0, backend, true);
         controller.signal.throwIfAborted();

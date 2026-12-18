@@ -1,6 +1,6 @@
 # Running the benchmarks
 
-[Latest browser comparison](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
+[File startup comparison](startup.md) · [Browser computation](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
 
 [Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
 
@@ -103,6 +103,8 @@ Use a fresh browser profile. In the Network panel, keep the network log and sele
 
 Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
 
+The app lets the browser start all responses, then briefly slows background reads. It measures incoming speech bytes and removes that preference if throughput fails to improve by 25%, speech stalls for 900 ms or the total wait reaches 12 seconds. When speech benefits, speaker files can stay ahead of background search for up to 2.5 seconds within that limit. An explicit search removes the delay. The browser can continue buffering throughout.
+
 The [browser check](../tests/preload.mjs) holds all model responses to establish concurrency. With real fixtures it releases speech first and checks that the transcript is usable while other downloads are pending. Use the same [local speech archive](#use-local-weights) as above, then run the following commands.
 
 ```sh
@@ -114,6 +116,37 @@ TINYASR_MODELS_DIR=.cache node tests/preload.mjs --standalone
 ```
 
 The first check intercepts all model URLs and requires no saved weights. For a real connection check, inspect the timing of each response in a fresh profile. DNS and TLS may finish before the gesture. A browser can also defer the connection until it receives a request. Keep network timings separate from speech model speed.
+
+## Measuring file startup
+
+Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
+
+Build both versions on the same machine with the same compiler. Prepare the [local speech archive](#use-local-weights) first. This example uses the release that already starts all missing downloads on a file gesture as the control.
+
+```sh
+npm ci
+npm run build
+export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"
+node scripts/cache-speakers.mjs --with-search
+control=$(mktemp -d)
+git worktree add --detach "$control/site" 817f8a4
+(cd "$control/site" && npm ci && npm run build)
+export BASELINE_DIR="$control/site/dist"
+node scripts/benchmark-startup.mjs ru 3000 100 4 > picker.jsonl
+node scripts/benchmark-startup.mjs ru 0 100 4 > drop.jsonl
+node scripts/benchmark-startup.mjs en 3000 100 2 > english.jsonl
+node scripts/benchmark-startup.mjs ru 3000 40 2 > slower.jsonl
+node scripts/benchmark-startup.mjs ru 3000 1000 4 > gigabit.jsonl
+git worktree remove "$control/site"
+rmdir "$control"
+unset BASELINE_DIR
+```
+
+The arguments select the recording language, picker delay in milliseconds (zero drops immediately), shared throughput in Mbit/s and number of pairs. Set `CANDIDATE_DIR` to use another build in place of `dist`. Omit `BASELINE_DIR` for a single site. On Windows set the directories using PowerShell environment variables and run the same Node commands.
+
+Each pair reverses the order of the two builds. Each build gets a fresh browser context, then a second run after reloading the page with saved weights. A loopback server serves the five pinned files with a 50 ms response delay and shares the byte budget across writable connections. The browser runs the actual WebGPU models and indexes the transcript. This controls network variation but cannot predict CDN response times.
+
+Each JSON line records milliseconds. Compare medians separately by browser, language, rate, gesture and cache state. `selectionMs` runs from the gesture to the selected file. `firstMs`, `textMs` and `readyMs` start at selection and end at the first paragraph, all text and the final speaker result respectively. `wallMs` includes selection. `searchMs` starts when the first phrase is pasted and ends at the highlighted result after layout. The runner checks the paragraph count, the digest of timestamped text and visible speaker assignments, the semantic match time and the exact set of model requests.
 
 ## Transcript search
 

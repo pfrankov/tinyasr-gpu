@@ -149,9 +149,10 @@ const batchLimit = () => gpuWindowLimit(navigator.hardwareConcurrency, navigator
 async function parallelGPU(audio, first, emit, time, resumeCPU) {
   audio.prefetch?.(searchWidth ?? batchLimit());
   const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
-  if (early) emit(decode(await encode(first)));
-  // The opening paragraph uses the regular decoder. Let the reader see
-  // it before compiling and uploading the batched token search.
+  // A fresh device can show a paragraph before the token search is built.
+  // With a prepared decoder, keep the first projection on the GPU as well.
+  const opening = early && !searchWidth;
+  if (opening) emit(decode(await encode(first)));
   let setup = 0;
   if (!searchWidth && engine.backend !== 'CPU') {
     const start = performance.now();
@@ -159,12 +160,13 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
     setup = performance.now() - start;
   }
   if (engine.backend === 'CPU') {
-    await resumeCPU(early ? [] : [first]);
+    await resumeCPU(opening ? [] : [first]);
     return setup;
   }
   const width = searchWidth;
-  let target = early ? Math.min(8, width) : width;
-  let batch = early ? [] : [first];
+  const screen = Math.min(8, width);
+  let target = early ? (opening ? screen : 1) : width;
+  let batch = opening ? [] : [first];
   while (true) {
     let inputError, done = false;
     try {
@@ -182,7 +184,7 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
       const results = await engine.recognize(batch, decoder);
       const end = stamp();
       const buffered = audio.buffered?.() ?? width;
-      target = Math.min(width, target * 3, buffered < target / 2 ? 48 : width);
+      target = target === 1 ? screen : Math.min(width, target * 3, buffered < target / 2 ? 48 : width);
       time.add(start, end);
       time.retireBefore(end);
       // The failed submission committed no windows. Drain the original
@@ -239,8 +241,8 @@ async function pipelined(audio, first, emit, time) {
   }
 }
 
-async function loadSpeech(model, { language, backend, cpuWorkers }) {
-  engine = await TinyASR.load(model, language, backend);
+async function loadSpeech(model, { language, backend, cpuWorkers }, prepared) {
+  engine = await TinyASR.load(model, language, backend, prepared);
   if (engine.backend === 'CPU' && cpuWorkers > 1) cpuModel = model;
   decoder = engine.take_decoder();
   segmenter = new Intl.Segmenter(locale(language), { granularity: 'word' });
@@ -276,9 +278,14 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       port.postMessage({weights:true, cachedOnly});
     });
     if (!engine) {
-      const model = await requestModel(false);
+      const pending = requestModel(false);
+      const prepared = backend === 'cpu' ? undefined : await TinyASR.prepare_gpu(backend);
+      // Only expand the queue once the adapter, device and pipelines are
+      // available. An automatic CPU run keeps the smaller opening queue.
+      if (long && prepared?.available) audio.prefetch?.(batchLimit());
+      const model = await pending;
       self.postMessage({ type: 'loading' });
-      await loadSpeech(model, { language, backend, cpuWorkers });
+      await loadSpeech(model, { language, backend, cpuWorkers }, prepared);
     }
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);

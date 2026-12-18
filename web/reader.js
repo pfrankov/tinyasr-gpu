@@ -14,7 +14,7 @@ const compact = matchMedia('(max-width: 930px)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
 let rows = [], hits = [], cursor = -1, pattern;
-let model, status, restoreTime, viewingMatch = false;
+let model, status, restoreTime, viewingMatch = false, finished = false;
 const semantic = createSearch(searchUpdate);
 let current, spoken, tabStop, following = true;
 let seconds = 0;
@@ -278,12 +278,24 @@ export function addWaveform(block) {
   player.add(block);
 }
 
+// Only read verified, already saved weights. Leave small recordings and
+// CPU-bound jobs alone until the search field receives focus.
+export function prepareSearch() {
+  if (rows.length >= 8 && rows.at(-1).backend === 'WebGPU' && !pattern && !document.hidden) {
+    semantic.prepare(model, rows);
+    if (finished) semantic.extend(rows, true);
+  }
+}
+
 export function addWindow(part) {
+  if (part.backend === 'CPU' && rows.at(-1)?.backend === 'WebGPU' && !pattern) semantic.close();
   if (!part.text) return;
   const item = makeRow(part);
   rows.push(item);
   pane.append(item.row);
   if (rows.length === 1) arrangeSearch();
+  if (rows.length === 8) prepareSearch();
+  else if (!pattern && part.backend === 'WebGPU') semantic.extend(rows);
   if (pattern) {
     index(item);
     if (cursor < 0 && hits.length) move(0);
@@ -430,12 +442,15 @@ export function setTotal(duration) {
 }
 
 export function finishReader(duration) {
+  finished = true;
+  if (!pattern) semantic.extend(rows, true);
   player.finish(duration);
   sync(seconds, 'finish');
 }
 
 export function resetReader() {
   semantic.close();
+  finished = false;
   status = restoreTime = null;
   model = searchModelFor($('language').value);
   find.style.removeProperty('--received');

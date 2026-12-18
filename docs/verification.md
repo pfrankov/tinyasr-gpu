@@ -1,11 +1,12 @@
 # Benchmark results and verification
 
-**December 18, 2026** · [Current browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
+**December 18, 2026** · [File selection to full text, speaker labels and first search](startup.md) · [Browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
 
 Measurements from December 16–17, 2026 and the separately identified reference runs. See [how to run the benchmarks](benchmarks.md), [individual runs (CSV)](benchmarks.csv), [how to recalculate the tables](benchmarks.md#recalculate-the-results) and [test scenarios](scenarios.md).
 
 | Where the code ran | Reports |
 | --- | --- |
+| File selection on MacBook Pro M4 Pro and Windows RTX 4090 | [First text, final labels and search with new or saved models](startup.md) · [128 runs](startup-runs.csv) |
 | Transcript search on MacBook Pro M4 Pro | [Browser latency and paraphrase checks](#transcript-search) |
 | Combined ASR and speaker analysis | [MP4, Opus, first text and full-call timings](diarization.md#combined-processing) · [Per-run CSV](combined-runs.csv) |
 | Speaker diarization in the browser | [MacBook Pro, Windows with RTX 4090 and meeting accuracy](diarization.md) · [Raw timings](diarization-runs.csv) · [Per-recording error rates](diarization-quality.csv) |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { gpuWindowLimit, workerLimit, workerCount } from '../web/parallelism.js';
+import { gpuWindowLimit, workerLimit, workerCount, speechLead } from '../web/parallelism.js';
 
 test('CPU parallelism is bounded by both CPU and memory information', () => {
   for (const [cores, memory, expected] of [
@@ -25,4 +25,71 @@ test('GPU batches are bounded even when a memory hint is absent', () => {
     [undefined,undefined,16], [2,16,16], [4,8,16], [8,2,16], [12,4,16],
     [6,8,48], [8,undefined,48], [16,undefined,48], [8,8,96], [32,16,96]
   ]) assert.equal(gpuWindowLimit(cores,memory),limit);
+});
+
+test('background reads resume when the speech transfer sees no benefit, pauses or ends', async t => {
+  let now = 0;
+  t.mock.method(performance,'now',()=>now);
+  const transfer = () => {
+    const controller = new AbortController();
+    const lead = speechLead(controller.signal);
+    let finished = false, search = false;
+    lead.promise.then(()=>{finished=true;});
+    lead.search.promise.then(()=>{search=true;});
+    return {
+      lead,
+      search:()=>search,
+      async progress(loaded,elapsed) {
+        now += elapsed;
+        lead.progress(loaded,100);
+        await Promise.resolve();
+        return finished;
+      },
+      abort() {controller.abort();},
+      done:lead.promise,
+      released:()=>finished
+    };
+  };
+  const flat = transfer();
+  assert.equal(await flat.progress(1,250),false);
+  assert.equal(await flat.progress(8,70),false);
+  assert.equal(await flat.progress(25,170),true);
+  assert.equal(flat.search(),true);
+  const faster = transfer();
+  await faster.progress(1,200);
+  await faster.progress(8,70);
+  assert.equal(await faster.progress(25,60),false);
+  assert.equal(await faster.progress(60,90),false);
+  assert.equal(await faster.progress(100,100),true);
+  faster.lead.speechSettled();
+  assert.equal(faster.search(),false);
+  faster.lead.search.onDemand();
+  await Promise.resolve();
+  assert.equal(faster.search(),true);
+  const aborted = transfer();
+  aborted.abort();
+  await aborted.done;
+  t.mock.timers.enable({apis:['setTimeout']});
+  const tick = async ms=>{ now+=ms; t.mock.timers.tick(ms); await Promise.resolve(); };
+  const voices = transfer();
+  await voices.progress(1,200);
+  await voices.progress(8,70);
+  await voices.progress(100,220);
+  await tick(2499);
+  assert.equal(voices.search(),false);
+  await tick(1);
+  assert.equal(voices.search(),true);
+  const stalled = transfer();
+  await tick(500);
+  await stalled.progress(2,0);
+  await tick(500);
+  assert.equal(stalled.released(),false);
+  await tick(500);
+  assert.ok(stalled.released());
+  const slow = transfer();
+  for(let i=1;i<=24;i++) {
+    await tick(500);
+    assert.equal(await slow.progress(i / 100,0),i === 24);
+  }
+  assert.ok(slow.released());
 });
