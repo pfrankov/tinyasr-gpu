@@ -17,10 +17,22 @@ The next transcription or **Improve** pass automatically uses the saved terms. T
 
 An exact spelling match restores preferred capitalization. A spoken variant offers a suggestion. For instance, `CUDA | куда` lets a Russian speaker decide whether the word means the technology or the ordinary question “where?”. For a name that changes with grammatical case, include the forms you expect. A rare symbol or a different writing system can prevent a literal match. Include the pronunciation in the recording language.
 
+### Automatic corrections
+
+At the end of a complete pass, the app compares uncertain words with confident spellings from the entire recording. A later mention can fix an earlier mistake. This step uses the scores already returned by the recognizer and needs no additional model or audio pass. For instance, the English example contains a weak `Putersburg` at 41:19. Repeated clear mentions of `Petersburg` supply the spelling in the finished document, search and TXT.
+
+The app applies strong matches without a prompt. Double-click any word to edit it. If you save a replacement for an automatic correction, it also updates the remaining automatic corrections with exactly that original spelling in the open document. Words you edited, confirmed or entered in your dictionary take priority.
+
+- A potential spelling change must explain the letters where the model hesitated. The app checks a single insertion, deletion, substitution or adjacent transposition. A competing spelling, a confident occurrence of the original or a personal rule can block the change.
+- Automatic spelling changes require a narrow score gap of at most 0.5 at the disputed position. The app looks for at least three distinct mentions with gaps of 3 or higher, including a clear occurrence at 4 or higher. For technical terms and ordinary words two particularly clear mentions can suffice. An explicitly supplied technical spelling can also qualify. Distinctive capitalization such as `GitHub` can be restored on a close decision.
+- Short names, different initials and ambiguous endings need more caution. Ordinary words also need matching neighbours in the current recording. Weaker matches appear in the word editor as suggestions. **Review** visits suggestions first. The editor shows whether a spelling came from this recording, earlier recordings or your dictionary.
+
+These are heuristics. Two people can have similar names and a repeated spelling can still be wrong. The automatic list never becomes a set of unconditional replacement rules.
+
 ### Check a word
 
 1. Click a dotted underline or press **Review** to visit the next candidate. The counter includes both close decisions and dictionary suggestions. Double-click any other word or use Alt/Option-click. From a focused timestamp, use Left or Right to select a word, then Enter to edit.
-2. Play the short excerpt in the dialog. Choose **Keep original** to confirm the current spelling or type a correction. A single word can become a phrase.
+2. Play the short excerpt in the dialog. When a suggestion comes from this recording, a second play button lets you compare the clearer occurrence. For unresolved words, choose **Keep original** to confirm the current spelling or type a correction. A single word can become a phrase.
 3. Leave **Remember this replacement** unchecked for a one-time edit. Check it to apply the exact word or phrase automatically to future recordings in this language. Correcting a remembered phrase again updates its original rule.
 4. To forget a replacement, select that recording language, open **Dictionary**, remove the rule and save. Clear the text area to remove shared spellings.
 
@@ -30,7 +42,11 @@ The transcript, playback cues, search, clipboard copy and TXT export use the rev
 
 ### What stays in the browser
 
-The app stores only shared entries and confirmed replacement pairs for this feature in `localStorage` under `tinyasr.dictionary`. This is plain text scoped to the browser profile and site origin. A standalone file can have separate storage. Clearing site data removes saved terms. Audio and the rest of the transcript are excluded from the dictionary. Confirmations update the list locally and leave the neural network weights unchanged.
+The app keeps shared entries and confirmed replacement pairs in `localStorage` under `tinyasr.dictionary`. A separate `tinyasr.observed.<language>` entry holds up to 96 automatically collected spellings for each recording language, including distinct variants of the same model. Open **Dictionary → Words from recordings** to remove a word or clear the list for the selected language. Turn off **Remember words across recordings** and save to stop using and collecting that list. In-file comparisons still work. Memory settings apply to subsequent passes and leave the current text intact.
+
+Automatic memory uses individual spellings and a small bit mask for each one. A file's byte count maps to one of 32 buckets. Three distinct buckets can establish a spelling across recordings. Reopening the same file cannot increase this count, and files in the same bucket count only once. A strong word keeps just a flag. A partial transcription or an **Improve** pass never adds observations. The example follows the same rules as a local file.
+
+This storage is plain text scoped to the browser profile and site origin. A standalone file can have separate storage. Automatic memory omits audio, file names, exact sizes, timestamps and surrounding sentences. The browser never sends the list for recognition. Clearing site data removes saved terms. No neural network weights are updated.
 
 ## JavaScript
 
@@ -74,7 +90,24 @@ function closeRecording() {
 
 Offsets are UTF-16 indices in the segment. `suggestion.count` counts words starting with this one. An applied replacement includes the original phrase, word count and offset in `word.replacement`. Explicit replacements match whole words or phrases once, longest first. They do not cascade. Terms are limited to 512 variants, 8,192 UTF-16 code units across hints, and up to 12 words and 96 UTF-16 code units per spelling.
 
-`wordScores` defaults to `false` in the SDK. The app enables it. A margin is the smallest gap between the top two nonblank token scores in a word, rounded to eighths. A change of winner caused by a hint receives zero. The value measures a local decision and cannot be interpreted as a percentage. Manual replacements have no acoustic score. See the [types](../sdk/tinyasr.d.mts) and [example SDK project](../sdk/).
+`wordScores` defaults to `false` in the SDK. The app enables it. A margin is the smallest gap between the top two nonblank token scores in a word, rounded to eighths. A change of winner caused by a hint receives zero. The value measures a local decision and cannot be interpreted as a percentage. For a margin of 1 or less, `word.weak` gives a half-open UTF-16 range relative to the word. Read it with `text.slice(word.from + word.weak[0], word.from + word.weak[1])`. Manual replacements have no acoustic score. The app owns [spelling decisions](../web/suggestions.js) and [local storage](../web/personal.js). The SDK reads only the settings passed by its caller. See the [types](../sdk/tinyasr.d.mts) and [example SDK project](../sdk/).
+
+## Automatic correction checks
+
+In Chrome 159.0.8154.110 on an M4 Pro, the final word check on a one-hour example took a median **8.4 ms in English** and **10.6 ms in Russian**. We timed the synchronous call to `quality.ready` in the app, including local storage and any immediate transcript update. The timer starts after ASR reports a complete transcript. There is no extra model pass. The speed shown in the player continues to measure model computation only.
+
+The [individual measurements](automatic-words.csv) alternate [the dictionary release](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) and the automatic version. Each used a separate Chrome page, the same pinned local model responses, WebGPU and the built-in player. Run 0 warmed each page. Medians use runs 1–5. `text_ready_ms` and `app_ready_ms` start at the example click and end after word checks and speaker analysis respectively. Run-to-run variation of the model itself was greater than the cost of checking spellings.
+
+We also replayed the scored WebGPU words from Russian recordings. Each file had its own timeline and could use spellings collected from earlier files of the same language.
+
+| Input | Automatic changes | What we checked |
+| --- | ---: | --- |
+| English example, both beam widths | 1 per pass | `Putersburg` became `Petersburg` in text, search and export. Both the CPU and GPU runs reused the spelling in a separate excerpt after reload. |
+| Russian example, both beam widths | 0 | No changes to the one-hour transcript. |
+| Russian FLEURS, 356 dev and 775 test clips, both beam widths | 0 | Human-reference word error counts stayed the same. Suggestions awaiting review receive no credit. |
+| Balalaika, 193 separate files, 32,645.55 s, beam 1 | 0 | Checked for unexpected changes. This set has machine-generated references. |
+
+As a separate diagnostic, we placed the 775 FLEURS test outputs on **one artificial timeline** in file-name order, preserving all original recognition windows. Some speakers read the same sentence. This supplied matching neighbours for `телевизению → телевидению` and `динозаров → динозавров`. Beam 1 went from 946 to 944 errors out of 15,105 words. Beam 4 already had the first spelling right and went from 906 to 905 errors. These examples helped set the rules. They do not establish a general accuracy gain on independent recordings.
 
 ## Browser measurements
 
@@ -144,7 +177,12 @@ node tests/personal.mjs
 CPU=1 node tests/personal.mjs
 STANDALONE=1 node tests/personal.mjs
 node tests/refinement.mjs
+node tests/automatic.mjs
+CPU=1 node tests/automatic.mjs
+node tests/automatic.mjs --public
 ```
+
+The automatic check extracts two excerpts of *White Nights* in memory. It transcribes the shorter clip before and after the full hour, plays both occurrences in the longer excerpt, reloads the page, checks a second language, saves a user override, clears the automatic list and rechecks the override. The public run uses the deployed page and actual model downloads.
 
 For the catalog sweep set `TINYASR_MODELS_DIR` to the directory with all 37 verified archives and both speaker models. Supply one speech WAV per language code in the samples directory, including the full variant label. Some variants can share a recording. We checked 94 codes with 74 distinct clips. This checks execution and CPU/WebGPU agreement separately from accuracy.
 

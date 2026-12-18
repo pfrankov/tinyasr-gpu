@@ -2,7 +2,8 @@ import { strings } from './i18n.js';
 import { locale } from './languages.js';
 import { clock } from './export.js';
 import { personalDictionary } from './personal.js';
-import { correctWords, keepCorrections } from './dictionary.js';
+import { applySuggestions, correctWords, keepCorrections, overrideAutomatic } from './dictionary.js';
+import { suggestWords } from './suggestions.js';
 import { needsReview, nextReview, visitSpeaker } from './reader.js';
 
 const $ = id => document.getElementById(id);
@@ -37,9 +38,11 @@ export function identifyWindow(part,index) {
 }
 
 function setupDictionary() {
-  let draft, initial, code;
+  let draft, initial, code, history, initialHistory;
   const count=$('dictionaryCount');
   const entries=$('learnedList');
+  const observed=$('observedWords');
+  const rememberHistory=$('rememberHistory');
   terms.placeholder=strings.dictionaryExample;
   const refresh=()=>{
     let size=0;
@@ -51,6 +54,40 @@ function setupDictionary() {
     count.hidden=!size;
     $('openDictionary').title=strings.personalDictionary+(size?' · '+size:'');
   };
+  function removeButton(label,action) {
+    const button=document.createElement('button');
+    button.type='button';
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    button.append(dictionary.querySelector('[data-dismiss] svg').cloneNode(true));
+    button.onclick=action;
+    return button;
+  }
+  function renderHistory() {
+    observed.replaceChildren();
+    const words=history.words;
+    $('observed').hidden=!words.length;
+    $('observedTitle').textContent=strings.observed(languageName(),words.length);
+    for (const [i,word] of words.entries()) {
+      const button=removeButton(strings.forgetWord(word),()=>{
+        words.splice(i,1);
+        renderHistory();
+        (observed.children[Math.min(i,words.length-1)]??rememberHistory).focus();
+      });
+      const label=document.createElement('bdi');
+      label.textContent=word;
+      button.prepend(label);
+      observed.append(button);
+    }
+  }
+  $('forgetHistory').onclick=()=>{
+    history.words=[];
+    renderHistory();
+    rememberHistory.focus();
+  };
+  $('observed').ontoggle=event=>{
+    if (dictionary.open && event.target.open) event.target.scrollIntoView({block:'nearest'});
+  };
   function render() {
     entries.replaceChildren();
     $('learned').hidden=!draft.length;
@@ -60,16 +97,11 @@ function setupDictionary() {
       const heard=document.createElement('bdi'), spelling=document.createElement('bdi');
       heard.textContent=from;
       spelling.textContent=to;
-      const remove=document.createElement('button');
-      remove.type='button';
-      remove.title=strings.forgetRule(from);
-      remove.setAttribute('aria-label',remove.title);
-      remove.append(dictionary.querySelector('[data-dismiss] svg').cloneNode(true));
-      remove.onclick=()=>{
+      const remove=removeButton(strings.forgetRule(from),()=>{
         draft.splice(i,1);
         render();
         (entries.children[Math.min(i,draft.length-1)]?.querySelector('button')??terms).focus();
-      };
+      });
       li.append(heard,document.createTextNode('→'),spelling,remove);
       entries.append(li);
     }
@@ -79,13 +111,20 @@ function setupDictionary() {
     report('dictionaryError');
     $('saveDictionary').disabled=false;
     try {
-      const saved=store().get(code);
+      const db=store(), saved=db.get(code);
       initial=JSON.stringify(saved);
       draft=saved.replacements;
       terms.value=saved.dictionary.join('\n');
+      history=db.history(code);
+      initialHistory=JSON.stringify(history);
+      rememberHistory.checked=history.enabled;
+      $('observed').open=false;
+      $('history').hidden=false;
+      renderHistory();
     } catch (e) {
       draft=[];terms.value='';
       $('saveDictionary').disabled=true;
+      $('history').hidden=true;
       report('dictionaryError',e);
     }
     render();
@@ -97,14 +136,21 @@ function setupDictionary() {
     e.preventDefault();
     try {
       const db=store();
-      if (JSON.stringify(db.get(code))!==initial) {
+      history.enabled=rememberHistory.checked;
+      const historyChanged=JSON.stringify(history)!==initialHistory;
+      if (JSON.stringify(db.get(code))!==initial || (historyChanged && JSON.stringify(db.history(code))!==initialHistory)) {
         $('dictionaryError').textContent=strings.dictionaryChanged;
         $('dictionaryError').hidden=false;
         return;
       }
-      const list=terms.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-      db.save(code,[...new Set(list)],draft);
-      refresh();
+      const list=[...new Set(terms.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
+      const revised=JSON.stringify({dictionary:list,replacements:draft});
+      if (revised!==initial) {
+        db.save(code,list,draft);
+        initial=revised;
+        refresh();
+      }
+      if (historyChanged) db.setHistory(code,history);
       dictionary.close();
     } catch (error) { report('dictionaryError',error); }
   };
@@ -112,7 +158,8 @@ function setupDictionary() {
     if (dictionary.open) return;
     terms.value='';
     entries.replaceChildren();
-    draft=initial=null;
+    observed.replaceChildren();
+    draft=initial=history=initialHistory=null;
   });
   addEventListener('storage',refresh);
   $('language').addEventListener('change',refresh);
@@ -122,7 +169,9 @@ function setupDictionary() {
 
 export function initQuality({replace,refine,stop}) {
   const refresh=setupDictionary();
-  let recording, original, target, splitting, locked=false, busy=false, previewEnd;
+  let recording, original, target, splitting, locked=false, busy=false, preview;
+  const listen=$('listenWord'), compare=listen.cloneNode(true);
+  compare.id='listenSource';
   let after=0;
   for (const b of document.querySelectorAll('.editor [data-dismiss]')) b.onclick=()=>b.closest('dialog').close();
   function options() {
@@ -131,44 +180,72 @@ export function initQuality({replace,refine,stop}) {
     catch { plan={}; }
     return {...plan,wordScores:true};
   }
+  function completeWords(parts,file) {
+    const code=language();
+    let history;
+    try { history=store().history(code); }
+    catch { /* In-file matches also work with site storage blocked. */ }
+    const {suggestions,learned,strong}=suggestWords(parts,{
+      ...options(),language:code,knownWords:history?.enabled?history.words:[],
+      strong:history?.enabled?history.strong:[]
+    });
+    if (file && history?.enabled && learned.length) {
+      try { store().observe(code,learned,strong,file.size); }
+      catch { /* A quota error must never interrupt playback or export. */ }
+    }
+    if (!suggestions.size) return parts;
+    return parts.map((part,i)=>{
+      const next=applySuggestions(part,suggestions);
+      return next===part?part:identifyWindow(next,i);
+    });
+  }
   function render() {
     $('quality').hidden=!recording || (locked && !busy);
     if (!recording) return;
     improve.hidden=!recording.file;
-    let n=0;
-    for(const part of recording.parts) for(const word of part.words) if(needsReview(word)) n++;
+    let n=0,automatic=0;
+    for(const part of recording.parts) for(const word of part.words) {
+      if (needsReview(word)) n++;
+      if (word.replacement?.automatic) automatic++;
+    }
     $('reviewWords').hidden=!n;
     $('reviewWords').disabled=busy;
     $('reviewCount').textContent=n;
-    $('reviewHint').textContent=busy?'':n?strings.reviewHint:strings.editHint;
+    $('reviewHint').textContent=busy?'':automatic?strings.automaticCount(automatic):n?strings.reviewHint:strings.editHint;
     improve.dataset.mode=busy?'cancel':original?'undo':'improve';
     improve.querySelector('span').textContent=busy?strings.cancel:original?strings.undoImprovement:strings.improve;
     improve.title=busy?strings.cancel:original?strings.undoImprovement:strings.improveHint;
     $('refineProgress').textContent=busy?strings.improving:original?strings.improved:'';
   }
-  function showListening(playing) {
-    const button=$('listenWord');
+  function showListening(button,playing) {
     button.toggleAttribute('data-playing',playing);
-    button.title=playing?strings.pause:strings.listen;
+    button.title=playing?strings.pause:button===compare?strings.compareWord:strings.listen;
     button.setAttribute('aria-label',button.title+' · '+button.querySelector('span').textContent);
   }
   function stopListening() {
-    if (previewEnd!==undefined) player.pause();
-    previewEnd=undefined;
-    showListening(false);
+    if (!preview) return;
+    player.pause();
+    showListening(preview.button,false);
+    preview=null;
   }
   player.addEventListener('timeupdate',()=>{
-    if (previewEnd!==undefined && player.currentTime>=previewEnd) stopListening();
+    if (preview && player.currentTime>=preview.end) stopListening();
   });
   player.addEventListener('ended',stopListening);
-  $('listenWord').onclick=()=>{
-    if (previewEnd!==undefined) return stopListening();
-    const {start,end}=target;
-    previewEnd=end+.75;
-    visitSpeaker(Math.max(0,start-.7));
-    showListening(true);
-    if (player.paused) $('play').click();
-  };
+  function preparePreview(button,{start,end}) {
+    button.querySelector('span').textContent=clock(start);
+    button.disabled=$('play').disabled;
+    showListening(button,false);
+    button.onclick=()=>{
+      const same=preview?.button===button;
+      stopListening();
+      if (same) return;
+      preview={button,end:end+.75};
+      visitSpeaker(Math.max(0,start-.7));
+      showListening(button,true);
+      if (player.paused) $('play').click();
+    };
+  }
   function edit(item,word) {
     if (locked || !recording || busy || wordDialog.open) return false;
     const part=recording.parts[item.windowIndex];
@@ -187,9 +264,20 @@ export function initQuality({replace,refine,stop}) {
     } else if (suggest && first+suggest.count<=item.words.length) count=suggest.count;
     const last=item.words[first+count-1];
     const text=item.text.slice(word.from,last.to);
-    target={part,index:word.ordinal,count,text,source:source??text,start:word.start,end:last.end};
+    target={part,index:word.ordinal,count,text,source:source??text,start:word.start,end:last.end,
+      automatic:applied?.automatic};
     value.value=suggest && count===suggest.count?suggest.text:text;
     value.lang=locale(language());
+    const origin=$('wordSource');
+    origin.textContent=applied?.automatic ? strings.automaticWord :
+      suggest?.source==='recording' ? strings.fromRecording :
+      suggest?.source==='history' ? strings.fromHistory : suggest ? strings.fromDictionary : '';
+    if (suggest?.source==='recording') {
+      preparePreview(compare,suggest);
+      origin.append(compare);
+    }
+    origin.hidden=!origin.textContent;
+    $('acceptWord').hidden=Boolean(applied?.automatic);
     remember.checked=false;
     report('wordError');
     const mark=document.createElement('mark');
@@ -198,10 +286,9 @@ export function initQuality({replace,refine,stop}) {
     context.lang=locale(language());
     context.replaceChildren(item.text.slice(item.words[Math.max(0,first-4)].from,word.from),mark,
       item.text.slice(last.to,item.words[Math.min(item.words.length-1,first+count+3)].to));
-    $('rememberHint').textContent=strings.rememberHint(target.source,languageName());
-    $('listenWord').querySelector('span').textContent=clock(word.start);
-    showListening(false);
-    $('listenWord').disabled=$('play').disabled;
+    $('rememberHint').textContent=target.automatic?strings.rememberAutomatic(target.source,languageName()):
+      strings.rememberHint(target.source,languageName());
+    preparePreview(listen,target);
     player.pause();
     wordDialog.showModal();
     value.select();
@@ -212,6 +299,7 @@ export function initQuality({replace,refine,stop}) {
     stopListening();
     value.value='';
     target=null;
+    $('wordSource').textContent='';
     $('wordContext').replaceChildren();
     $('rememberHint').textContent='';
   });
@@ -221,7 +309,9 @@ export function initQuality({replace,refine,stop}) {
     const correction=value.value.trim().normalize('NFC');
     try {
       let revised;
-      const changed=!keep && text!==correction;
+      // The displayed automatic spelling can be saved as an explicit
+      // rule without retyping it. Its source is still the original cue.
+      const changed=!keep && (text!==correction || (target.automatic && remember.checked));
       if (!changed) {
         const words=part.words.slice();
         const confirmed=words.slice(index,index+count).map(w=>part.text.slice(w.from,w.to).toLowerCase());
@@ -246,6 +336,15 @@ export function initQuality({replace,refine,stop}) {
         original.parts[i]=identifyWindow(synced,i);
       }
       recording={...recording,parts};
+      if (target.automatic && changed && remember.checked) {
+        for (const doc of [recording,original]) {
+          if (!doc) continue;
+          doc.parts=doc.parts.map((p,i)=>{
+            const next=overrideAutomatic(p,source,correction,splitting);
+            return next===p?p:identifyWindow(next,i);
+          });
+        }
+      }
       wordDialog.close();
       replace(recording);
       render();
@@ -261,7 +360,7 @@ export function initQuality({replace,refine,stop}) {
     }
     const parts=next.parts.map((s,i)=>identifyWindow(keepCorrections(recording.parts[i],s,splitting),i));
     if (!parts.some(p=>p.text)) throw Error('No improved speech');
-    recording={...next,parts};
+    recording={...next,parts:completeWords(parts)};
     after=0;
     replace(recording);
   }
@@ -279,7 +378,8 @@ export function initQuality({replace,refine,stop}) {
   function ready(file,parts,stats) {
     locked=true;
     splitting=new Intl.Segmenter(locale(language()),{granularity:'word'});
-    recording={file,parts,stats};
+    recording={file,parts:file?completeWords(parts,file):parts,stats};
+    if (recording.parts!==parts) replace({parts:recording.parts});
     original=null;
     after=0;
   }

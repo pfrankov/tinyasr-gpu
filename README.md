@@ -16,6 +16,8 @@ The app labels different voices. You can rename speakers or fix a label. It supp
 
 Use **Dictionary** to save names and technical terms in this browser. Each recording uses the list automatically. For example, enter `GitHub | git hub` to offer the preferred spelling when the two words are heard. Click a dotted underline to replay the phrase, correct it once, or **Remember this replacement** for the recording language.
 
+The app also checks uncertain words against clear mentions elsewhere in the recording, including later ones. It [corrects strong matches](docs/recognition.md#automatic-corrections) directly and offers less certain ones for review. By default, this browser remembers up to 96 spellings per recording language. Your entries and edits take priority.
+
 **Improve** runs a second transcription with beam width 4. You can keep reading, cancel the pass or undo its result. The default pass uses beam width 1. See [personal dictionaries, word review and measured accuracy](docs/recognition.md).
 
 When a file enters the page or you open the file picker, the app starts downloading missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).

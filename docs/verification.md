@@ -1,6 +1,6 @@
 # Benchmark results and verification
 
-[Personal dictionary, word review and beam 4](recognition.md) covers the two browser decoders, Russian word error rates, and the cost of automatic review on one-hour files.
+[Personal dictionary, automatic corrections and beam 4](recognition.md) covers both browser decoders, Russian word error rates, [spelling checks on full recordings](recognition.md#automatic-correction-checks) and the cost of word review on one-hour files.
 
 **December 18, 2026** · [File selection to full text, speaker labels and first search](startup.md) · [Browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
 

@@ -76,6 +76,7 @@ test-web: standalone
 	node tests/personal.mjs
 	CPU=1 node tests/personal.mjs
 	STANDALONE=1 node tests/personal.mjs
+	node tests/automatic.mjs
 	node tests/refinement.mjs
 	node tests/processing.mjs
 	node tests/parallel.mjs

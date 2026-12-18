@@ -233,7 +233,7 @@ async function run(code) {
   await Promise.all(closing);
   assert.equal(page.workers().length,0);
   assert.equal(await query.inputValue(),'');
-  await page.locator('summary').click();
+  await page.locator('footer summary').click();
   await el('forgetSearch').click();
   await el('forgetSearch').waitFor({state:'hidden'});
   assert.ok(await el('forget').isVisible() && await el('forgetSpeakers').isVisible());

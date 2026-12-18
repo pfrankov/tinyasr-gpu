@@ -838,10 +838,24 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 .editor textarea { resize:vertical; min-height:90px; max-height:38dvh; line-height:1.62; margin-bottom:9px; }
 .editor textarea::placeholder { color:var(--muted); opacity:1; }
 .editor textarea:focus,#wordValue:focus { outline:2px solid var(--focus); outline-offset:1px; }
-.editor input[type=checkbox] { margin:0; width:18px; height:18px; }
+.editor input[type=checkbox] { margin:0; width:18px; height:18px; flex:none; }
 .editor .remember { gap:9px; cursor:pointer; margin:18px 0 3px; }
-#rememberHint { padding-left:27px; }
+#rememberHint,#historyHint { padding-left:27px; }
+#wordSource { display:flex; align-items:center; gap:10px; margin-top:7px; color:var(--accent); }
+#history { margin-top:18px; border-top:1px solid var(--line); }
+#observed { display:block; margin:5px 0 0 27px; font-size:.855rem; }
+#observed summary { justify-self:start; color:var(--accent); font-weight:550; padding:5px 0; min-height:34px; }
+#observed summary svg { flex:none; }
+#observedWords { display:flex; flex-wrap:wrap; gap:6px; margin:4px -3px; max-height:min(26dvh,190px); overflow:auto; padding:3px; }
+#observedWords button { background:var(--soft); border-radius:8px; gap:6px; min-height:32px; max-width:100%; padding:5px 9px; }
+#observedWords bdi { overflow-wrap:anywhere; }
+#observedWords svg { width:13px; height:13px; color:var(--quiet); flex:none; }
+#forgetHistory { min-height:34px; color:var(--quiet); text-align:left; }
+#observedWords button:hover,#forgetHistory:hover { color:var(--danger); }
 .editor-buttons { justify-content:flex-end; gap:9px; margin-top:24px; }
+#dictionaryForm { padding-bottom:0; }
+#dictionaryForm .editor-buttons { position:sticky; bottom:0; padding:14px 0 18px; margin-top:10px; border-top:1px solid var(--line); background:var(--surface); }
+#dictionaryDialog { scroll-padding-bottom:78px; }
 .editor [role=alert] { margin-top:14px; color:var(--danger); }
 #learnedList { margin:8px 0 0; padding:0; }
 #learnedList li { gap:8px; border-bottom:1px solid var(--line); font-size:.89rem; padding:4px 0; color:var(--quiet); }
@@ -851,11 +865,11 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 .excerpt { margin-top:14px; padding-block:14px; border-block:1px solid var(--line); }
 .excerpt bdi { font-size:.96rem; line-height:1.55; overflow-wrap:anywhere; }
 .excerpt mark { background:var(--highlight); color:var(--ink); border-radius:4px; }
-#listenWord { color:var(--accent); border-radius:9px; background:var(--tint); font-size:.8rem; gap:5px; min-height:37px; padding-inline:9px; }
-#listenWord svg { width:15px; height:15px; }
-#listenWord:not([data-playing]) path:last-child,#listenWord[data-playing] path:first-child { display:none; }
-#listenWord path:last-child { stroke-width:3; }
-#listenWord:hover,#listenWord[data-playing] { background:var(--primary); color:var(--on-primary); }
+.listen { color:var(--accent); border-radius:9px; background:var(--tint); font-size:.8rem; gap:5px; min-height:37px; padding-inline:9px; flex:none; }
+.listen svg { width:15px; height:15px; }
+.listen:not([data-playing]) path:last-child,.listen[data-playing] path:first-child { display:none; }
+.listen path:last-child { stroke-width:3; }
+.listen:hover,.listen[data-playing] { background:var(--primary); color:var(--on-primary); }
 @media (max-width:930px) {
   #openDictionary { width:38px; height:40px; }
   #openDictionary span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }

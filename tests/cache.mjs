@@ -223,7 +223,7 @@ try {
   await select('uk');
   await changing.closed;
   assert.equal(page.workers().length,0);
-  await page.locator('summary').click();
+  await page.locator('footer summary').click();
   await page.locator('#forget').click();
   await prepare.waitFor();
   assert.equal(await state(page),'missing');

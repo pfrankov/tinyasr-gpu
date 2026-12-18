@@ -25,13 +25,14 @@ test('a private run only rehearses publishing, the public branch contains only s
     git('push','-q','origin','main');
     return git('rev-parse','HEAD');
   };
-  const run=(visibility,sha,tag,extra=[])=>{
+  const run=(visibility,sha,tag,extra=[],missing)=>{
     const site=mkdtempSync(join(dir,'site '));
     mkdirSync(join(site,'fonts'));
     for(const name of ['index.html','app.js','i18n.js','examples.js','speakers.js','diarization.js',
+      'quality.js','personal.js','dictionary.js','suggestions.js','timing.js',
       'speaker-groups.js','speaker-text.js','voice-models.js','soundtrack.js','worker.js','tinyasr_bg.wasm','example.opus',
       'search.js','search-models.js','search-worker.js','example-en.opus','LICENSE','NOTICE.md','fonts/OFL.txt',...extra]) {
-      writeFileSync(join(site,name),tag);
+      if (name!==missing) writeFileSync(join(site,name),tag);
     }
     const output=join(site,'..','output');
     writeFileSync(output,'');
@@ -40,6 +41,7 @@ test('a private run only rehearses publishing, the public branch contains only s
     return readFileSync(output,'utf8').trim();
   };
   const a=makeRevision('one');
+  assert.throws(()=>run('public',a,'a',[],'suggestions.js'),/Missing suggestions.js/);
   for (const file of ['segmentation.onnx','weights.onnx.gz','speech.tzf.gz','model.safetensors','tokenizer.json'])
     assert.throws(()=>run('public',a,'a',[file]),/Expected only public web assets/);
   assert.equal(run('private',a,'a'),'');

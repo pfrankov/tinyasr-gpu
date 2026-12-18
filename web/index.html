@@ -291,12 +291,24 @@
       </div>
       <p data-text="dictionaryInfo"></p>
       <label for="dictionaryTerms" data-text="terms"></label>
-      <textarea id="dictionaryTerms" rows="6" dir="auto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="dictionarySyntax" autofocus></textarea>
+      <textarea id="dictionaryTerms" rows="4" dir="auto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="dictionarySyntax" autofocus></textarea>
       <p id="dictionarySyntax" data-text="dictionarySyntax"></p>
       <section id="learned" hidden>
         <h3 id="learnedTitle"></h3>
         <p data-text="learnedHint"></p>
         <ul id="learnedList"></ul>
+      </section>
+      <section id="history">
+        <label class="remember">
+          <input id="rememberHistory" type="checkbox" aria-describedby="historyHint">
+          <span data-text="rememberHistory"></span>
+        </label>
+        <p id="historyHint" data-text="historyHint"></p>
+        <details id="observed" hidden>
+          <summary><span id="observedTitle"></span><svg aria-hidden="true"><use href="#icon-down"/></svg></summary>
+          <div id="observedWords"></div>
+          <button type="button" id="forgetHistory" data-text="forgetHistory"></button>
+        </details>
       </section>
       <p id="dictionaryError" role="alert" hidden></p>
       <div class="editor-buttons">
@@ -312,13 +324,14 @@
         <button type="button" data-dismiss data-label="closeEditor"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
       </div>
       <div class="excerpt">
-        <button type="button" id="listenWord" data-title="listen">
+        <button type="button" class="listen" id="listenWord" data-title="listen">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-11 7z"/><path d="M6 4v12m8-12v12"/></svg><span></span>
         </button>
         <bdi id="wordContext"></bdi>
       </div>
       <label for="wordValue" data-text="spelling"></label>
-      <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" autofocus>
+      <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="wordSource" autofocus>
+      <p id="wordSource" hidden></p>
       <label class="remember"><input type="checkbox" id="rememberWord" aria-describedby="rememberHint"><span data-text="remember"></span></label>
       <p id="rememberHint"></p>
       <p id="wordError" role="alert" hidden></p>

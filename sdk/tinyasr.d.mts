@@ -19,6 +19,8 @@ export interface Word {
   /** Weakest nonblank token score gap. Lower is less certain. This is
    * not a probability. Only present for scored ASR words when requested. */
   margin?: number;
+  /** Half-open UTF-16 range of a close token decision within this word. */
+  weak?: [number, number];
   /** Optional preferred spelling for a pronunciation starting at this word. */
   suggestion?: {text:string; count:number};
   /** Applied replacement, original phrase and position inside the new spelling. */

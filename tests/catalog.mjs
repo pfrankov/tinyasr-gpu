@@ -49,6 +49,10 @@ try {
     assert.deepEqual(voices,[]);
   }
   async function transcribe(tag,backend) {
+    const observations=()=>page.evaluate(()=>Object.fromEntries(
+      Object.entries(localStorage).filter(([k])=>k.startsWith('tinyasr.observed.'))
+    ));
+    const before=quality && await observations();
     const file = resolve(samples,tag+'.wav');
     await access(file);
     await page.locator('#backend').selectOption(backend);
@@ -63,6 +67,11 @@ try {
     let improved;
     if (quality) {
       assert.ok(text.trim(),tag);
+      const after=await observations();
+      const key='tinyasr.observed.'+tag;
+      const other=data=>Object.fromEntries(Object.entries(data).filter(([k])=>k!==key));
+      assert.deepEqual(other(after),other(before),tag+' changed another language');
+      if (after[key]) assert.ok(JSON.parse(after[key]).entries.length<=96,tag);
       await page.locator('#improve').click();
       await page.locator('#improve[data-mode=undo], #notice:not([hidden])').first().waitFor();
       assert.equal(await page.locator('#notice').isVisible(),false,tag);
@@ -71,6 +80,7 @@ try {
       assert.ok(improved.trim(),tag);
       await page.locator('#improve').click();
       assert.equal(await transcript(),text,tag);
+      assert.deepEqual(await observations(),after,tag+' double-counted improvement');
     }
     await page.locator('#again').click();
     return quality?{text,improved}:text;

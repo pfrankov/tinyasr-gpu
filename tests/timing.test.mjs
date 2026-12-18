@@ -11,7 +11,8 @@ test('an optional score reports the closest token contest inside each Unicode wo
   const scores = Uint8Array.from([0,48,32,4,62,0,0,20,20,45,0,0]);
   const words = wordTimes(text,frames,segmenter,0,2,scores);
   assert.deepEqual(words.map(w=>w.margin),[.5,2.5]);
-  assert.deepEqual(words.map(({margin,...word})=>word),plain);
+  assert.deepEqual(words.map(w=>w.weak),[[2,3],undefined]);
+  assert.deepEqual(words.map(({margin,weak,...word})=>word),plain);
   assert.throws(()=>wordTimes(text,frames,segmenter,0,2,scores.slice(1)),/margin/i);
 });
 test('a media clock rounded to microseconds keeps the selected speaker at a word boundary', () => {

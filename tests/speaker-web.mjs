@@ -333,7 +333,7 @@ async function verify(ru) {
   }
   await el('again').click();
   assert.ok(await manage.isHidden());
-  await page.locator('details summary').click();
+  await page.locator('footer summary').click();
   await el('forgetSpeakers').click();
   await el('forgetSpeakers').waitFor({ state: 'hidden' });
   assert.ok(await el('forget').isVisible());
