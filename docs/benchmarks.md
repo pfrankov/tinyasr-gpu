@@ -129,6 +129,21 @@ TINYASR_MODELS_DIR=.cache node tests/preload.mjs --standalone
 
 The first check intercepts all model URLs and requires no saved weights. For a real connection check, inspect the timing of each response in a fresh profile. DNS and TLS may finish before the gesture. A browser can also defer the connection until it receives a request. Keep network timings separate from speech model speed.
 
+## Word review and learning
+
+The [word review benchmark](../scripts/benchmark-review.mjs) measures both one-hour examples in Chrome with WebGPU. It checks that the transcript, timestamps and speaker labels stay identical across passes and that the review count matches the actual underlines. Use the [local speech archive](#use-local-weights) to avoid downloading the same weights on each run.
+
+```sh
+npm run build
+export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"
+node scripts/cache-speakers.mjs --with-search
+node scripts/benchmark-review.mjs 5 > word-review.csv
+```
+
+To compare with [the previous review logic](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920), set `BASELINE_DIR` to that checkout's built `dist` directory. The runner alternates the two sites, each with its own browser storage. It accepts one to seven measured passes per language. Run 0 starts with an empty profile and populates the vocabulary. Use later runs for warm medians.
+
+`model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from the sample click end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
+
 ## Measuring file startup
 
 Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.

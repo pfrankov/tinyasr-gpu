@@ -6,6 +6,7 @@ import { analyzeVoices } from './diarization.js';
 import { loadFiles, loadModel, modelFor, prepareWeight } from './models.js';
 import { voiceModels } from './voice-models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
+export { suggestWords } from './suggestions.js';
 export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
 export async function prepareModel(language, options = {}) {
@@ -124,7 +125,7 @@ export class Transcriber {
   }
 
   async transcribe(file, { onProgress, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
-    dictionary, replacements, beam = 1, wordScores = false } = {}) {
+    dictionary, replacements, vocabulary, beam = 1, wordScores = false } = {}) {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
@@ -132,7 +133,8 @@ export class Transcriber {
     if (beam !== 1 && beam !== 4) throw new RangeError('Expected beam 1 or 4');
     if (typeof wordScores !== 'boolean') throw new TypeError('Expected a boolean for wordScores');
     const start = performance.now();
-    const spelling = dictionaryPlan(this.#language, dictionary, replacements);
+    const spelling = dictionaryPlan(this.#language, dictionary, replacements, vocabulary);
+    if (vocabulary?.length) wordScores=true;
     const segments = [];
     const parts = [];
     const controller = new AbortController();

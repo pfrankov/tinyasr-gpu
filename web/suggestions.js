@@ -1,10 +1,10 @@
-import { spellingKey } from './dictionary.js';
+import { mixedAlphabet, plainLetters, spellingKey, spellLike, withoutMarks } from './dictionary.js';
 import { locale } from './languages.js';
 import { REVIEW_MARGIN, wordUnits } from './timing.js';
 
 // Keep spelling evidence separate from decoder weights and explicit rules.
 // The list contains only individual labels, never their audio or context.
-export const MAX_SAVED_WORDS = 96;
+export const MAX_SAVED_WORDS = 1024;
 const MAX_TRACKED = 8192;
 const confident = 4;
 const corroborating = 3;
@@ -14,9 +14,9 @@ const technical = /.[\p{Lu}\p{Lt}]|[+#&]/u;
 const labelPattern = /^\.?\p{L}[\p{L}\p{M}]*(?:[’'&\u200c\u200d]\p{L}[\p{L}\p{M}]*)*(?:\+\+|#)?$/u;
 
 export function isLabel(s) {
-  if (typeof s !== 'string' || s.length<2 || s.length>40 || !labelPattern.test(s)) return false;
-  if (/\p{Script=Latin}/u.test(s) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(s)) return false;
-  return s.length>=5 || technical.test(s) || (s.length>=3 && uncased.test(s));
+  if (typeof s !== 'string' || s.length<2 || s.length>40) return false;
+  if (s.length<4 && !technical.test(s) && !(s.length>=3 && uncased.test(s))) return false;
+  return plainLetters.test(s) || (labelPattern.test(s) && !mixedAlphabet(s));
 }
 
 function address(text,word) {
@@ -43,9 +43,9 @@ function similar(a,b,weak) {
   return start<weak[1] && weak[0]<start+x.length;
 }
 
-function manualTerms(lang,dictionary,replacements) {
+function manualTerms(lang,dictionary,vocabulary) {
   const protectedKeys=new Set(), preferred=new Map();
-  if (!dictionary.length && !replacements.length) return {protectedKeys,preferred};
+  if (!dictionary.length && !vocabulary.length) return {protectedKeys,preferred};
   const segmenter=new Intl.Segmenter(lang,{granularity:'word'});
   function add(value,offer) {
     for (const {segment} of wordUnits(value,segmenter)) protectedKeys.add(spellingKey(segment,lang));
@@ -54,9 +54,9 @@ function manualTerms(lang,dictionary,replacements) {
   for (const line of dictionary) {
     for (const [i,form] of line.split('|').entries()) add(form.trim(),i===0);
   }
-  for (const {from,to} of replacements) {
-    add(from,false);
-    add(to,true);
+  for (const {text,forms} of vocabulary) {
+    for (const form of forms) add(form,false);
+    add(text,true);
   }
   return {protectedKeys,preferred};
 }
@@ -92,22 +92,35 @@ const established = item => item && (item.mentions>=3 || (item.priority!==2 && i
 
 // Score the original cues together, including later evidence. Nothing
 // produced by this pass is fed back into the observations.
-export function suggestWords(parts,{language,dictionary=[],replacements=[],knownWords=[],strong=[]}) {
+export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWords=[],strong=[]}) {
   const lang=locale(language);
   const key=s=>spellingKey(s,lang);
-  const {protectedKeys,preferred}=manualTerms(lang,dictionary,replacements);
+  const {protectedKeys,preferred}=manualTerms(lang,dictionary,vocabulary);
   const seen=new Map(), uncertain=[];
+  const checks=new Set(), queued=new Set();
+  function queue(word,spelling) {
+    if (queued.has(spelling)) return;
+    queued.add(spelling);
+    checks.add(word);
+  }
   for (const part of parts) {
     const {text,words}=part;
+    const hasAddresses=/[@:/\\=_\d]|\.[\p{L}\d]/u.test(text);
     for (let i=0;i<words.length;i++) {
       const w=words[i];
-      if (w.reviewed || w.corrected || w.replacement || w.suggestion || !Number.isFinite(w.margin)) continue;
+      if (w.reviewed || w.corrected || w.replacement) continue;
+      if (w.suggestion) {
+        const last=words[i+w.suggestion.count-1];
+        if (last) queue(w,key(text.slice(w.from,last.to)));
+        continue;
+      }
+      if (!Number.isFinite(w.margin)) continue;
       const label=text.slice(w.from,w.to);
-      if (!isLabel(label) || address(text,w)) continue;
+      if (!isLabel(label) || (hasAddresses && address(text,w))) continue;
       const spelling=key(label);
       if (w.margin<=REVIEW_MARGIN) {
         if (!protectedKeys.has(spelling) && w.weak && spelling.length===label.length) {
-          uncertain.push({word:w,spelling,part,index:i});
+          uncertain.push({word:w,spelling,label,part,index:i});
         }
         continue;
       }
@@ -141,15 +154,17 @@ export function suggestWords(parts,{language,dictionary=[],replacements=[],known
       if (!priority && label.length>=10 && item.count<=4) (item.contexts??=[]).push([part,i]);
     }
   }
-  // Without a distinctive spelling, require repetition. Short ordinary
-  // words produce mostly grammatical variants in inflected languages.
+  // Learn broadly for confirming words. Use a much narrower set when
+  // proposing different spellings, especially for inflected languages.
   const reliable=[...seen.values()].filter(x=>!protectedKeys.has(x.spelling) && (x.priority ||
-    (x.count>=2 && (uncased.test(x.label) || x.label.length>=10))));
+    (x.count>=2 && (uncased.test(x.label) || x.label.length>=10 || x.mentions>=2)) ||
+    (x.best>=6 && x.label.length>=8)));
   reliable.sort((a,b)=>b.priority-a.priority || b.mentions-a.mentions || b.best-a.best);
   const top=reliable.slice(0,MAX_SAVED_WORDS);
-  const learned=top.map(x=>x.label);
+  const labelFor=x=>x.priority?x.label:plainLetters.test(x.label)?x.spelling:x.label.toLocaleLowerCase(lang);
+  const learned=top.map(labelFor);
   const suggestions=new Map();
-  const result={suggestions,learned,strong:top.filter(established).map(x=>x.label)};
+  const result={suggestions,learned,strong:learned.filter((_,i)=>established(top[i])),checks};
   if (!uncertain.length) return result;
 
   // Index only plausible endings. Cap the fan-out instead of comparing
@@ -168,8 +183,32 @@ export function suggestWords(parts,{language,dictionary=[],replacements=[],known
   for (const [spelling,term] of preferred) {
     offer(term,'dictionary',undefined,established(seen.get(spelling)) || (technical.test(term) && term.length>=7));
   }
-  for (const item of reliable.slice(0,512)) offer(item.label,'recording',item.start,established(item));
-  for (const term of knownWords.slice(0,MAX_SAVED_WORDS)) if (isLabel(term)) offer(term,'history');
+  for (const [i,item] of top.entries()) {
+    if (item.priority || (item.count>=2 && (uncased.test(item.label) || item.label.length>=10))) {
+      offer(learned[i],'recording',item.start,established(item));
+    }
+  }
+  const known=new Set();
+  for (const term of knownWords.slice(0,MAX_SAVED_WORDS)) {
+    if (!isLabel(term)) continue;
+    known.add(key(term));
+    if (capitals.test(term) || technical.test(term) || uncased.test(term) || (term.length>=10 && trusted.has(term))) {
+      offer(term,'history');
+    }
+  }
+  // Two genuinely different spellings with an accent can both be valid.
+  // Show one comparison only when neither has a clear reading. Never merge
+  // their dictionary keys or infer an automatic substitution from accents.
+  const accents=new Map();
+  for (const item of uncertain) {
+    if (item.word.margin>.25 || item.spelling.length<4 || seen.has(item.spelling) || known.has(item.spelling)) continue;
+    const base=withoutMarks(item.spelling);
+    const other=accents.get(base);
+    if (!other) accents.set(base,item);
+    else if (other.spelling!==item.spelling && !other.alternate) {
+      other.alternate=item;
+    }
+  }
   for (const target of uncertain) {
     const {word,spelling}=target;
     const exact=registered.get(spelling);
@@ -183,7 +222,16 @@ export function suggestWords(parts,{language,dictionary=[],replacements=[],known
       }
       continue;
     }
-    if (seen.has(spelling)) continue;
+    if (seen.has(spelling) || known.has(spelling)) continue;
+    if (target.alternate) {
+      const alt=target.alternate;
+      suggestions.set(word,{text:spellLike(target.label,alt.label,lang),source:'variant',start:alt.word.start,end:alt.word.end});
+      queue(word,spelling);
+      continue;
+    }
+    // A weak syllable alone is common. Reserve review without a spelling
+    // candidate for unusual words with multiple independent close calls.
+    const contested=word.contested && spelling.length>=7 && (word.contested>=3 || capitals.test(target.label));
     const groups=uncased.test(spelling) ? [spelling.length-1,spelling.length,spelling.length+1] : [spelling.slice(-2)];
     let best, ambiguous=false, competing=false;
     for (const group of groups) {
@@ -205,14 +253,15 @@ export function suggestWords(parts,{language,dictionary=[],replacements=[],known
     if (best && !ambiguous) {
       const {text,source,start}=best;
       if (source!=='dictionary' && !best.strong && text.length<6 && !technical.test(text) && !uncased.test(text)) continue;
-      const hint={text,source};
+      const hint={text:spellLike(target.label,text,lang),source};
       if (start!==undefined) {
         hint.start=start;
         hint.end=seen.get(best.spelling).end;
       }
       if (!competing && automatic(target,best,seen,key)) hint.automatic=true;
+      if (!hint.automatic) queue(word,spelling);
       suggestions.set(word,hint);
-    }
+    } else if (contested) queue(word,spelling);
   }
   return result;
 }

@@ -40,8 +40,8 @@ export function wordTimes(text, frames, segmenter, start, end, margins) {
     if (prev && onset - prev.end <= .32) prev.end = onset;
     const word = { from: index, to: limit, start: onset, end: tail };
     if (margins) {
-      // A close choice in any part of a name is worth reviewing. A logit
-      // margin is relative evidence, not a probability of correctness.
+      // A single close choice locates uncertainty but rarely justifies
+      // interrupting the reader. Margins are relative, not probabilities.
       let min = 127;
       for (let i = index; i < limit; i++) min = Math.min(min, margins[i]);
       word.margin = min / 8;
@@ -53,6 +53,17 @@ export function wordTimes(text, frames, segmenter, start, end, margins) {
         let to = from + 1;
         while (to < limit && margins[to] === min) to++;
         word.weak = [from - index, to - index];
+        // All characters of a token share one score. Count runs rather
+        // than letters. Equal adjacent scores count conservatively as one.
+        if (min<=2) {
+          let near=0,weak=0;
+          for (let i=index;i<limit;i++) {
+            if (i>index && margins[i]===margins[i-1]) continue;
+            if (margins[i]<=REVIEW_MARGIN*8) weak++;
+            if (margins[i]<=2) near++;
+          }
+          if (near>=2) word.contested=weak;
+        }
       }
     }
     words.push(word);

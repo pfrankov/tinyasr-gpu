@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import {MAX_SAVED_WORDS} from '../web/suggestions.js';
 import { serve } from '../scripts/serve.mjs';
 import { catalog, spec, stubModel, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 
@@ -71,7 +72,7 @@ try {
       const key='tinyasr.observed.'+tag;
       const other=data=>Object.fromEntries(Object.entries(data).filter(([k])=>k!==key));
       assert.deepEqual(other(after),other(before),tag+' changed another language');
-      if (after[key]) assert.ok(JSON.parse(after[key]).entries.length<=96,tag);
+      if (after[key]) assert.ok(JSON.parse(after[key]).entries.length<=MAX_SAVED_WORDS,tag);
       await page.locator('#improve').click();
       await page.locator('#improve[data-mode=undo], #notice:not([hidden])').first().waitFor();
       assert.equal(await page.locator('#notice').isVisible(),false,tag);

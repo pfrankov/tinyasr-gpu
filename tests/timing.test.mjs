@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { atTime, wordTimes } from '../web/timing.js';
 
 const split = locale => new Intl.Segmenter(locale, { granularity:'word' });
+test('one uncertain token spanning multiple letters counts once',()=>{
+  const get=margins=>wordTimes('ярмарка',[9,9,10,10,11,11,12],split('ru'),0,1,margins)[0];
+  assert.equal(get([1,1,1,1,40,40,55]).contested,undefined);
+  assert.equal(get([1,1,8,8,2,2,42]).contested,3);
+  assert.equal(get([0,0,70,70,2,2,42]).contested,2);
+  assert.equal(get([0,0,70,70,5,5,42]).contested,undefined);
+});
 test('an optional score reports the closest token contest inside each Unicode word', () => {
   const text = '«café, 𐐀a!»';
   const frames = Array.from({length:text.length},(_,i)=>i+8);

@@ -28,7 +28,6 @@ fn normalize(s: &str) -> String {
             '▁' | ',' | '.' | '?' | '!' | ':' | ';' | '…' | '—' | '–' | '-' | '‑' | '/' | '«'
             | '»' | '。' | '，' | '、' | '؟' | '،' | '।' | '！' | '？' => out.push(' '),
             _ if c.is_whitespace() => out.push(' '),
-            'ё' => out.push('е'),
             'ς' => out.push('σ'),
             _ => out.push(c),
         }
@@ -62,7 +61,10 @@ impl Node {
         let specific = self.depth >= 3 && (self.phrase || self.distinctive);
         let potential = match (self.terminal, specific) {
             (true, true) => (self.depth * 24).min(128),
-            (true, false) => (self.depth * 10).min(48),
+            // Short words often also start a different inflection. Give
+            // them at most 0.5 logit and keep the full bonus for longer terms.
+            (true, false) if self.depth <= 4 => self.depth * 4,
+            (true, false) => 48,
             (false, _) if self.depth < 4 => 0,
             (false, true) => ((self.depth - 2) * 16).min(88),
             (false, false) => ((self.depth - 2) * 8).min(42),
@@ -271,6 +273,22 @@ mod tests {
         score
     }
     #[test]
+    fn dictionary_bonuses_distinguish_russian_vowels() {
+        assert!(total("Небо", &["▁не", "бо"]) > 0.);
+        assert!(total("нёбо", &["▁Нёбо"]) > 0.);
+        assert_eq!(total("Небо", &["▁нё", "бо"]), 0.);
+        assert_eq!(total("нёбо", &["▁небо"]), 0.);
+    }
+    #[test]
+    fn short_ordinary_words_only_break_close_contests() {
+        for (term, piece) in [("Небо", "▁Небо"), ("Rose", "▁Rose"), ("Дом", "▁дом")]
+        {
+            let bonus = total(term, &[piece]);
+            assert!(bonus > 0. && bonus <= 0.5, "{term} received {bonus}");
+        }
+        assert!(total("PostgreSQL", &["▁PostgreSQL"]) > 1.);
+    }
+    #[test]
     fn short_accidental_prefixes_are_neutral() {
         let terms = "Telegram\nДаниил Григорьев";
         assert_eq!(total(terms, &["▁The"]), 0.);
@@ -315,7 +333,14 @@ mod tests {
             assert!(expected > 0.);
             assert_eq!(total(term, tokens), expected);
         }
-        assert_eq!(total("git\ngit lab", &["▁Git", "▁Lab"]), 3.1875);
-        assert_eq!(total("git lab\ngit", &["▁Git", "▁Lab"]), 3.1875);
+        // Completing a three-letter word now contributes 12/32. The
+        // three-letter phrase completion still contributes 72/32.
+        assert_eq!(total("git\ngit lab", &["▁Git", "▁Lab"]), 2.625);
+        assert_eq!(total("git lab\ngit", &["▁Git", "▁Lab"]), 2.625);
+    }
+    #[test]
+    fn longer_phonetic_hints_retain_their_completion_bonus() {
+        assert_eq!(total("Redis\nредис", &["▁ре", "дис"]), 1.5);
+        assert_eq!(total("Марина", &["▁Ма", "рина"]), 1.5);
     }
 }

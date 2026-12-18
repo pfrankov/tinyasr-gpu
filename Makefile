@@ -77,6 +77,7 @@ test-web: standalone
 	CPU=1 node tests/personal.mjs
 	STANDALONE=1 node tests/personal.mjs
 	node tests/automatic.mjs
+	node tests/word-review.mjs
 	node tests/refinement.mjs
 	node tests/processing.mjs
 	node tests/parallel.mjs

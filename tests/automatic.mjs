@@ -128,22 +128,21 @@ try {
   assert.match(await el('wordSource').textContent(),/automatic/);
   assert.ok(await el('listenSource').isHidden());
   assert.ok(await el('acceptWord').isHidden());
-  // Remembering the suggested text as-is must promote the automatic
-  // decision to a user's explicit rule, even without typing a new letter.
-  await el('rememberWord').check();
+  // Saving the automatic spelling as-is promotes it to the dictionary.
+  assert.equal(await el('rememberWord').count(),0);
   await el('saveWord').click();
   await el('openDictionary').click();
-  assert.match(await el('learnedList').textContent(),/Putersburg.*Petersburg/);
+  assert.equal(await el('learnedList').textContent(),'Petersburg');
   await page.locator('#learnedList button').click();
   await el('saveDictionary').click();
   assert.equal(await clip(),raw.replace('Putersburg','Petersburg'));
   await name.click({modifiers:['Alt']});
   await el('wordValue').fill('Peterborough');
-  await el('rememberWord').check();
   await el('saveWord').click();
   assert.match(await clip(),/Peterborough sky/);
   await el('openDictionary').click();
   await el('observedTitle').click();
+  await el('observedFilter').fill('petersburg');
   assert.match(await el('observedWords').innerText(),/Petersburg/);
   await el('forgetHistory').click();
   await el('rememberHistory').uncheck();

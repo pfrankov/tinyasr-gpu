@@ -47,23 +47,30 @@ try {
   });
   await page.locator('#sample').setInputFiles('tests/fixtures/ru.wav');
   const quality=await page.evaluate(async()=>{
-    const {Transcriber}=await import('./tinyasr.mjs');
+    const {Transcriber,suggestWords}=await import('./tinyasr.mjs');
     const file=document.getElementById('sample').files[0];
     const asr=new Transcriber();
     try {
       const invalid=await asr.transcribe(file,{beam:3}).then(()=>'',e=>e.name);
       const base=await asr.transcribe(file,{wordScores:true});
+      const options={vocabulary:[{text:'тридцать минут',forms:['полчаса']}]};
+      const learned=await asr.transcribe(file,options);
+      const review=suggestWords(learned.segments,{language:'ru',...options});
       const changed=await asr.transcribe(file,{
         replacements:[{from:'деревне',to:'деревне Иваново'}],
         dictionary:['Название | полчаса'],wordScores:true
       });
       const improved=await asr.transcribe(file,{beam:4,wordScores:true});
       const reset=await asr.transcribe(file);
-      return {invalid,base,changed,improved,reset};
+      return {invalid,base,changed,improved,reset,learned,checks:review.checks.size,observed:review.learned};
     } finally { asr.close(); }
   });
   assert.equal(quality.invalid,'RangeError');
   assert.equal(quality.base.text,first);
+  assert.equal(quality.learned.text,first);
+  assert.ok(quality.learned.segments[0].words.every(w=>Number.isFinite(w.margin)));
+  assert.equal(quality.checks,0);
+  assert.ok(quality.observed.includes('прогуляться'));
   assert.match(quality.changed.text,/деревне Иваново/);
   assert.ok(quality.changed.segments[0].words.some(w=>w.suggestion?.text==='Название'));
   assert.match(quality.improved.text,/прогуляться/);

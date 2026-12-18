@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {suggestWords, isLabel, MAX_SAVED_WORDS} from '../web/suggestions.js';
 import {wordTimes,wordUnits} from '../web/timing.js';
 import {locale} from '../web/languages.js';
-import {applySuggestions, correctWords, overrideAutomatic} from '../web/dictionary.js';
+import {applySuggestions, correctWords, dictionaryPlan, applyDictionary} from '../web/dictionary.js';
 
 function part(text,scores,language='ru',start=0) {
   const s=new Intl.Segmenter(locale(language),{granularity:'word'});
@@ -31,6 +31,14 @@ test('a clear name later in the file helps a weak earlier occurrence without cha
   assert.deepEqual(suggestWords([first],{language:'ru',knownWords:learned}).suggestions.get(first.words[2]),
     {text:'Азарова',source:'history'});
 });
+test('an automatically resolved occurrence does not hide a later unresolved one',()=>{
+  const p=part('Putersburg. Putersburg. Putersburg.',[[.25,1,3],[.75,1,3],[.875,1,3]],'en');
+  p.words[0].contested=2;
+  const result=suggestWords([p],{language:'en',knownWords:['Petersburg'],strong:['Petersburg']});
+  assert.ok(result.suggestions.get(p.words[0]).automatic);
+  assert.equal(result.suggestions.get(p.words[1]).text,'Petersburg');
+  assert.deepEqual([...result.checks],[p.words[1]]);
+});
 test('a real uncertain syllable in White Nights and a reliable occurrence of Petersburg',()=>{
   const sunset=part('Cold Putersburg sky.',[3,[.25,1,3],4],'en',2479);
   const earlier=part('in Petersburg.',[9,4.125],'en',2032);
@@ -46,7 +54,7 @@ test('manual terms, protected aliases, reviewed words and explicit substitutions
   assert.equal(hint({dictionary:['Назарова']}),undefined);
   assert.equal(hint({dictionary:['Анна Назарова']}),undefined);
   assert.equal(hint({dictionary:['Кирилл | Назарова']}),undefined);
-  assert.equal(hint({replacements:[{from:'Назарова',to:'Кузнецова'}]}),undefined);
+  assert.equal(hint({vocabulary:[{text:'Кузнецова',forms:['Назарова']}]}),undefined);
   assert.deepEqual(hint({dictionary:['Лазарова']}),{text:'Лазарова',source:'dictionary'});
   for (const flag of ['reviewed','replacement','suggestion','corrected']) {
     data.words[1][flag]=true;
@@ -78,7 +86,7 @@ test('learning is bounded, avoids URLs, numbers, manual rules, and corrected or 
   assert.deepEqual(learned,['WebGPU']);
   assert.deepEqual(suggestWords([part('Contact Ada@Example.com via https://Service.example.',[6,7,8,9,6,7],'en')],
     {language:'en'}).learned,[]);
-  const parts=Array.from({length:201},(_,i)=>part('Это Мария'+String.fromCharCode(1072+i%30,1072+Math.floor(i/30)),[6,6]));
+  const parts=Array.from({length:MAX_SAVED_WORDS+10},(_,i)=>part('Это Мария'+String.fromCharCode(1072+i%30,1072+Math.floor(i/30)),[6,6]));
   assert.equal(suggestWords(parts,{language:'ru'}).learned.length,MAX_SAVED_WORDS);
 });
 test('nocase scripts can learn a repeated spelling and accents are preserved',()=>{
@@ -91,11 +99,13 @@ test('nocase scripts can learn a repeated spelling and accents are preserved',()
   const main=part('Yeni İstanbul',[5,6],'tr',41);
   assert.ok(suggestWords([main,ist],{language:'tr'}).learned.includes('İstanbul'));
 });
-test('common conversational words do not fill the cross-recording dictionary',()=>{
+test('clear repetitions confirm spellings without making ordinary words fuzzy correction targets',()=>{
   const phrases=['Надо сказать несколько слов.','Можно сказать несколько слов.'];
-  const parts=phrases.map(t=>part(t,[8,8,8,8]));
+  const parts=phrases.map((t,i)=>part(t,[8,8,8,8],'ru',30*i));
   const other=part('Нисколько.',[[.875,0,3]]);
-  assert.deepEqual(suggestWords([...parts,other],{language:'ru'}).learned,[]);
+  const learned=suggestWords([...parts,other],{language:'ru'}).learned;
+  assert.ok(learned.includes('сказать') && learned.includes('несколько'));
+  assert.equal(suggestWords([other],{language:'ru',knownWords:learned}).suggestions.size,0);
   assert.equal(suggestWords([...parts,other],{language:'ru'}).suggestions.size,0);
   const technical=part('профилирование профилирование',[5.375,8]);
   const prior=part('профелирование',[[.125,4,5]]);
@@ -121,7 +131,7 @@ test('only distinct confident mentions establish an automatic spelling, in eithe
   assert.equal(persisted.suggestions.get(word).automatic,true);
   assert.deepEqual(persisted.learned,[]);
   assert.equal(get([weak],{...history,dictionary:['Putersburg']}).suggestions.size,0);
-  assert.equal(get([weak],{...history,replacements:[{from:'Putersburg',to:'Peter'}]}).suggestions.size,0);
+  assert.equal(get([weak],{...history,vocabulary:[{text:'Peter',forms:['Putersburg']}]}).suggestions.size,0);
   assert.equal(get([weak,part('in Putersburg.',[4,2.5],'en',3000)],history).suggestions.size,0);
   assert.equal(get([weak],{...history,knownWords:['Petersburg','Patersburg']}).suggestions.size,0);
   assert.equal(get([weak],{...history,dictionary:['Patersburg']}).suggestions.get(word).automatic,undefined);
@@ -129,6 +139,34 @@ test('only distinct confident mentions establish an automatic spelling, in eithe
     Object.assign(word,{margin,weak:range});
     assert.equal(get([weak],history).suggestions.get(word).automatic,undefined);
   }
+});
+
+test('review admits genuine conflicts and multiple near ties once, without a fixed quota',()=>{
+  const p=part('Нёбо нёбо небо улица молекула молекула очередной',[.125,.125,0,.125,.125,.125,.125]);
+  for(const w of p.words)w.weak=[0,1];
+  for(const i of [4,5,6])p.words[i].contested=3;
+  const r=suggestWords([p],{language:'ru',knownWords:['очередной']});
+  assert.deepEqual([...r.checks].map(w=>p.text.slice(w.from,w.to)),['Нёбо','молекула']);
+  assert.equal(r.suggestions.get(p.words[0]).text,'Небо');
+  assert.equal(r.suggestions.get(p.words[0]).automatic,undefined);
+  const settled=part('Эта молекула чистая.',[7,6,6],'ru',40);
+  assert.ok(!suggestWords([p,settled],{language:'ru'}).checks.has(p.words[4]));
+  const several=Array.from({length:12},(_,i)=>{
+    const item=part('Неизвестн'+String.fromCharCode(1072+i),[[.125,3,4]]);
+    item.words[0].contested=3;
+    return item;
+  });
+  assert.equal(suggestWords(several,{language:'ru'}).checks.size,12);
+  assert.equal(suggestWords([settled],{language:'ru'}).checks.size,0);
+});
+
+test('very clear long words can be learned the first time, numbers and addresses cannot',()=>{
+  const paragraph=part('Обсудим распознавание, батарею и видеокарту.',[8,8,3,7,7]);
+  const r=suggestWords([paragraph],{language:'ru'});
+  assert.ok(r.learned.includes('распознавание'));
+  assert.ok(r.learned.includes('видеокарту'));
+  assert.ok(!r.learned.includes('батарею'));
+  assert.deepEqual(r.strong,[]);
 });
 
 test('automatic spelling changes preserve punctuation, playback cues and the source for a user rule',()=>{
@@ -168,7 +206,7 @@ test('two exceptionally clear terms suffice, short unconfirmed names and grammat
   const names=part('Про Хансю.',[8,4]);
   const refs=[8.125,7.625].map((m,i)=>part('По телевидению сообщается.',[5,m,3],'ru',30+i*56));
   const {suggestions,strong}=suggestWords([data,...refs,heard,names],{language:'ru'});
-  assert.deepEqual(strong,['телевидению']);
+  assert.deepEqual(new Set(strong),new Set(['телевидению','сообщается']));
   assert.equal(suggestions.get(data.words[1]).automatic,true);
   assert.equal(suggestions.has(heard.words[1]),false);
   const p=part('указывается',[[.375,7,11]]);
@@ -238,19 +276,20 @@ test('a stored personal spelling wins over the same word learned from speech',()
   assert.equal(applySuggestions(original,suggestWords([original],history).suggestions).text,'PostgreSQL');
 });
 
-test('a remembered edit replaces only automatic changes with that exact origin in the open document',()=>{
+test('a spelling can refine a weak automatic decision, but cannot rewrite a phrase or an approved word',()=>{
   const raw=part('Putersburg, Petersburg, P tersburg. Putersburg! Putersburg.',[[.25,1,3],7,6,6,[.125,1,3],[.25,1,3]],'en');
   const s=new Intl.Segmenter('en',{granularity:'word'});
   const changes=new Map([0,4,5].map(i=>[raw.words[i],{text:'Petersburg',source:'history',automatic:true}]));
   const draft=applySuggestions(raw,changes);
   const reviewed=correctWords(draft,5,1,'Petersburgh',s);
-  const updated=overrideAutomatic(reviewed,'Putersburg','Saint Petersburg',s);
-  assert.equal(updated.text,'Saint Petersburg, Petersburg, P tersburg. Saint Petersburg! Petersburgh.');
+  const plan=text=>dictionaryPlan('en',[],[],[{text,forms:['Putersburg']}]);
+  assert.equal(applyDictionary(reviewed,plan('Saint Petersburg'),s).text,reviewed.text);
+  const updated=applyDictionary(reviewed,plan('Petersberg'),s);
+  assert.equal(updated.text,'Petersberg, Petersburg, P tersburg. Petersberg! Petersburgh.');
   assert.deepEqual(updated.words.map(w=>updated.text.slice(w.from,w.to)),[
-    'Saint','Petersburg','Petersburg','P','tersburg','Saint','Petersburg','Petersburgh'
+    'Petersberg','Petersburg','P','tersburg','Petersberg','Petersburgh'
   ]);
   assert.equal(updated.words[0].start,raw.words[0].start);
-  assert.equal(updated.words[1].end,raw.words[0].end);
-  assert.deepEqual(updated.words[6].replacement,{from:'Putersburg',offset:1,count:2});
-  assert.equal(overrideAutomatic(updated,'Petersburg','Other',s),updated);
+  assert.equal(updated.words[0].end,raw.words[0].end);
+  assert.deepEqual(updated.words[4].replacement,{from:'Putersburg',offset:0,count:1,automatic:true});
 });

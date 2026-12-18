@@ -21,10 +21,12 @@ export interface Word {
   margin?: number;
   /** Half-open UTF-16 range of a close token decision within this word. */
   weak?: [number, number];
+  /** Number of low-margin spans, present only with at least two close decisions (gap ≤ 0.25). */
+  contested?: number;
   /** Optional preferred spelling for a pronunciation starting at this word. */
-  suggestion?: {text:string; count:number};
+  suggestion?: {text:string; count:number; source?:'dictionary'};
   /** Applied replacement, original phrase and position inside the new spelling. */
-  replacement?: {from:string; offset:number; count:number};
+  replacement?: {from:string; offset:number; count:number; automatic?:boolean};
 }
 export interface Segment {
   start: number;
@@ -61,9 +63,37 @@ export interface RequestOptions<Event = Progress> {
   onProgress?: (event:Event) => void;
 }
 export const languages: readonly string[];
+export interface VocabularyEntry {
+  text: string;
+  forms: readonly string[];
+}
+export interface SpellingSuggestion {
+  text: string;
+  source: 'dictionary' | 'history' | 'recording' | 'variant';
+  start?: number;
+  end?: number;
+  automatic?: boolean;
+}
+/** Assess scored segments without changing them or accessing browser storage.
+ * The set and map use the original word objects from the supplied segments. */
+export function suggestWords(segments: readonly Segment[], options: {
+  language: string;
+  dictionary?: readonly string[];
+  vocabulary?: readonly VocabularyEntry[];
+  knownWords?: readonly string[];
+  strong?: readonly string[];
+}): {
+  checks: Set<Word>;
+  suggestions: Map<Word,SpellingSuggestion>;
+  learned: string[];
+  strong: string[];
+};
 export interface TranscriptionOptions extends RequestOptions {
   /** Preferred spellings, optionally followed by spoken forms separated by |. */
   dictionary?: readonly string[];
+  /** Preferred words from corrections. Accent-only alternatives are assessed
+   * after decoding. Earlier hearings apply only to uncertain cues. Enables word scores. */
+  vocabulary?: readonly VocabularyEntry[];
   /** Confirmed whole words or phrases to substitute once per match. */
   replacements?: readonly {from:string; to:string}[];
   /** Default 1. Width 4 spends more time on token search. */

@@ -76,15 +76,21 @@ try {
   assert.equal(await p.locator('#player').evaluate(x=>x.paused),true);
   assert.equal(await p.locator('#listenWord').getAttribute('data-playing'),null);
   await p.fill('#wordValue','тридцать минут');
-  await p.check('#rememberWord');
+  assert.equal(await p.locator('#rememberWord').count(),0);
   await p.evaluate(()=>{
     window.put=Storage.prototype.setItem;
     Storage.prototype.setItem=()=>{throw new DOMException('Full','QuotaExceededError')};
   });
   await p.click('#saveWord');
-  assert.ok(await p.locator('#wordError').isVisible());
-  assert.equal(await p.locator('#text bdi').first().innerText(),before);
+  assert.ok(await p.locator('#notice').isVisible());
+  assert.ok(await p.locator('#wordDialog').isHidden());
+  assert.match(await p.locator('#text bdi').first().innerText(),/тридцать минут/);
   await p.evaluate(()=>{Storage.prototype.setItem=window.put;delete window.put;});
+  await p.reload();
+  await pick();
+  assert.equal(await p.locator('#text bdi').first().innerText(),before);
+  await p.locator('#text .uncertain').filter({hasText:'полчаса'}).click();
+  await p.fill('#wordValue','тридцать минут');
   await p.click('#saveWord');
   const getText=()=>p.locator('#text bdi').first().innerText();
   assert.match(await getText(),/тридцать минут/);
@@ -105,22 +111,20 @@ try {
   await p.click('#saveWord');
   await p.click('#improve');
   assert.match(await getText(),/^Следует .*тридцать минут/);
-  await p.reload();
-  await pick();
-  assert.match(await getText(),/тридцать минут/);
-  assert.doesNotMatch(await getText(),/^Следует /);
+  await p.fill('#query','');
   await p.locator('#text i').filter({hasText:'минут'}).first().click({modifiers:['Alt']});
   assert.equal(await p.inputValue('#wordValue'),'тридцать минут');
-  assert.match(await p.locator('#rememberHint').innerText(),/полчаса/);
   await p.fill('#wordValue','30 минут');
-  await p.check('#rememberWord');
   await p.click('#saveWord');
+  assert.match(await getText(),/30 минут/);
   await p.reload();
   await pick();
-  assert.match(await getText(),/30 минут/);
+  // Both source words are clearly recognized. Personal spellings guide
+  // the next decode without imposing the earlier sentence's edits on it.
+  assert.equal(await getText(),before);
   await p.click('#openDictionary');
-  assert.equal(await p.locator('#learnedList li').count(),1);
-  assert.match(await p.locator('#learnedList').innerText(),/30 минут/);
+  assert.deepEqual((await p.locator('#learnedList li').allTextContents()).sort(),['30 минут','Следует']);
+  await p.locator('#learnedList button').first().click();
   await p.locator('#learnedList button').first().click();
   await p.fill('#dictionaryTerms','');
   await p.click('#saveDictionary');

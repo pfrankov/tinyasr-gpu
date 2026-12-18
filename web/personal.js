@@ -1,42 +1,74 @@
-import { dictionaryPlan, spellingKey } from './dictionary.js';
+import { dictionaryPlan, MAX_FORMS, spellingKey, validSpelling } from './dictionary.js';
 import { locale } from './languages.js';
 import { isLabel, MAX_SAVED_WORDS } from './suggestions.js';
 
-// Keep manual entries together and each remembered replacement tied to the
-// recording language, even when several languages share a checkpoint.
+// Shared terms are explicit. Corrections add preferred spellings only to
+// the recording language, even when several languages share a checkpoint.
 const key='tinyasr.dictionary';
+
+function learnSpelling(entries,lang,from,text) {
+  const source=spellingKey(from,lang), target=spellingKey(text,lang);
+  const next=[];
+  let merged=[];
+  for (const entry of entries) {
+    const forms=entry.forms.filter(s=>spellingKey(s,lang)!==source);
+    if (spellingKey(entry.text,lang)===target) merged=forms;
+    else if (forms.length || !entry.forms.length) next.push({text:entry.text,forms});
+  }
+  // A long, unbroken ASR artifact can exceed the dictionary limit. Its
+  // corrected spelling is still useful on its own.
+  if (validSpelling(from)) merged.push(from);
+  next.push({text,forms:merged});
+  return next;
+}
+
 export function personalDictionary(storage) {
   function read() {
     const raw=storage.getItem(key);
-    if (raw===null) return {dictionary:[],learned:{}};
+    if (raw===null) return {dictionary:[],vocabulary:{}};
     const entry=JSON.parse(raw);
-    if (!Array.isArray(entry?.dictionary) || !entry.learned || typeof entry.learned!=='object' ||
-        Array.isArray(entry.learned)) throw Error('Invalid saved dictionary');
+    if (!Array.isArray(entry?.dictionary)) throw Error('Invalid saved dictionary');
+    if (entry.learned && !entry.vocabulary) {
+      // Convert the entire browser profile together. Preserve each language
+      // and group alternative hearings under one preferred spelling.
+      const vocabulary={};
+      for (const [code,rules] of Object.entries(entry.learned)) {
+        const lang=locale(code);
+        vocabulary[code]=rules.reduce((list,{from,to})=>learnSpelling(list,lang,from,to),[]);
+      }
+      delete entry.learned;
+      entry.vocabulary=vocabulary;
+      storage.setItem(key,JSON.stringify(entry));
+    }
+    if (!entry.vocabulary || typeof entry.vocabulary!=='object' || Array.isArray(entry.vocabulary))
+      throw Error('Invalid saved dictionary');
     return entry;
   }
   function get(language) {
-    const {dictionary,learned}=read();
-    return {dictionary,replacements:learned[language]??[]};
+    const {dictionary,vocabulary}=read();
+    return {dictionary,vocabulary:vocabulary[language]??[]};
   }
-  function save(language,dictionary,replacements) {
-    const {learned}=read();
-    if (replacements.length) learned[language]=replacements;
-    else delete learned[language];
-    // Changing shared hints must not break another language's next recording.
-    // Standard, Turkic and Lithuanian casing have different collisions.
-    for (const code of new Set([language,'en','tr','lt',...Object.keys(learned)])) {
-      dictionaryPlan(code,dictionary,learned[code]);
+  function save(language,dictionary,entries) {
+    const {dictionary:shared,vocabulary}=read();
+    if (entries.reduce((n,e)=>n+e.forms.length,0)>MAX_FORMS) throw RangeError('Dictionary too large');
+    if (entries.length) vocabulary[language]=entries;
+    else delete vocabulary[language];
+    const active=dictionaryPlan(language,dictionary,[],entries);
+    // Only a change to shared terms can affect another language. Check all
+    // stored vocabularies and casing conventions on that path.
+    if (shared.length!==dictionary.length || shared.some((s,i)=>s!==dictionary[i])) {
+      for (const code of new Set(['en','tr','lt',...Object.keys(vocabulary)])) {
+        if (code!==language) dictionaryPlan(code,dictionary,[],vocabulary[code]);
+      }
     }
-    if (!dictionary.length && !Object.keys(learned).length) storage.removeItem(key);
-    else storage.setItem(key,JSON.stringify({dictionary,learned}));
+    if (!dictionary.length && !Object.keys(vocabulary).length) storage.removeItem(key);
+    else storage.setItem(key,JSON.stringify({dictionary,vocabulary}));
+    return active;
   }
   function learn(language,from,to) {
-    const {dictionary,replacements}=get(language);
-    const lang=locale(language);
-    const source=spellingKey(from,lang);
-    const rules=replacements.filter(x=>spellingKey(x.from,lang)!==source);
-    if (from!==to) rules.push({from,to});
-    save(language,dictionary,rules);
+    const {dictionary,vocabulary}=get(language);
+    const next=learnSpelling(vocabulary,locale(language),from,to);
+    return save(language,dictionary,next);
   }
   // Separate keys keep a background vocabulary update from racing a
   // dictionary edit or rewriting information about any other language.
@@ -90,7 +122,13 @@ export function personalDictionary(storage) {
     // buckets or strong in-file evidence, discard the bits and keep a flag.
     const bit=bytes?1<<(Math.imul(bytes,0x9e3779b1)>>>27):0;
     const heard=new Set(words), trusted=new Set(strong);
-    const next=unique(language,[...words,...entries.keys()]).map(w=>{
+    // A single long recording must leave room for established spellings.
+    // Keep at least half the space available for fresh evidence.
+    const retained=[...entries.keys()].filter(w=>entries.get(w)===-1 && !heard.has(w))
+      .slice(0,MAX_SAVED_WORDS/2);
+    const split=MAX_SAVED_WORDS-retained.length;
+    const order=[...words.slice(0,split),...retained,...words.slice(split),...entries.keys()];
+    const next=unique(language,order).map(w=>{
       const mask=(entries.get(w)??0) | (heard.has(w)?bit:0);
       const rest=mask & (mask-1);
       return [w,(rest & (rest-1)) || trusted.has(w) ? -1 : mask];

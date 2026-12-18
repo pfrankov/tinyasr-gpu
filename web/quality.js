@@ -2,7 +2,7 @@ import { strings } from './i18n.js';
 import { locale } from './languages.js';
 import { clock } from './export.js';
 import { personalDictionary } from './personal.js';
-import { applySuggestions, correctWords, keepCorrections, overrideAutomatic } from './dictionary.js';
+import { applyDictionary, applySuggestions, correctWords, keepCorrections, spellingKey } from './dictionary.js';
 import { suggestWords } from './suggestions.js';
 import { needsReview, nextReview, visitSpeaker } from './reader.js';
 
@@ -14,7 +14,6 @@ const wordDialog = $('wordDialog');
 const improve = $('improve');
 const player = $('player');
 const value = $('wordValue');
-const remember = $('rememberWord');
 const terms = $('dictionaryTerms');
 const store = () => personalDictionary(window.localStorage);
 const errorMessage = e => {
@@ -42,13 +41,21 @@ function setupDictionary() {
   const count=$('dictionaryCount');
   const entries=$('learnedList');
   const observed=$('observedWords');
+  const filter=$('observedFilter'), batch=36;
+  let limit;
+  filter.placeholder=strings.filterWords;
   const rememberHistory=$('rememberHistory');
   terms.placeholder=strings.dictionaryExample;
   const refresh=()=>{
     let size=0;
     try {
-      const {dictionary,replacements}=store().get(language());
-      size=dictionary.length+replacements.length;
+      const db=store(),code=language();
+      const {dictionary,vocabulary}=db.get(code), observed=db.history(code);
+      const lang=locale(code);
+      const labels=new Set(dictionary.map(s=>spellingKey(s.split('|',1)[0].trim(),lang)));
+      for (const entry of vocabulary) labels.add(spellingKey(entry.text,lang));
+      if (observed.enabled) for (const word of observed.words) labels.add(spellingKey(word,lang));
+      size=labels.size;
     } catch { /* An unavailable store is explained when the editor opens. */ }
     count.textContent=size;
     count.hidden=!size;
@@ -68,11 +75,18 @@ function setupDictionary() {
     const words=history.words;
     $('observed').hidden=!words.length;
     $('observedTitle').textContent=strings.observed(languageName(),words.length);
-    for (const [i,word] of words.entries()) {
+    if (!$('observed').open || !words.length) return;
+    const lang=locale(code);
+    const query=spellingKey(filter.value.trim(),lang);
+    filter.hidden=words.length<=batch && !query;
+    const matches=words.filter(word=>!query || spellingKey(word,lang).includes(query));
+    $('moreWords').hidden=matches.length<=limit;
+    if (!matches.length) observed.textContent=strings.noWords;
+    for (const [i,word] of matches.slice(0,limit).entries()) {
       const button=removeButton(strings.forgetWord(word),()=>{
-        words.splice(i,1);
+        words.splice(words.indexOf(word),1);
         renderHistory();
-        (observed.children[Math.min(i,words.length-1)]??rememberHistory).focus();
+        (observed.children[Math.min(i,observed.children.length-1)]??(words.length?filter:rememberHistory)).focus();
       });
       const label=document.createElement('bdi');
       label.textContent=word;
@@ -80,29 +94,39 @@ function setupDictionary() {
       observed.append(button);
     }
   }
+  filter.oninput=()=>{
+    limit=batch;
+    renderHistory();
+    $('observed').scrollIntoView({block:'nearest'});
+  };
+  filter.onkeydown=event=>{
+    if (event.key==='Enter') event.preventDefault();
+  };
+  $('moreWords').onclick=()=>{limit+=batch;renderHistory()};
   $('forgetHistory').onclick=()=>{
     history.words=[];
     renderHistory();
     rememberHistory.focus();
   };
   $('observed').ontoggle=event=>{
-    if (dictionary.open && event.target.open) event.target.scrollIntoView({block:'nearest'});
+    if (!dictionary.open || !event.target.open) return;
+    renderHistory();
+    event.target.scrollIntoView({block:'nearest'});
   };
   function render() {
     entries.replaceChildren();
     $('learned').hidden=!draft.length;
     $('learnedTitle').textContent=strings.learned(languageName());
-    for (const [i,{from,to}] of draft.entries()) {
+    for (const [i,{text}] of draft.entries()) {
       const li=document.createElement('li');
-      const heard=document.createElement('bdi'), spelling=document.createElement('bdi');
-      heard.textContent=from;
-      spelling.textContent=to;
-      const remove=removeButton(strings.forgetRule(from),()=>{
+      const spelling=document.createElement('bdi');
+      spelling.textContent=text;
+      const remove=removeButton(strings.forgetWord(text),()=>{
         draft.splice(i,1);
         render();
         (entries.children[Math.min(i,draft.length-1)]?.querySelector('button')??terms).focus();
       });
-      li.append(heard,document.createTextNode('→'),spelling,remove);
+      li.append(spelling,remove);
       entries.append(li);
     }
   }
@@ -113,12 +137,14 @@ function setupDictionary() {
     try {
       const db=store(), saved=db.get(code);
       initial=JSON.stringify(saved);
-      draft=saved.replacements;
+      draft=saved.vocabulary;
       terms.value=saved.dictionary.join('\n');
       history=db.history(code);
       initialHistory=JSON.stringify(history);
       rememberHistory.checked=history.enabled;
       $('observed').open=false;
+      filter.value='';
+      limit=batch;
       $('history').hidden=false;
       renderHistory();
     } catch (e) {
@@ -129,6 +155,7 @@ function setupDictionary() {
     }
     render();
     dictionary.showModal();
+    $('dictionaryFields').scrollTop=0;
     terms.setSelectionRange(0,0);
     terms.scrollTop=0;
   };
@@ -144,13 +171,16 @@ function setupDictionary() {
         return;
       }
       const list=[...new Set(terms.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))];
-      const revised=JSON.stringify({dictionary:list,replacements:draft});
+      const revised=JSON.stringify({dictionary:list,vocabulary:draft});
       if (revised!==initial) {
         db.save(code,list,draft);
         initial=revised;
         refresh();
       }
-      if (historyChanged) db.setHistory(code,history);
+      if (historyChanged) {
+        db.setHistory(code,history);
+        refresh();
+      }
       dictionary.close();
     } catch (error) { report('dictionaryError',error); }
   };
@@ -159,6 +189,7 @@ function setupDictionary() {
     terms.value='';
     entries.replaceChildren();
     observed.replaceChildren();
+    filter.value='';
     draft=initial=history=initialHistory=null;
   });
   addEventListener('storage',refresh);
@@ -185,17 +216,20 @@ export function initQuality({replace,refine,stop}) {
     let history;
     try { history=store().history(code); }
     catch { /* In-file matches also work with site storage blocked. */ }
-    const {suggestions,learned,strong}=suggestWords(parts,{
+    const {suggestions,learned,strong,checks}=suggestWords(parts,{
       ...options(),language:code,knownWords:history?.enabled?history.words:[],
       strong:history?.enabled?history.strong:[]
     });
     if (file && history?.enabled && learned.length) {
-      try { store().observe(code,learned,strong,file.size); }
+      try {
+        store().observe(code,learned,strong,file.size);
+        refresh();
+      }
       catch { /* A quota error must never interrupt playback or export. */ }
     }
-    if (!suggestions.size) return parts;
+    if (!suggestions.size && !checks.size) return parts;
     return parts.map((part,i)=>{
-      const next=applySuggestions(part,suggestions);
+      const next=applySuggestions(part,suggestions,checks);
       return next===part?part:identifyWindow(next,i);
     });
   }
@@ -264,21 +298,20 @@ export function initQuality({replace,refine,stop}) {
     } else if (suggest && first+suggest.count<=item.words.length) count=suggest.count;
     const last=item.words[first+count-1];
     const text=item.text.slice(word.from,last.to);
-    target={part,index:word.ordinal,count,text,source:source??text,start:word.start,end:last.end,
-      automatic:applied?.automatic};
+    target={part,index:word.ordinal,count,source:source??text,start:word.start,end:last.end};
     value.value=suggest && count===suggest.count?suggest.text:text;
     value.lang=locale(language());
     const origin=$('wordSource');
     origin.textContent=applied?.automatic ? strings.automaticWord :
+      suggest?.source==='variant' ? strings.variant :
       suggest?.source==='recording' ? strings.fromRecording :
       suggest?.source==='history' ? strings.fromHistory : suggest ? strings.fromDictionary : '';
-    if (suggest?.source==='recording') {
+    if (suggest?.source==='recording' || suggest?.source==='variant') {
       preparePreview(compare,suggest);
       origin.append(compare);
     }
     origin.hidden=!origin.textContent;
     $('acceptWord').hidden=Boolean(applied?.automatic);
-    remember.checked=false;
     report('wordError');
     const mark=document.createElement('mark');
     mark.textContent=text;
@@ -286,8 +319,6 @@ export function initQuality({replace,refine,stop}) {
     context.lang=locale(language());
     context.replaceChildren(item.text.slice(item.words[Math.max(0,first-4)].from,word.from),mark,
       item.text.slice(last.to,item.words[Math.min(item.words.length-1,first+count+3)].to));
-    $('rememberHint').textContent=target.automatic?strings.rememberAutomatic(target.source,languageName()):
-      strings.rememberHint(target.source,languageName());
     preparePreview(listen,target);
     player.pause();
     wordDialog.showModal();
@@ -301,18 +332,14 @@ export function initQuality({replace,refine,stop}) {
     target=null;
     $('wordSource').textContent='';
     $('wordContext').replaceChildren();
-    $('rememberHint').textContent='';
   });
   function commit(keep) {
     if (!recording || !target || locked) return;
-    const {part,index,count,text,source,end}=target;
+    const {part,index,count,source,end}=target;
     const correction=value.value.trim().normalize('NFC');
     try {
-      let revised;
-      // The displayed automatic spelling can be saved as an explicit
-      // rule without retyping it. Its source is still the original cue.
-      const changed=!keep && (text!==correction || (target.automatic && remember.checked));
-      if (!changed) {
+      let revised, plan;
+      if (keep) {
         const words=part.words.slice();
         const confirmed=words.slice(index,index+count).map(w=>part.text.slice(w.from,w.to).toLowerCase());
         for (let i=index;i<index+count;i++) {
@@ -321,10 +348,13 @@ export function initQuality({replace,refine,stop}) {
         }
         revised={...part,words};
       } else {
-        revised=correctWords(part,index,count,correction,splitting,remember.checked?source:undefined);
-        if (remember.checked) {
-          store().learn(language(),source,correction);
+        revised=correctWords(part,index,count,correction,splitting,source);
+        try {
+          plan=store().learn(language(),source,correction);
           refresh();
+        } catch (error) {
+          $('notice').textContent=strings.unsavedWord+errorMessage(error);
+          $('notice').hidden=false;
         }
       }
       after=end;
@@ -336,11 +366,11 @@ export function initQuality({replace,refine,stop}) {
         original.parts[i]=identifyWindow(synced,i);
       }
       recording={...recording,parts};
-      if (target.automatic && changed && remember.checked) {
+      if (plan) {
         for (const doc of [recording,original]) {
           if (!doc) continue;
           doc.parts=doc.parts.map((p,i)=>{
-            const next=overrideAutomatic(p,source,correction,splitting);
+            const next=applyDictionary(p,plan,splitting,correction);
             return next===p?p:identifyWindow(next,i);
           });
         }
@@ -378,7 +408,7 @@ export function initQuality({replace,refine,stop}) {
   function ready(file,parts,stats) {
     locked=true;
     splitting=new Intl.Segmenter(locale(language()),{granularity:'word'});
-    recording={file,parts:file?completeWords(parts,file):parts,stats};
+    recording={file,parts:completeWords(parts,file),stats};
     if (recording.parts!==parts) replace({parts:recording.parts});
     original=null;
     after=0;

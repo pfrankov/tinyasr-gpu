@@ -56,6 +56,8 @@ try {
     const {default:init,AudioFile,TinyASR}=await import('./tinyasr.js');
     const {applyDictionary,dictionaryPlan}=await import('./dictionary.js');
     const {wordTimes}=await import('./timing.js');
+    const {suggestWords}=await import('./suggestions.js');
+    const {personalDictionary}=await import('./personal.js');
     const {locale}=await import('./languages.js');
     const {gpuWindowLimit}=await import('./parallelism.js');
     const {readAhead}=await import('./read-ahead.js');
@@ -85,12 +87,11 @@ try {
           const dest=owners[i];
           let text=r.text;
           if (spelling || recognition.wordScores) {
-            const words=wordTimes(text,r.frames,segmenter,0,r.samples/16000,recognition.wordScores?r.margins:undefined);
+            const words=wordTimes(text,r.frames,segmenter,dest.samples/16000,
+              (dest.samples+r.samples)/16000,recognition.wordScores?r.margins:undefined);
             const part=applyDictionary({text,words},spelling,segmenter);
             text=part.text;
-            if (recognition.wordScores) {
-              for (const w of part.words) dest.words.push([text.slice(w.from,w.to),w.margin]);
-            }
+            if (recognition.wordScores) dest.segments.push(part);
           }
           if (text) dest.text.push(text);
           else dest.empty_parts++;
@@ -102,7 +103,7 @@ try {
       }
       for (const file of audio) {
         const row={file:file.name,text:[],samples:0,parts:0,empty_parts:0};
-        if (recognition.wordScores) row.words=[];
+        if (recognition.wordScores) row.segments=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
         const input=await AudioFile.open(reader,file.size);
@@ -115,6 +116,28 @@ try {
         } finally {input.free();}
       }
       if (batch.length) await submit();
+      if (recognition.wordScores) {
+        // Replay the app's decision step outside model timing. Start each
+        // pass with an empty, in-memory vocabulary and keep file boundaries.
+        const memory=new Map();
+        const db=personalDictionary({getItem:k=>memory.get(k)??null,
+          setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)});
+        for (const [i,row] of rows.entries()) {
+          const {words:knownWords,strong}=db.history(language);
+          const d=suggestWords(row.segments,{language,dictionary:recognition.dictionary,knownWords,strong});
+          db.observe(language,d.learned,d.strong,audio[i].size);
+          row.words=[];
+          row.review=[];
+          row.automatic=[];
+          for (const {text,words} of row.segments) for (const w of words) {
+            const hint=d.suggestions.get(w);
+            if (d.checks.has(w)) row.review.push(row.words.length);
+            if (hint?.automatic) row.automatic.push([row.words.length,hint.text]);
+            row.words.push([text.slice(w.from,w.to),w.margin]);
+          }
+          delete row.segments;
+        }
+      }
       return {groups,milliseconds,rows:rows.map(({text,samples,...meta})=>({
         ...meta,duration_s:samples/16000,text:text.join(' ')
       }))};

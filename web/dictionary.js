@@ -1,28 +1,85 @@
 import { locale } from './languages.js';
-import { wordUnits } from './timing.js';
+import { REVIEW_MARGIN, wordUnits } from './timing.js';
 
 // A dictionary is local to one recognition request. The SDK has no access
 // to the app's personal storage. Never treat a pronunciation as a command
 // to replace an ordinary word with a similar sound.
 export const MAX_FORMS = 512;
+// Plain ASCII and Russian letters already have NFKC form, contain no
+// separators and cannot mix alphabets. Other labels take the Unicode path.
+export const plainLetters=/^(?:[A-Za-z]+|[А-Яа-яЁё]+)$/;
+export const withoutMarks=s=>s.normalize('NFD').replace(/\p{M}/gu,'');
 export function spellingKey(value,lang) {
+  const localCase=lang==='tr'||lang==='az'||lang==='lt';
+  if (!localCase && plainLetters.test(value)) return value.toLowerCase();
   const text=value.normalize('NFKC');
-  const lower=lang==='tr'||lang==='az'||lang==='lt'?text.toLocaleLowerCase(lang):text.toLowerCase();
+  const lower=localCase?text.toLocaleLowerCase(lang):text.toLowerCase();
   return lower.replaceAll('ς','σ').replace(/\s+/gu,' ');
 }
-const split = (segmenter, text) => Array.from(wordUnits(text,segmenter));
-const valid = s => typeof s==='string' && s.length<=96 && s.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(s);
 
-export function dictionaryPlan(language, dictionary = [], replacements = []) {
-  if (!Array.isArray(dictionary) || !Array.isArray(replacements))
-    throw TypeError('Expected dictionary and replacements arrays');
-  if (!dictionary.length && !replacements.length) return null;
-  if (dictionary.length+replacements.length>MAX_FORMS) throw RangeError('Dictionary too large');
+// A spelling can be learned from a sentence opener. Keep the local casing
+// of ordinary words, including full capitals. Brands, acronyms and names
+// with multiple capitals carry their own casing.
+export function spellLike(heard,preferred,lang) {
+  if (!/^[\p{Lu}\p{Lt}\p{Ll}][\p{Ll}\p{M} ’'-]*$/u.test(preferred) ||
+      !/^[\p{L}\p{M} ’'-]+$/u.test(heard)) return preferred;
+  const upper=s=>s.toLocaleUpperCase(lang);
+  const lower=s=>s.toLocaleLowerCase(lang);
+  if (lower(heard)===lower(preferred)) return heard;
+  if (lower(heard)===upper(heard)) return preferred;
+  if (heard===upper(heard) && [...heard].length>1) return upper(preferred);
+  if (heard===lower(heard)) return lower(preferred);
+  const first=String.fromCodePoint(preferred.codePointAt(0));
+  return upper(first)+preferred.slice(first.length);
+}
+const split = (segmenter, text) => Array.from(wordUnits(text,segmenter));
+export const validSpelling = s => typeof s==='string' && s.length<=96 && s.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(s);
+
+export function mixedAlphabet(s) {
+  return (/\p{Script=Latin}/u.test(s) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(s)) ||
+    (/\p{Script=Greek}/u.test(s) && /\p{Script=Cyrillic}/u.test(s));
+}
+
+// People also edit amounts, expand abbreviations and rephrase whole
+// passages. Only a related spelling may be reused automatically. Compute
+// the edit distance once per saved form, outside the audio loop.
+function spellingChange(source,target) {
+  if (mixedAlphabet(source+target)) return false;
+  if (!/^\p{L}[\p{L}\p{M}]+$/u.test(source) || !/^\p{L}[\p{L}\p{M}]+$/u.test(target)) return false;
+  const a=[...source], b=[...target];
+  if (Math.min(a.length,b.length)<4) return false;
+  const limit=Math.floor(Math.max(a.length,b.length)/2);
+  if (Math.abs(a.length-b.length)>limit) return false;
+  const row=Array.from({length:b.length+1},(_,i)=>i);
+  for (let i=1;i<=a.length;i++) {
+    let diagonal=row[0];
+    row[0]=i;
+    for (let j=1;j<=b.length;j++) {
+      const prior=row[j];
+      row[j]=Math.min(prior+1,row[j-1]+1,diagonal+Number(a[i-1]!==b[j-1]));
+      diagonal=prior;
+    }
+  }
+  if (row[b.length]>limit) return false;
+  // The model can choose the spelling at the token immediately before
+  // the differing letters. Keep both boundaries, including insertions.
+  let start=0,end=0;
+  const n=Math.min(source.length,target.length);
+  while (start<n && source[start]===target[start]) start++;
+  while (end<n-start && source[source.length-1-end]===target[target.length-1-end]) end++;
+  return [start,source.length-end];
+}
+
+export function dictionaryPlan(language, dictionary = [], replacements = [], vocabulary = []) {
+  if (!Array.isArray(dictionary) || !Array.isArray(replacements) || !Array.isArray(vocabulary))
+    throw TypeError('Expected dictionary, replacements and vocabulary arrays');
+  if (!dictionary.length && !replacements.length && !vocabulary.length) return null;
+  if (dictionary.length+replacements.length+vocabulary.length>MAX_FORMS) throw RangeError('Dictionary too large');
   const lang = locale(language);
   const segmenter = new Intl.Segmenter(lang, {granularity:'word'});
   const hints = new Set(), rules = new Map(), seen = new Map();
   function check(value) {
-    if (!valid(value)) throw TypeError('Invalid dictionary entry');
+    if (!validSpelling(value)) throw TypeError('Invalid dictionary entry');
     const units=split(segmenter,value);
     if (!units.length || units.length>12) throw TypeError('Invalid dictionary entry');
     return units;
@@ -31,7 +88,9 @@ export function dictionaryPlan(language, dictionary = [], replacements = []) {
     const units=check(source);
     const key=spellingKey(source,lang);
     const previous=seen.get(key);
-    if (previous && previous.text!==text && action!=='replace') throw TypeError('Conflicting dictionary entries');
+    if (previous && action==='prefer' && previous.action==='case') return;
+    const supersedes=action==='replace' || (action==='prefer' && previous?.action==='suggest');
+    if (previous && previous.text!==text && !supersedes) throw TypeError('Conflicting dictionary entries');
     // A confirmed replacement must always be addressable by its word cues.
     if (units[0].index || units.at(-1).index+units.at(-1).segment.length!==source.length) {
       if (action==='replace') throw TypeError('Invalid dictionary entry');
@@ -41,10 +100,11 @@ export function dictionaryPlan(language, dictionary = [], replacements = []) {
     if (!rules.has(first)) rules.set(first,[]);
     const list=rules.get(first);
     if (previous) {
-      if (action!=='replace') return;
+      if (!supersedes) return;
       list.splice(list.indexOf(previous),1);
     }
     const rule={key,text,action,count:units.length};
+    if (action==='prefer') rule.change=spellingChange(key,spellingKey(text,lang));
     list.push(rule);
     seen.set(key,rule);
   }
@@ -56,6 +116,33 @@ export function dictionaryPlan(language, dictionary = [], replacements = []) {
       hints.add(form);
     }
   }
+  let formsCount=0;
+  for (const entry of vocabulary) {
+    const {text,forms}=entry??{};
+    if (!Array.isArray(forms)) throw TypeError('Invalid dictionary entry');
+    if ((formsCount+=forms.length)>MAX_FORMS) throw RangeError('Dictionary too large');
+    if (!validSpelling(text)) throw TypeError('Invalid dictionary entry');
+    if (!seen.has(spellingKey(text,lang))) add(text,text,'case');
+    else check(text);
+    hints.add(text);
+  }
+  // Register all preferred words first. One person's name can be an
+  // earlier misreading of another name, in either insertion order.
+  const deferred=new Set();
+  for (const {text,forms} of vocabulary) {
+    const target=spellingKey(text,lang);
+    for (const form of forms) {
+      add(form,text,'prefer');
+      // With an accent contrast like нёбо/небо, a decoder bonus can
+      // erase the acoustic evidence we need to tell the meanings apart.
+      // Keep both keys in the word dictionary and decide after decoding.
+      const source=spellingKey(form,lang);
+      if (source!==target && withoutMarks(source)===withoutMarks(target)) {
+        deferred.add(target);
+        deferred.add(source);
+      }
+    }
+  }
   for (const rule of replacements) {
     const {from,to}=rule ?? {};
     check(to);
@@ -63,8 +150,9 @@ export function dictionaryPlan(language, dictionary = [], replacements = []) {
     // An earlier recognition mistake is not itself a preferred spelling.
     hints.add(to);
   }
-  const terms=[...hints].join('\n');
+  let terms=[...hints].join('\n');
   if (hints.size>MAX_FORMS || terms.length>8192) throw RangeError('Dictionary too large');
+  if (deferred.size) terms=[...hints].filter(s=>!deferred.has(spellingKey(s,lang))).join('\n');
   for (const list of rules.values()) list.sort((a,b)=>b.count-a.count);
   return {lang,terms,rules};
 }
@@ -123,7 +211,7 @@ function rewrite(part, edits, segmenter) {
 
 // Contextual decisions always concern one cue. Reuse the dictionary splice
 // so search, speaker turns and exports all see exactly the same offsets.
-export function applySuggestions(part,suggestions) {
+export function applySuggestions(part,suggestions,checks) {
   const edits=[];
   for (let index=0;index<part.words.length;index++) {
     const w=part.words[index], hint=suggestions.get(w);
@@ -133,23 +221,21 @@ export function applySuggestions(part,suggestions) {
         automatic:true,replacement:part.text.slice(w.from,w.to)});
     } else edits.push({index,count:1,suggestion:{...hint,count:1}});
   }
-  return edits.length ? rewrite(part,edits) : part;
-}
-
-// A remembered edit can supersede other automatic changes in the open
-// document. Match their original cue, never the resulting display text.
-export function overrideAutomatic(part,from,to,segmenter) {
-  const edits=[];
-  for (const [index,w] of part.words.entries()) {
-    if (!w.replacement?.automatic || w.replacement.from!==from || w.corrected || w.reviewed) continue;
-    edits.push({index,count:1,value:to,replacement:from,manual:[from.toLowerCase()]});
+  let result=edits.length ? rewrite(part,edits) : part;
+  // These suggestions always replace one cue with one cue. The reader
+  // can reuse every row whose text and review state both stayed the same.
+  if (checks) for (const [i,w] of part.words.entries()) {
+    const review=checks.has(w);
+    if (review===Boolean(w.review)) continue;
+    if (result===part) result={...part,words:part.words.slice()};
+    result.words[i]={...result.words[i],review};
   }
-  return edits.length ? rewrite(part,edits,segmenter) : part;
+  return result;
 }
 
 export function correctWords(part,index,count,replacement,segmenter,rememberedFrom) {
   if (!Number.isInteger(index) || index<0 || !Number.isInteger(count) || count<1 ||
-      index+count>part.words.length || !valid(replacement)) throw TypeError('Invalid correction');
+      index+count>part.words.length || !validSpelling(replacement)) throw TypeError('Invalid correction');
   const manual=part.words[index].corrected ?? part.words.slice(index,index+count)
     .map(w=>part.text.slice(w.from,w.to).toLowerCase());
   return rewrite(part,[{index,count,value:replacement.trim().normalize('NFC'),manual,replacement:rememberedFrom}],segmenter);
@@ -249,24 +335,43 @@ export function keepCorrections(before,after,segmenter,only) {
   return rewrite(after,edits,segmenter);
 }
 
-export function applyDictionary(part,plan,segmenter) {
+export function applyDictionary(part,plan,segmenter,correction) {
   if (!plan?.rules.size) return part;
   const {text,words}=part;
   const edits=[];
   for (let i=0;i<words.length;i++) {
     const first=words[i];
-    const options=plan.rules.get(spellingKey(text.slice(first.from,first.to),plan.lang));
+    if (first.reviewed || first.corrected) continue;
+    // Reconsider an automatic choice using its actual source. Never use
+    // an earlier correction as the input to another correction.
+    const prior=first.replacement;
+    if (prior && (!prior.automatic || prior.count!==1)) continue;
+    const options=plan.rules.get(spellingKey(prior?.from??text.slice(first.from,first.to),plan.lang));
     if (!options) continue;
     for (const rule of options) {
+      // While editing, use the same validated vocabulary as the next pass
+      // but only reconsider the spelling that the user just confirmed.
+      if (correction && (rule.text!==correction || rule.action==='suggest')) continue;
       const last=words[i+rule.count-1];
       if (!last) continue;
-      const found=text.slice(first.from,last.to);
+      if (prior && (!rule.change || rule.count!==1)) continue;
+      if (rule.count>1 && words.slice(i+1,i+rule.count).some(w=>w.corrected || w.reviewed || w.replacement)) continue;
+      const found=prior?.from??text.slice(first.from,last.to);
       if (spellingKey(found,plan.lang)!==rule.key) continue;
-      if (found!==rule.text) {
-        if (rule.action==='suggest') {
+      const value=rule.action==='suggest' ? rule.text : spellLike(found,rule.text,plan.lang);
+      if (text.slice(first.from,last.to)!==value) {
+        if (rule.action==='prefer') {
+          const span=words.slice(i,i+rule.count);
+          const margin=prior ? 0 : Math.min(...span.map(w=>w.margin??Infinity));
+          if (margin>REVIEW_MARGIN) continue;
+          const close=rule.change && (!first.weak ||
+            (rule.change[0]<=first.weak[1] && first.weak[0]<=rule.change[1]));
+          if (close && margin<=.5) edits.push({index:i,count:rule.count,value,replacement:found,automatic:true});
+          else edits.push({index:i,count:1,suggestion:{text:value,count:rule.count,source:'dictionary'}});
+        } else if (rule.action==='suggest') {
           edits.push({index:i,count:1,suggestion:{text:rule.text,count:rule.count}});
         } else {
-          edits.push({index:i,count:rule.count,value:rule.text,spelling:rule.action==='case',
+          edits.push({index:i,count:rule.count,value,spelling:rule.action==='case',
             replacement:rule.action==='replace'?found:undefined});
         }
       }

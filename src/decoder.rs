@@ -501,8 +501,12 @@ mod tests {
         let mut d = model();
         d.configure("тест", 1).unwrap();
         assert_eq!(d.rank_logits(0, &mut [0., 3., 2.5, -1.]), (1, 4));
-        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (1, 0));
-        assert_eq!(d.rank_logits(0, &mut [3., 2., 1., -1.]), (1, 0));
+        // A short ordinary term can break a near tie, even against
+        // blank, but a full logit of contrary evidence must prevail.
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 2.25, -1.]), (1, 0));
+        assert_eq!(d.rank_logits(0, &mut [2.25, 2., 1., -1.]), (1, 0));
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8));
+        assert_eq!(d.rank_logits(0, &mut [3., 2., 1., -1.]).0, 0);
         d.configure("", 1).unwrap();
         assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8));
     }

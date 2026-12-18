@@ -14,9 +14,9 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
 The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
 
-Use **Dictionary** to save names and technical terms in this browser. Each recording uses the list automatically. For example, enter `GitHub | git hub` to offer the preferred spelling when the two words are heard. Click a dotted underline to replay the phrase, correct it once, or **Remember this replacement** for the recording language.
+Use **Dictionary** to save names and technical terms in this browser. For example, `GitHub | git hub` offers the preferred spelling when the two words are heard. Click a dotted underline to listen, or double-click any word. **Correct** saves your spelling for the recording language. Ordinary words keep their capitalization in each sentence.
 
-The app also checks uncertain words against clear mentions elsewhere in the recording, including later ones. It [corrects strong matches](docs/recognition.md#automatic-corrections) directly and offers less certain ones for review. By default, this browser remembers up to 96 spellings per recording language. Your entries and edits take priority.
+The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 
 **Improve** runs a second transcription with beam width 4. You can keep reading, cancel the pass or undo its result. The default pass uses beam width 1. See [personal dictionaries, word review and measured accuracy](docs/recognition.md).
 
