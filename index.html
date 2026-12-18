@@ -38,6 +38,7 @@
   <link rel="modulepreload" href="./speaker-groups.js">
   <link rel="modulepreload" href="./speaker-text.js">
   <link rel="modulepreload" href="./diarization.js">
+  <link rel="modulepreload" href="./suggestions.js">
   <link rel="modulepreload" href="./transcriber.js">
   <link rel="modulepreload" href="./i18n.js">
   <link rel="modulepreload" href="./export.js">
@@ -46,7 +47,6 @@
   <link rel="modulepreload" href="./search.js">
   <link rel="modulepreload" href="./reader.js">
   <link rel="modulepreload" href="./speakers.js">
-  <link rel="modulepreload" href="./suggestions.js">
   <link rel="modulepreload" href="./personal.js">
   <link rel="modulepreload" href="./quality.js">
   <link rel="modulepreload" href="./file-models.js">
@@ -318,27 +318,33 @@
         <h2 id="dictionaryTitle" data-text="personalDictionary"></h2>
         <button type="button" data-dismiss data-label="closeEditor"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
       </div>
-      <p data-text="dictionaryInfo"></p>
-      <label for="dictionaryTerms" data-text="terms"></label>
-      <textarea id="dictionaryTerms" rows="4" dir="auto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="dictionarySyntax" autofocus></textarea>
-      <p id="dictionarySyntax" data-text="dictionarySyntax"></p>
-      <section id="learned" hidden>
-        <h3 id="learnedTitle"></h3>
-        <p data-text="learnedHint"></p>
-        <ul id="learnedList"></ul>
-      </section>
-      <section id="history">
-        <label class="remember">
-          <input id="rememberHistory" type="checkbox" aria-describedby="historyHint">
-          <span data-text="rememberHistory"></span>
-        </label>
-        <p id="historyHint" data-text="historyHint"></p>
-        <details id="observed" hidden>
-          <summary><span id="observedTitle"></span><svg aria-hidden="true"><use href="#icon-down"/></svg></summary>
-          <div id="observedWords"></div>
-          <button type="button" id="forgetHistory" data-text="forgetHistory"></button>
-        </details>
-      </section>
+      <div id="dictionaryFields">
+        <p data-text="dictionaryInfo"></p>
+        <label for="dictionaryTerms" data-text="terms"></label>
+        <textarea id="dictionaryTerms" rows="4" dir="auto" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-describedby="dictionarySyntax" autofocus></textarea>
+        <p id="dictionarySyntax" data-text="dictionarySyntax"></p>
+        <section id="learned" hidden>
+          <h3 id="learnedTitle"></h3>
+          <p data-text="learnedHint"></p>
+          <ul id="learnedList"></ul>
+        </section>
+        <section id="history">
+          <label class="remember">
+            <input id="rememberHistory" type="checkbox" aria-describedby="historyHint">
+            <span data-text="rememberHistory"></span>
+          </label>
+          <p id="historyHint" data-text="historyHint"></p>
+          <details id="observed" hidden>
+            <summary><span id="observedTitle"></span><svg aria-hidden="true"><use href="#icon-down"/></svg></summary>
+            <input id="observedFilter" type="search" dir="auto" autocomplete="off" spellcheck="false" data-label="filterWords" hidden>
+            <div id="observedWords"></div>
+            <div class="word-actions">
+              <button type="button" id="moreWords" data-text="moreWords" hidden></button>
+              <button type="button" id="forgetHistory" data-text="forgetHistory"></button>
+            </div>
+          </details>
+        </section>
+      </div>
       <p id="dictionaryError" role="alert" hidden></p>
       <div class="editor-buttons">
         <button type="button" data-dismiss class="outline" data-text="cancel"></button>
@@ -361,8 +367,7 @@
       <label for="wordValue" data-text="spelling"></label>
       <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="wordSource" autofocus>
       <p id="wordSource" hidden></p>
-      <label class="remember"><input type="checkbox" id="rememberWord" aria-describedby="rememberHint"><span data-text="remember"></span></label>
-      <p id="rememberHint"></p>
+      <p id="learnHint" data-text="learnHint"></p>
       <p id="wordError" role="alert" hidden></p>
       <div class="editor-buttons">
         <button type="button" id="acceptWord" class="outline" data-text="keepWord"></button>

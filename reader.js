@@ -1,6 +1,6 @@
 import { strings, ui } from './i18n.js';
 import { clock } from './export.js';
-import { atTime, cueIndex, REVIEW_MARGIN } from './timing.js';
+import { atTime, cueIndex } from './timing.js';
 import { initPlayer } from './player.js';
 import { meaningful, searchModelFor } from './search-models.js';
 import { createSearch } from './search.js';
@@ -21,7 +21,7 @@ let seconds = 0;
 const player = initPlayer(sync, adjacent, excerpt);
 let editWord;
 
-export const needsReview = word => !word.reviewed && (word.suggestion || word.margin <= REVIEW_MARGIN);
+export const needsReview = word => word.review && !word.reviewed && !word.corrected && !word.replacement;
 
 export function nextReview(after) {
   let first, next;
