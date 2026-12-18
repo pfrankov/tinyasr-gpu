@@ -10,7 +10,14 @@ let engine, activePort;
 export async function voiceModel({ wasm, backend, weights, port, share }) {
   if (!engine) {
     await init({ module_or_path: wasm });
-    engine = await SpeakerEngine.load(...weights, backend);
+    // A cached warmup already has both files. During recognition compile
+    // the fixed speaker kernels while the page reads the two checkpoints.
+    const startup = !weights && backend !== 'cpu' ? SpeakerEngine.prepare_gpu(backend) : undefined;
+    if (!weights) weights = await new Promise((resolve, reject) => {
+      port.onmessage = ({data}) => resolve(data);
+      port.onmessageerror = () => reject(Error('Invalid speaker weights'));
+    });
+    engine = await SpeakerEngine.load(...weights, backend, await startup);
   }
   activePort?.close();
   activePort = port;
@@ -129,9 +136,9 @@ export async function voiceReader(audio, speakers, cancel) {
 }
 
 // The feature extractor and the speaker reader share a read-only window.
-// Keep up to 8 MiB of immediately consumable float samples. A
-// delayed first download can lag by many minutes, so hold additional
-// windows as browser-managed Blobs. Bound total storage even on long files.
+// Keep one eighth of the queue directly readable. A delayed first download
+// can lag by many minutes, so hold additional windows as browser-managed
+// Blobs. Bound total storage even on long files.
 // Canceling the voice reader releases backpressure, including during load.
 export function speakerFeed(duration) {
   const mib = 1024 * 1024;
@@ -163,7 +170,7 @@ export function speakerFeed(duration) {
   return pcm => {
     if (closed) return;
     if (pcm) queued += pcm.byteLength;
-    const chunk = pcm && (queued <= 8 * mib ? pcm : new Blob([pcm]));
+    const chunk = pcm && (queued <= highWaterMark / 8 ? pcm : new Blob([pcm]));
     return (pcm ? output.write(chunk) : output.close()).catch(error => {
       if (!closed) throw error;
     });

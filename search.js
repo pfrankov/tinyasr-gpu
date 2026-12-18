@@ -16,6 +16,10 @@ export function forgetSearchFiles(model) {
 // worker script are fetched. Paragraphs and queries stay in this tab.
 export function createSearch(update) {
   let job, latest, timer, idle, failed = false;
+  const batch = 24;
+  // Cover a typical two-hour recording without indexing arbitrarily long
+  // files in the background. Explicit queries always search every row.
+  const backgroundLimit = 512;
 
   function close() {
     clearTimeout(timer);
@@ -56,6 +60,20 @@ export function createSearch(update) {
     job.worker.postMessage({ term, from, paragraphs, excluded });
   }
 
+  // Extend an idle index by one small batch. Never queue a backlog ahead
+  // of the user's first query. A query supplies any remaining rows itself.
+  function extend(rows, finish = false) {
+    if (latest || !job) return;
+    if (finish) job.finished = true;
+    if (!job.worker || job.busy || rows !== job.rows) return;
+    const from = job.count;
+    if (from >= backgroundLimit || from === rows.length || (!job.finished && rows.length - from < batch)) return;
+    const paragraphs = rows.slice(from, Math.min(backgroundLimit, from + batch)).map(row => row.text);
+    job.count += paragraphs.length;
+    job.busy = true;
+    job.worker.postMessage({ from, paragraphs });
+  }
+
   async function open(model, focused) {
     timer = null;
     const state = job = { controller:new AbortController() };
@@ -82,6 +100,7 @@ export function createSearch(update) {
       worker.onmessage = ({data}) => {
         if (state !== job) return;
         state.busy = false;
+        if (data.indexed) return latest ? send() : extend(state.rows);
         // Edits or regrouping invalidate an answer. Appends do not: publish
         // the searched prefix even if ASR produces text faster than we index.
         if (latest.rows !== state.rows || latest.term !== state.term) return send();
@@ -89,12 +108,13 @@ export function createSearch(update) {
         else idle = setTimeout(close, 60000);
         update({type:'ready', rows:data.rows});
       };
-      const paragraphs = latest ? [] : focused.map(row => row.text);
+      const paragraphs = latest ? [] : focused.slice(0, batch).map(row => row.text);
       worker.postMessage({weights, tokenizer, paragraphs}, [weights.buffer, tokenizer.buffer]);
       if (!latest) {
         state.rows = focused;
         state.count = paragraphs.length;
         idle = setTimeout(close, 60000);
+        extend(focused);
         return;
       }
       update({type:'indexing'});
@@ -138,5 +158,5 @@ export function createSearch(update) {
     }
   }
 
-  return { request, prepare, close };
+  return { request, prepare, extend, close };
 }

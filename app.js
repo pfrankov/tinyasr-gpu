@@ -1,6 +1,6 @@
 import { initDisplay, showResult } from './display.js';
 import { initSpeakers } from './speakers.js';
-import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader } from './reader.js';
+import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader, prepareSearch } from './reader.js';
 import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
 import { cachedSearchFiles, forgetSearchFiles } from './search.js';
@@ -116,7 +116,10 @@ function preload(source) {
     // A background failure belongs to the feature that needs this file.
     // Transcription, speakers and search report their own errors on use.
   }).finally(() => {
-    if (preloading === job) preloading = null;
+    if (preloading === job) {
+      preloading = null;
+      if (job.source === 'recording') prepareSearch();
+    }
     // A cancelled gesture may have finished and saved some files.
     if (!preloading && !current && !preparing && code === language.value) {
       refreshModel();

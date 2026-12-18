@@ -1,5 +1,5 @@
 import catalog from './catalog.js';
-import { check, download, selectModel, unpack } from './weights.js';
+import { check, download, downloadSpeech, selectModel, unpack } from './weights.js';
 
 export const languages = Object.freeze(catalog.models.flatMap(m => m.languages));
 export const modelFor = language => selectModel(catalog, language);
@@ -91,9 +91,9 @@ export function loadModel(language, options = {}) {
 
 // A file gesture only needs to fill missing slots. Do not read every
 // saved model into memory when the recognizer already owns its buffers.
-export function prepareWeight(file, {signal, onProgress, verifyCache, missing}) {
+export function prepareWeight(file, {signal, onProgress, verifyCache, missing, headStart}) {
   signal.throwIfAborted();
-  const options = {signal, onProgress, saveOnly:true, verifyCache};
+  const options = {signal, onProgress, saveOnly:true, verifyCache, headStart};
   // A miss from the displayed size calculation lets fetch run in the
   // click handler, before the native dialog can suspend the page.
   if (missing && !sessions.has(keyFor(file))) return acquire(file, options);
@@ -160,12 +160,12 @@ async function loadWeights(spec, options) {
 // A picker, a replacement drop and a worker may all need the same file.
 // Share the fetch, verification and cache write. Each consumer can leave
 // independently, and a late subscriber sees the current byte count.
-function acquire(spec, {signal, onProgress, saveOnly}) {
+function acquire(spec, {signal, onProgress, saveOnly, headStart}) {
   const key = keyFor(spec);
   let job = transfers.get(key);
   const first = !job;
   if (first) {
-    job = { controller:new AbortController(), clients:new Set(), readers:0 };
+    job = { controller:new AbortController(), clients:new Set(), readers:0, onDemand:headStart?.onDemand };
     transfers.set(key, job);
   }
   return new Promise((resolve, reject) => {
@@ -183,6 +183,7 @@ function acquire(spec, {signal, onProgress, saveOnly}) {
       reject(signal.reason);
     }
     const client = {
+      saveOnly,
       progress(data) {
         try { onProgress?.(data); }
         catch (error) { leave(); reject(error); }
@@ -195,38 +196,57 @@ function acquire(spec, {signal, onProgress, saveOnly}) {
       }
     };
     job.clients.add(client);
-    if (!saveOnly) job.readers++;
+    if (!saveOnly) {
+      job.readers++;
+      job.onDemand?.();
+    }
     signal?.addEventListener('abort', cancel, {once:true});
     if (!first) return client.progress(job.latest);
     function finish(raw, error) {
       if (transfers.get(key) === job) transfers.delete(key);
       for (const item of job.clients) item.finish(raw, error);
     }
-    const priority = spec.gzipSha256 ? 'high' : saveOnly && spec.name.startsWith('search-') ? 'low' : 'auto';
+    function deliverVerified(raw) {
+      // During a file gesture one client owns the cache write. A waiting
+      // worker can already use its own transferable, verified buffer.
+      // Avoid an extra checkpoint on devices with limited or unknown RAM.
+      if (!(navigator.deviceMemory >= 8) || job.readers !== 1 || job.clients.size < 2) return;
+      for (const item of job.clients) {
+        if (!item.saveOnly) item.finish(raw.slice());
+      }
+    }
+    const priority = saveOnly && spec.name.startsWith('search-') ? 'low' : 'auto';
     fetchAndSave(spec, job.controller.signal, data => {
       job.latest = data;
       for (const item of job.clients) item.progress(data);
-    }, priority).then(raw => finish(raw), error => finish(null, error));
+    }, priority, headStart, deliverVerified).then(raw => finish(raw), error => finish(null, error));
   });
 }
 
-async function fetchAndSave(spec, signal, onProgress, priority) {
+async function fetchAndSave(spec, signal, onProgress, priority, headStart, deliverVerified) {
   const key = keyFor(spec), group = groupFor(spec);
   // Report the start of an actual request even if its first byte is slow.
   let percent = 0;
   onProgress({ type: 'download', loaded: 0, total: spec.gzipSize ?? spec.size });
-  const bytes = await download(spec, signal, (loaded, total) => {
+  function progress(loaded, total) {
+    // A slow link may need seconds for one percent. The scheduler needs
+    // the actual chunk cadence even when the UI percentage is unchanged.
+    if (spec.gzipSha256) headStart?.progress(loaded, total);
     const now = Math.floor(100 * loaded / total);
     if (now !== percent) onProgress({ type: 'download', loaded, total });
     percent = now;
-  }, priority);
+  }
+  const bytes = spec.gzipSha256
+    ? await downloadSpeech(spec, signal, progress)
+    : await download(spec, signal, progress, priority, headStart?.promise);
   signal?.throwIfAborted();
   onProgress({ type: 'verifying', cached: false });
-  const raw = spec.gzipSha256 ? await unpack(spec, bytes, signal) : await verified(spec, bytes);
+  const raw = spec.gzipSha256 ? bytes : await verified(spec, bytes);
   signal?.throwIfAborted();
   if (group === 'recent') {
     for (const item of catalog.models) sessions.delete(item.gzipSha256);
   }
+  deliverVerified(raw);
   try {
     await update(key, 'save', raw, group);
   } catch {
