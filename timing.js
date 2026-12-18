@@ -22,6 +22,8 @@ export function* wordUnits(text,segmenter) {
   }
 }
 
+export const REVIEW_MARGIN = 1;
+
 // The encoder emits a frame every 40 ms. As in TinyASR's text::spans,
 // compensate for the measured ~320 ms delay before the first emission.
 // These are estimates. Keep offsets in UTF-16, without rejoining or normalizing
@@ -43,6 +45,15 @@ export function wordTimes(text, frames, segmenter, start, end, margins) {
       let min = 127;
       for (let i = index; i < limit; i++) min = Math.min(min, margins[i]);
       word.margin = min / 8;
+      // Keep the weakest piece so a spelling proposal must explain the
+      // actual uncertainty. Relative offsets survive speaker splitting.
+      if (word.margin <= REVIEW_MARGIN) {
+        let from = index;
+        while (margins[from] !== min) from++;
+        let to = from + 1;
+        while (to < limit && margins[to] === min) to++;
+        word.weak = [from - index, to - index];
+      }
     }
     words.push(word);
   }

@@ -110,6 +110,7 @@ function rewrite(part, edits, segmenter) {
         : {from,to,start:at(k),end:k+1===units.length?last.end:at(k+1)};
       if (edit.manual) word.corrected=edit.manual;
       if (edit.replacement) word.replacement={from:edit.replacement,offset:k,count:units.length};
+      if (edit.automatic) word.replacement.automatic=true;
       words.push(word);
     });
     text+=value;
@@ -118,6 +119,32 @@ function rewrite(part, edits, segmenter) {
   }
   copyUntil(part.words.length);
   return {...part,words,text:text+part.text.slice(offset)};
+}
+
+// Contextual decisions always concern one cue. Reuse the dictionary splice
+// so search, speaker turns and exports all see exactly the same offsets.
+export function applySuggestions(part,suggestions) {
+  const edits=[];
+  for (let index=0;index<part.words.length;index++) {
+    const w=part.words[index], hint=suggestions.get(w);
+    if (!hint) continue;
+    if (hint.automatic) {
+      edits.push({index,count:1,value:hint.text,units:[{index:0,segment:hint.text}],
+        automatic:true,replacement:part.text.slice(w.from,w.to)});
+    } else edits.push({index,count:1,suggestion:{...hint,count:1}});
+  }
+  return edits.length ? rewrite(part,edits) : part;
+}
+
+// A remembered edit can supersede other automatic changes in the open
+// document. Match their original cue, never the resulting display text.
+export function overrideAutomatic(part,from,to,segmenter) {
+  const edits=[];
+  for (const [index,w] of part.words.entries()) {
+    if (!w.replacement?.automatic || w.replacement.from!==from || w.corrected || w.reviewed) continue;
+    edits.push({index,count:1,value:to,replacement:from,manual:[from.toLowerCase()]});
+  }
+  return edits.length ? rewrite(part,edits,segmenter) : part;
 }
 
 export function correctWords(part,index,count,replacement,segmenter,rememberedFrom) {
