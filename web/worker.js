@@ -1,14 +1,15 @@
 import { source, stream, packets, features, readVoices } from './audio-worker.js';
 import { InferenceTime } from './compute.js';
 import { gpuWindowLimit, workerCount } from './parallelism.js';
-import init, { TinyASR, AudioFile, Features } from './tinyasr.js';
+import init, { TinyASR, AudioFile, Features, FeatureExtractor } from './tinyasr.js';
+import { liveSpeech } from './live-asr.js';
 
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
 import { applyDictionary } from './dictionary.js';
 import { readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
-import { voiceModel } from './voice-worker.js';
+import { voiceModel, liveVoiceReader } from './voice-worker.js';
 
 let engine, decoder, segmenter, cpuModel, searchWidth, config;
 const helpers = [];
@@ -282,20 +283,20 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, beam, spelling, wordScores }) {
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, beam, spelling, wordScores }) {
   if (!engine) await init({ module_or_path: wasm });
-  const audio = audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
+  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
-    const first = await audio.next_window();
-    const total = audio.duration;
-    self.postMessage({type:'opened', total});
+    const first = await audio?.next_window();
+    const total = audio?.duration;
+    if (audio) self.postMessage({type:'opened', total});
     // Avoid preparing a second program for a single window. Once it is
     // resident, the same transcriber can batch shorter recordings too.
     const long = total >= 120 || (searchWidth > 1 && total > 16) ||
       (!Number.isFinite(total) && size >= 262144);
     if (long && backend !== 'cpu') audio.prefetch?.(16);
-    else audio.prefetch?.(workerCount(cpuWorkers, total));
+    else audio?.prefetch?.(workerCount(cpuWorkers, total));
     const requestModel = cachedOnly => new Promise(resolve => {
       port.onmessage = ({data}) => resolve(data && new Uint8Array(data));
       port.postMessage({weights:true, cachedOnly});
@@ -322,19 +323,24 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     let samples = 0;
     const started = performance.now();
     const time = new InferenceTime();
-    function emit(part, actual = options()) {
-      const { samples:n, levels, text, frames } = part;
+    function measure(part) {
       if (part.encodeStart !== undefined) {
         time.add(part.encodeStart, part.encodeEnd);
         time.add(part.decodeStart, part.decodeEnd);
       }
-      const start = samples / 16000;
-      samples += n;
-      const end = samples / 16000;
+    }
+    function format(part, at) {
+      const start=at/16000, end=(at+part.samples)/16000;
+      const words=wordTimes(part.text,part.frames,segmenter,start,end,part.margins);
+      return {start,end,...applyDictionary({text:part.text,words},spelling,segmenter)};
+    }
+    function emit(part, actual = options()) {
+      const { levels } = part;
+      if (!live) measure(part);
+      const result=format(part,samples);
+      samples+=part.samples;
       const processedSeconds = (samples + (part.remaining ?? 0)) / 16000;
-      const words = wordTimes(text, frames, segmenter, start, end, part.margins);
-      const result = applyDictionary({text,words},spelling,segmenter);
-      self.postMessage({ type:'segment', start, end, total, ...result, levels, processedSeconds, computeMs:time.ms,
+      self.postMessage({ type:'segment', total, ...result, levels, processedSeconds, computeMs:time.ms,
         cpuWorkers:count(actual.backend), ...actual },
         [levels.buffer]);
     }
@@ -354,7 +360,27 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       await consume(input, next);
     }
     let setup = 0;
-    if (engine.backend !== 'CPU' && (long || beam === 4)) {
+    if (live) {
+      const extractor=FeatureExtractor.create();
+      try {
+        await liveSpeech(live,{
+          cut:FeatureExtractor.cut,
+          async infer(pcm) {
+            const part=decode(await encode(extractor.extract(pcm)));
+            measure(part);
+            time.retireBefore(part.decodeEnd);
+            return part;
+          },
+          commit:emit,
+          preview(parts) {
+            const segments=parts.map(({part,at})=>({...format(part,at),backend:engine.backend}));
+            self.postMessage({type:'partial',segments});
+          }
+        });
+      } finally {
+        extractor.free();
+      }
+    } else if (engine.backend !== 'CPU' && (long || beam === 4)) {
       setup = await parallelGPU(audio, first, emit, time, resumeCPU);
     } else {
       await consume(audio, first);
@@ -363,7 +389,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     self.postMessage({ type: 'complete', duration: samples / 16000, computeMs: time.ms,
       elapsedMs, ...options(), cpuWorkers:count(engine.backend) });
   } finally {
-    audio.free();
+    audio?.free();
   }
 }
 
@@ -404,7 +430,7 @@ const tasks = new Map([
   ['alternatives',alternatives],
   ['warmup', warmup],
   ['cpu-helper', assist], ['packets', packets], ['features', features],
-  ['voice-model', voiceModel], ['voice-reader', readVoices]
+  ['voice-model', voiceModel], ['voice-reader', readVoices], ['live-voices', liveVoiceReader]
 ]);
 self.onmessage = ({ data }) => {
   if (data.type === 'activate') {

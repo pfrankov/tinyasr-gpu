@@ -533,6 +533,11 @@ impl FeatureExtractor {
         Self(Fbank::new())
     }
 
+    /// Match the file decoder's low-energy boundary on a growing PCM window.
+    pub fn cut(pcm: &[f32]) -> Result<usize, JsError> {
+        crate::audio::cut(pcm, pcm.len()).map_err(JsError::new)
+    }
+
     pub fn extract(&self, x: Vec<f32>) -> Result<Features, JsError> {
         if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&x.len())
             || !crate::audio::finite(&x)

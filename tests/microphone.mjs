@@ -11,6 +11,7 @@ import {spec, stubAppModels, stubSearch, waitForResult} from './pinned.mjs';
 const live=process.argv.includes('--public');
 const standalone=process.argv.includes('--standalone');
 const long=process.argv.includes('--long');
+const retry=!live && process.argv.includes('--retry');
 const site=live ? {url:'https://pfrankov.github.io/tinyasr-gpu/'} : standalone
   ? {url:pathToFileURL(resolve('target/instant-voice-to-text.html')).href}
   : await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -32,6 +33,7 @@ try {
   if (!live) {
     await stubAppModels(p,spec('ru'));
     await stubSearch(p,'ru');
+    if (retry) await p.route(spec('ru').url,r=>r.abort('internetdisconnected'),{times:1});
   }
   await p.addInitScript(({encoded,loop})=>{
     const devices=navigator.mediaDevices;
@@ -76,12 +78,26 @@ try {
   const started=Date.now();
   if (long) {
     await until(75);
-    assert.equal(p.workers().length,0,'idle engines should be released while recording');
+    assert.ok(p.workers().length>=3,'speech and speaker engines must remain active while recording');
     await p.context().setOffline(true);
-    console.log('Recorder still active after engine release. Continuing offline.');
+    console.log('Live speech active. Continuing offline.');
   }
   await until(seconds);
   const elapsed=(Date.now()-started)/1000;
+  // The public cold download can outlast the sample. Pause rather than
+  // adding silence to the WAV while waiting for the first words.
+  if (live && !long) await el('pauseRecording').click();
+  if (retry) {
+    assert.match(await el('liveStatus').innerText(),/повторим загрузку/i);
+    assert.equal(await el('liveText').innerText(),'');
+    assert.equal(weights.length,1);
+  } else {
+    await p.waitForFunction(()=>/[а-яё]{3}/i.test(document.getElementById('liveText')?.textContent),
+      null,{timeout:live?60000:8000});
+    assert.ok(await el('liveText').isVisible());
+  }
+  assert.equal(await p.locator('#liveText [data-speaker]').count(),0);
+  assert.ok(await el('liveSpeakerCount').isHidden());
   assert.ok(await el('result').isHidden());
   assert.deepEqual(await p.evaluate(()=>window.inputs.map(t=>[t.kind,t.readyState])),[['audio','live']]);
   await el('finishRecording').click();
@@ -138,7 +154,7 @@ try {
   if (process.env.CPU) assert.match(await el('engine').innerText(),/^CPU/);
   if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   assert.deepEqual(errors,[]);
-  assert.equal(weights.length,1);
+  assert.equal(weights.length,retry?2:1);
   console.log(browser.version(),await el('engine').textContent(),duration,'mic → WAV, upload parity, playback, search, TXT and beam 4 passed');
 } finally {
   await browser.close();

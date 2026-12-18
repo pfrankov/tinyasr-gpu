@@ -1,5 +1,6 @@
 import { initDisplay, showResult } from './display.js';
 import { recordVoice } from './microphone.js';
+import { liveTranscript } from './live-transcript.js';
 import { initSpeakers } from './speakers.js';
 import { initQuality, identifyWindow } from './quality.js';
 import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader, prepareSearch } from './reader.js';
@@ -103,7 +104,7 @@ function resetEngine() {
 // Keep only the latest deadline so it cannot outlive the next file.
 function releaseWhenIdle() {
   clearTimeout(idleTimer);
-  if (engine && !current) idleTimer = setTimeout(resetEngine, 60000);
+  if (engine && !current && !microphone) idleTimer = setTimeout(resetEngine, 60000);
 }
 
 function recognizer() {
@@ -111,11 +112,11 @@ function recognizer() {
 }
 
 function warmSpeech() {
-  if (current || preparing || engine) return;
+  if (current || preparing || engine || microphone) return;
   const candidate = recognizer();
   releaseWhenIdle();
   const release = () => {
-    if (engine === candidate && !current) resetEngine();
+    if (engine === candidate && !current && !microphone) resetEngine();
   };
   candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
 }
@@ -149,6 +150,7 @@ function preload(source) {
   const code = language.value;
   prepareFileModels(code, controller.signal, {
     missing:takeMissing(),
+    searchOnly:source==='microphone',
     onSpeech() { if (!controller.signal.aborted) warmSpeech(); }
   }).catch(() => {
     // A background failure belongs to the feature that needs this file.
@@ -299,6 +301,7 @@ function append(part) {
   if (!$('waiting').hidden) {
     $('copy').disabled = $('save').disabled = false;
     $('waiting').hidden = true;
+    $('waiting').textContent = strings.waiting;
   }
 }
 
@@ -480,7 +483,7 @@ function stop() {
   return job?.finished;
 }
 
-async function transcribe(file) {
+async function transcribe(file, live) {
   if (preparing || microphone) return;
   if (file?.size === 0) {
     if (preloading?.source !== 'recording') cancelPreload();
@@ -496,8 +499,8 @@ async function transcribe(file) {
   if (current) await stop();
   if (request !== navigation) return;
   clearTimeout(idleTimer);
-  current = { controller:new AbortController() };
-  current.finished = recognize(file, current.controller.signal);
+  current = { controller:live?.controller ?? new AbortController() };
+  current.finished = recognize(file, current.controller.signal,live?.finish);
 }
 
 // Give immediate feedback even when a movie index or a slow file takes
@@ -527,7 +530,7 @@ function previewReplacement(file) {
   };
 }
 
-async function recognize(file, signal) {
+async function recognize(file, signal, finishLive) {
   let restore, recognized, voiceProgress, playback;
   if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
   else showRecording(file);
@@ -545,10 +548,7 @@ async function recognize(file, signal) {
       showRecording(file);
       restore = null;
     }
-    const result = await recognizer().transcribe(file, {
-      signal,
-      ...quality.options(),
-      diarization: true,
+    const callbacks = {
       onWaveform(block) {
         accept();
         addWaveform(block);
@@ -575,7 +575,10 @@ async function recognize(file, signal) {
         }
         handleProgress(data, voiceProgress);
       }
-    });
+    };
+    const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
+      signal, ...quality.options(), diarization:true, ...callbacks
+    }));
     if (result.text) {
       speakers.ready(result.diarization, segments);
       if (result.speakerError) {
@@ -656,18 +659,27 @@ $('record').onclick = async () => {
   endDrag();
   language.disabled=backend.disabled=true;
   const controller=new AbortController();
-  const finished=recordVoice(controller.signal,languageName(language.value),()=>preload('microphone'));
+  let finish;
+  const finished=recordVoice(controller.signal,languageName(language.value),audio=>{
+    clearTimeout(idleTimer);
+    preload('microphone');
+    $('liveText').lang=locale(language.value);
+    finish=liveTranscript(recognizer(),audio,{signal:controller.signal,...quality.options()},
+      error=>message(error)===strings.network);
+  });
   microphone={controller,finished};
   const take=await finished;
   microphone=null;
   language.disabled=backend.disabled=false;
   if (!take || controller.signal.aborted) {
+    controller.abort();
     if (preloading?.source==='microphone') cancelPreload();
+    releaseWhenIdle();
     $('record').focus({preventScroll:true});
     return;
   }
   recordedFile=take.file;
-  transcribe(take.file);
+  transcribe(take.file,{controller,finish});
   if (take.warning) {
     $('notice').textContent=take.warning;
     $('notice').hidden=false;

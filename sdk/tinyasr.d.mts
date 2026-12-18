@@ -91,6 +91,9 @@ export function suggestWords(segments: readonly Segment[], options: {
   strong: string[];
 };
 export interface TranscriptionOptions extends RequestOptions {
+  /** Live input only. Replace the entire unconfirmed suffix with this draft.
+   * A segment event commits its time range and supersedes overlapping drafts. */
+  onPartial?: (segments:Segment[]) => void;
   /** Preferred spellings, optionally followed by spoken forms separated by |. */
   dictionary?: readonly string[];
   /** Preferred words from corrections. Accent-only alternatives are assessed
@@ -114,11 +117,24 @@ export function modelFor(language:string): Model;
 export function modelState(language:string): Promise<'saved'|'session'|'missing'>;
 export function prepareModel(language:string, options?:RequestOptions<ModelProgress>): Promise<Model>;
 export function forgetModel(language:string): Promise<void>;
+/** Append-only mono 16 kHz source. Pass it to transcribe() before writing. */
+export class LiveAudio {
+  /** Number of accepted samples, excluding pauses. */
+  readonly length: number;
+  /** The PCM16 recording after finish(). */
+  readonly wave?: Blob;
+  /** The samples are copied synchronously and can be reused by the caller. */
+  write(pcm:Float32Array): void;
+  /** Request an update without closing the source, e.g. when pausing. */
+  flush(): void;
+  /** End the input. Await transcribe() for the confirmed document. */
+  finish(): Blob;
+}
 export class Transcriber {
   constructor(options?: {language?:string; backend?:Backend; cpuWorkers?:CpuWorkers});
   /** Prepare saved speech and optionally speaker models. No weight downloads. Returns false if speech weights are missing. */
   warmup(options?: {diarization?: boolean}): Promise<boolean>;
-  transcribe(file:Blob, options?:TranscriptionOptions): Promise<Result>;
+  transcribe(file:Blob | LiveAudio, options?:TranscriptionOptions): Promise<Result>;
   /** Request up to four alternative readings for a word or phrase after
    * transcription. Pass the audio Blob from onAudio for a video. Uses the
    * loaded or cached checkpoint and returns an empty array if none is cached. */
@@ -154,6 +170,7 @@ export interface Diarization extends SpeakerGrouping {
   regroup(speakers?: number): SpeakerGrouping;
 }
 export type SpeakerProgress = Extract<Progress, {type:'download'|'loading'|'ready'}>
+  | ({type:'partial'; duration:number} & SpeakerGrouping)
   | { type:'analyzing'; processedSeconds:number; computeMs:number; total?:number;
       cpuWorkers:0|CpuWorkers; backend:Segment['backend']; fallback?:string }
   | { type:'grouping'; duration:number };

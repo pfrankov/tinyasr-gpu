@@ -139,6 +139,23 @@ The CSV includes SHA-256 digests of the reference RTTM and the automatic JSON tu
 - **VoxConverse.** [Test WAVs](https://huggingface.co/datasets/ggfox00000/dia-voxconverse-test/tree/7e3ea2807400b9ed79451e20513f7a50ac4fd846/audio/test) and [official test RTTMs](https://github.com/joonson/voxconverse/tree/24bf60be297701cd7e4ef18550c6d390c1b87365/test). Use each complete file.
 - **Russian.** [mexus/ru-book-mix-10h](https://huggingface.co/datasets/mexus/ru-book-mix-10h/tree/18655c48833c5acfcd868a36eb38465712d15f1c) test split. Decode each selected one-minute FLAC to mono PCM16 and use its provided RTTM. These are synthetic mixtures of narrators, not a meeting-room microphone.
 
+## Live microphone and file consistency
+
+The live reader analyzes audio as it arrives and refreshes provisional speaker groups. When one person speaks the app hides labels. Later speech can change earlier assignments. The final grouping uses the same observations as an upload of the recorded WAV and can still be edited in the speaker menu.
+
+The original spacing for recordings around 94–261 seconds depended on the exact final duration. The new grid selects 32 observations from positions spaced 2.7 seconds apart. Every third position also lies on the 8.1-second long-recording grid. The file reader uses those same positions. This avoids a second analysis of earlier audio at stop. The short and long grids are unchanged. A single microphone can still miss quiet voices and separate similar voices incorrectly.
+
+The [paired results](live-diarization.csv) compare the earlier grid at `69c8567` with the aligned grid in Chrome 159 on M4 Pro WebGPU. The seven original WAVs reproduced the turn hashes from [the previous report](diarization-quality.csv). We also tested the remaining 40 previously unused VoxConverse test files whose last annotated speech ended between 98 and 241 seconds. We used 16 spread across the duration range to compare spacing strategies and reserved the other 24 for the final check. The table reports pooled diarization error with automatic counts and the sum of absolute speaker-count errors.
+
+| Set | Files | Earlier DER | Aligned DER | Earlier count errors | Aligned count errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Previous evaluation | 7 | 10.31% | 9.63% | 6 | 4 |
+| Additional development | 16 | 16.42% | 15.79% | 22 | 25 |
+| Held out | 24 | 14.77% | 15.11% | 23 | 19 |
+| Total | 47 | 14.66% | 14.51% | 51 | 48 |
+
+Both grids estimated the exact speaker count on 18 of 47 files. On the held-out subset the aligned grid had slightly higher DER and smaller count errors. The purpose of the change is to cut waiting time at stop. Accuracy still varies by recording. To repeat the comparison, use the VoxConverse sources above with the [speaker runner](benchmarks.md#speaker-diarization), one WAV and matching RTTM per row. For timing during capture, see [live microphone measurements](benchmarks.md#live-microphone).
+
 ## How it works and where it can fail
 
 Packet decoding runs ahead of the feature worker by at most four windows. The feature worker keeps the original mono samples for speaker analysis, builds the playback track for video when requested and transfers the filter-bank features to the speech worker. A slow speaker model can consume the queued sound independently of the text. The first ten seconds can start speaker analysis before the full recording has decoded.

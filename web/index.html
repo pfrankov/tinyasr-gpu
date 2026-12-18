@@ -146,16 +146,32 @@
           </div>
         </div>
         <div id="recorder" role="group" aria-labelledby="recordStatus" hidden>
-          <div class="mic-info"><span id="recordStatus" role="status"></span><span id="recordLanguage"></span></div>
-          <div id="recordMeter" hidden>
-            <span id="recordTime" role="timer" aria-live="off">00:00</span>
-            <svg viewBox="0 0 240 56" aria-hidden="true"><path id="recordWave"/></svg>
-            <button id="pauseRecording"><svg aria-hidden="true"><use href="#icon-pause"/></svg></button>
+          <div class="mic-head">
+            <div class="mic-info"><span id="recordStatus" role="status"></span><span id="recordLanguage"></span></div>
+            <div id="recordMeter" hidden>
+              <span id="recordTime" role="timer" aria-live="off">00:00</span>
+              <svg viewBox="0 0 240 56" aria-hidden="true"><path id="recordWave"/></svg>
+              <button id="pauseRecording"><svg aria-hidden="true"><use href="#icon-pause"/></svg></button>
+            </div>
+          </div>
+          <div id="liveTranscript" hidden>
+            <div class="live-header">
+              <h2 id="liveHeading" data-text="liveTranscript"></h2>
+              <span id="liveSpeakerCount" role="status" hidden></span>
+              <span id="livePhrase" class="sr" role="status"></span>
+            </div>
+            <div id="livePane" role="region" aria-labelledby="liveHeading" tabindex="0">
+              <p id="liveStatus" role="status"></p>
+              <div id="liveText"></div>
+            </div>
+            <button id="liveFollow" class="outline" hidden>
+              <svg aria-hidden="true"><use href="#icon-down"/></svg><span data-text="followSpeech"></span>
+            </button>
           </div>
           <div class="mic-actions">
             <button id="cancelRecording" class="link" data-text="cancel"></button>
             <button id="finishRecording" class="primary" data-label="finishRecording" hidden>
-              <svg aria-hidden="true"><use href="#icon-stop"/></svg><span data-text="finishRecording"></span><span data-text="transcribe"></span>
+              <svg aria-hidden="true"><use href="#icon-stop"/></svg><span data-text="finishRecording"></span>
             </button>
           </div>
         </div>

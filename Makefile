@@ -72,11 +72,14 @@ test-web: standalone
 	node tests/microphone-controls.mjs --standalone
 	node tests/microphone.mjs
 	node tests/microphone.mjs --standalone
+	node tests/microphone.mjs --retry
+	node tests/microphone-live.mjs
 	node tests/microphone-hour.mjs
 	node tests/preload.mjs --standalone
 	node tests/cache.mjs
 	node tests/browser.mjs --standalone
 	node tests/sdk.mjs
+	node tests/live-sdk.mjs
 	node tests/personal.mjs
 	CPU=1 node tests/personal.mjs
 	STANDALONE=1 node tests/personal.mjs

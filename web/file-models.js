@@ -26,9 +26,14 @@ export async function fileModelState(code) {
 
 // Start every file independently. Only an explicit offline download
 // waits for the whole set. A selected recording joins just what it needs.
-export async function prepareFileModels(code, signal, {missing, onSpeech, onProgress, verifyCache = false} = {}) {
+export async function prepareFileModels(code, signal, {missing, onSpeech, onProgress, verifyCache = false, searchOnly = false} = {}) {
   signal.throwIfAborted();
   const files = filesFor(code);
+  if (searchOnly) {
+    // Live inference owns speech and voice weights from the first frame.
+    return Promise.all(files.slice(1+voiceModels.length).map(file=>
+      prepareWeight(file,{signal,missing:missing?.has(file.url)})));
+  }
   const lead = onSpeech && (!missing || missing.has(files[0].url)) ? speechLead(signal) : null;
   const sizes = files.map(file=>!missing || missing.has(file.url) ? size(file) : 0);
   const received = files.map(()=>0);

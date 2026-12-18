@@ -77,6 +77,25 @@ export TINYASR_MODELS_DIR="$PWD/.cache"
 
 Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
 
+## Live microphone
+
+Build with `npm run standalone`. Install FFmpeg to generate the input. The app itself uses a Web Audio worklet. [The live runner](../tests/microphone-live.mjs) takes four eight-second excerpts from the English sample at 0, 1820, 52 and 1990 seconds. Chrome reads this WAV through a virtual microphone at normal speed. No physical microphone is used.
+
+```sh
+export CHROME_CHANNEL=chrome
+REQUIRE_WEBGPU=1 node tests/microphone-live.mjs
+CPU=1 node tests/microphone-live.mjs
+node tests/microphone-live.mjs --standalone
+node tests/microphone-live.mjs --long
+node tests/microphone-live.mjs --public --cold
+```
+
+Default runs download the weights before recording. `--cold` starts with an empty cache. Local runs use the pinned test responses. `--public` visits GitHub Pages with real downloads in a fresh profile. `--long` loops the conversation for five minutes and takes the page offline at 26 seconds.
+
+For a continuous hour, run `node tests/microphone-hour.mjs --realtime`. This uses the full English example, switches to offline mode after ten seconds and logs the recording clock, visible speaker count, last paragraph start and active worker count at checkpoints. The second reader starts around 28:18. The test compares TXT including speaker labels with a fresh upload of the WAV. Omitting `--realtime` feeds the same hour through an accelerated Web Audio clock. Use this shorter check for buffer size and exact sample coverage.
+
+The JSON row reports the actual backend, audio duration and five wall-clock intervals. `firstMs` and `secondSpeakerMs` start when recording begins. The first excerpt has about one second of silence and the second reader enters at eight seconds. `afterStopTextMs` ends at the first confirmed text in the result view. `afterStopAllTextMs` ends when all speech segments have been committed. `afterStopReadyMs` ends when both the document and the speaker groups are ready. All three start at the finish click. `model` is the displayed ASR compute time, including draft passes. Compare it separately from user-visible latency. The runner checks scroll behavior and compares timestamped TXT with a second transcription of the downloaded WAV.
+
 <a id="reading-latency"></a>
 ## Time to readable text
 

@@ -257,11 +257,30 @@ The [browser test](../tests/search.mjs) verifies one cursor, keyboard navigation
 
 ## Microphone recording
 
-The microphone and file picker both deliver a `File` to the same transcription function. The [recorder](../web/microphone.js) runs only after **Record**. A Web Audio worklet sends mono blocks at 16 kHz, without a connection to the speakers. The page packs the blocks as PCM16 and joins the Blob parts into a seekable WAV on stop. At that point the audio track and context are closed. The recording clock counts captured samples and excludes pauses.
+The [recorder](../web/microphone.js) starts after **Record** and permission. A Web Audio worklet sends 16 kHz mono blocks without connecting to the speakers. The [live source](../web/live-audio.js) stores PCM16 once. Speech and voice workers independently read those same samples during capture. The recording clock excludes pauses. Finishing releases the microphone and audio context, then leaves a seekable WAV for playback, download and a second pass.
+
+The [speech worker](../web/live-asr.js) revises the newest phrase. With 18 seconds buffered, the file decoder's 16-second window has enough context to choose an immutable low-energy cut. Pausing flushes the last block. A draft that exactly covers the final samples can be reused. The [voice reader](../web/voice-batches.js) keeps complete observations and revises the current one. Its final grouping uses the [same grid as file input](diarization.md#live-microphone-and-file-consistency). Drafts stay out of the personal vocabulary, search and export.
 
 On an M4 Pro, Chrome 159.0.8154.110 recorded speech through its virtual microphone on WebGPU and CPU. Firefox 162.0 and Playwright WebKit 27.2 used a 48 kHz Web Audio input on CPU. The checks covered the personal dictionary, playback, search, TXT export, **Improve** and re-uploading the downloaded WAV. No physical microphone was opened.
 
-- [Real-time input](../tests/microphone.mjs) ran for five minutes in Chrome. The speech workers were released during capture. With the page offline from 75 seconds onward, the resulting 300.112-second WAV still supported transcription, search, export and a second pass.
+These are individual wall-clock checks with prepared model weights on the same Mac. The two readers alternate every eight seconds. The input starts with about 1.02 seconds of silence. First words and speaker labels are timed from the start of capture. The last column starts at the finish click and includes final speaker grouping. The earlier version at `69c8567` first showed text after Stop.
+
+| Source and backend | First words | Second speaker label | Stop to complete result |
+| --- | ---: | ---: | ---: |
+| Earlier 29 s, WebGPU | 29.24 s | After stop | 160 ms |
+| Live 29 s, WebGPU | 1.56 s | 10.29 s | 71 ms |
+| Earlier 29 s, CPU | 29.86 s | After stop | 1,430 ms |
+| Live 29 s, CPU | 1.64 s | 10.52 s | 558 ms |
+| Live 5 min, WebGPU | 1.58 s | 10.31 s | 101 ms |
+| Live 5 min, CPU | 1.62 s | 10.53 s | 673 ms |
+
+In the five-minute CPU run the result view showed confirmed paragraphs at 26 ms. Speaker grouping finished at 153 ms. Only the last speech window, 284.52–300.088 seconds, ran after Stop. All text was visible at 667 ms. A separate CPU run with several concurrent browser checks took 2,316 ms to finish. Actual latency depends on device load and the length of the unfinished phrase.
+
+Live processing trades more computation for earlier feedback. The displayed ASR time includes active work on provisional phrases. It excludes pauses, waiting for audio and downloads. A cold start or a slow device can leave a backlog when recording ends. [Run the microphone checks](benchmarks.md#live-microphone) to measure those effects on another machine.
+
+- [Two speakers](../tests/microphone-live.mjs) checks both labels before Stop, scrolling up and following the newest phrase, timestamped TXT parity with the downloaded WAV and worker release after cancellation.
+- [Real-time input](../tests/microphone.mjs) ran for five minutes in Chrome. The speech and speaker engines remained active during capture. With the page offline from 75 seconds onward, the resulting 300.112-second WAV still supported transcription, search, export and a second pass.
+- [Live SDK](../tests/live-sdk.mjs) feeds the packaged module in stages up to 100.25 seconds. It checks draft replacement, exact segment and speaker parity, word scores, voice worker failure and cancellation. Finishing after a flush with unchanged audio required no new speaker observations.
 - [Hour-long input](../tests/microphone-hour.mjs) fed the English hour through the capture worklet using an accelerated `OfflineAudioContext`. The resulting WAV contained 57,600,000 samples and occupied 115,200,044 bytes including the header. Both speakers appeared. Uploading the saved WAV in the same configuration gave a byte-identical timestamped TXT. This test measures recording capacity and input parity. It does not test an hour of background operation or device sleep.
 - [Control and interruption checks](../tests/microphone-controls.mjs) cover access denial, a late grant after cancellation, pause and resume, accidental reloads and file drops, missing hardware and release on navigation. They also check recovery if the system suspends the context, the input stops or the processor fails.
 
@@ -274,11 +293,19 @@ node tests/microphone-controls.mjs --standalone
 node tests/microphone.mjs
 CPU=1 node tests/microphone.mjs
 node tests/microphone.mjs --standalone
+node tests/microphone.mjs --retry
 node tests/microphone.mjs --long
+node tests/microphone-live.mjs
+CPU=1 node tests/microphone-live.mjs --standalone
+node tests/microphone-live.mjs --long
+node tests/live-sdk.mjs
+CPU=1 node tests/live-sdk.mjs
 node tests/microphone-hour.mjs
+node tests/microphone-hour.mjs --realtime
 CPU=1 BROWSER=webkit node tests/microphone.mjs
 CPU=1 BROWSER=firefox node tests/microphone.mjs
 node tests/microphone.mjs --public
+node tests/microphone-live.mjs --public
 node tests/microphone-hour.mjs --public
 ```
 
