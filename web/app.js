@@ -1,4 +1,5 @@
 import { initDisplay, showResult } from './display.js';
+import { recordVoice } from './microphone.js';
 import { initSpeakers } from './speakers.js';
 import { initQuality, identifyWindow } from './quality.js';
 import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader, prepareSearch } from './reader.js';
@@ -22,7 +23,8 @@ const transfer = $('transfer');
 const downloadLight = $('downloadLight');
 const voiceWork = $('voiceWork');
 let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
-let preloading, leaveTimer, filePlan;
+let preloading, leaveTimer, filePlan, microphone;
+let recordedFile;
 // A drop or Home can supersede another one while the previous job unwinds.
 let navigation = 0;
 
@@ -223,7 +225,7 @@ $('prepare').onclick = async () => {
   if (preparing) return preparing.abort();
   preparing = new AbortController();
   $('problem').hidden = true;
-  $('browse').disabled = $('example').disabled = language.disabled = true;
+  $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = true;
   $('forgetSpeakers').disabled = $('forgetSearch').disabled = true;
   $('prepare').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
@@ -256,7 +258,7 @@ $('prepare').onclick = async () => {
   } finally {
     status.style.removeProperty('--received');
     preparing = null;
-    $('browse').disabled = $('example').disabled = language.disabled = false;
+    $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = false;
     $('forgetSpeakers').disabled = $('forgetSearch').disabled = false;
     $('prepare').textContent = strings.prepare;
     await refreshModel();
@@ -393,6 +395,8 @@ function message(error) {
 }
 
 function showRecording(file) {
+  if (file!==recordedFile) recordedFile=null;
+  $('saveRecording').hidden=!recordedFile;
   quality.reset();
   speakers.reset();
   complete = false;
@@ -420,6 +424,13 @@ function showRecording(file) {
     $('filename').append(extension);
   }
   $('filename').title = $('filename').textContent;
+  if (recordedFile) {
+    const started=new Date(recordedFile.lastModified);
+    const time=document.createElement('time');
+    time.dateTime=started.toISOString();
+    time.textContent=' · '+started.toLocaleTimeString(ui,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    $('filename').replaceChildren(strings.recordingName,time);
+  }
   $('result').classList.remove('replacing');
   $('result').classList.add('processing');
   $('filename').focus({ preventScroll: true });
@@ -470,7 +481,7 @@ function stop() {
 }
 
 async function transcribe(file) {
-  if (preparing) return;
+  if (preparing || microphone) return;
   if (file?.size === 0) {
     if (preloading?.source !== 'recording') cancelPreload();
     const alert = $($('result').hidden ? 'problem' : 'notice');
@@ -494,6 +505,7 @@ async function transcribe(file) {
 function previewReplacement(file) {
   const title = $('filename');
   const previous = [...title.childNodes];
+  const previousName = title.title;
   const phase = $('phase').textContent;
   const detail = [...$('detail').childNodes];
   speakers.suspend();
@@ -508,7 +520,7 @@ function previewReplacement(file) {
   title.focus({ preventScroll:true });
   return () => {
     title.replaceChildren(...previous);
-    title.title = title.textContent;
+    title.title = previousName;
     $('phase').textContent = phase;
     $('detail').replaceChildren(...detail);
     speakers.resume();
@@ -639,6 +651,37 @@ async function improve(file, signal) {
   }
 }
 
+$('record').onclick = async () => {
+  if (preparing || current || microphone) return;
+  endDrag();
+  language.disabled=backend.disabled=true;
+  const controller=new AbortController();
+  const finished=recordVoice(controller.signal,languageName(language.value),()=>preload('microphone'));
+  microphone={controller,finished};
+  const take=await finished;
+  microphone=null;
+  language.disabled=backend.disabled=false;
+  if (!take || controller.signal.aborted) {
+    if (preloading?.source==='microphone') cancelPreload();
+    $('record').focus({preventScroll:true});
+    return;
+  }
+  recordedFile=take.file;
+  transcribe(take.file);
+  if (take.warning) {
+    $('notice').textContent=take.warning;
+    $('notice').hidden=false;
+  }
+};
+
+function cancelRecording() {
+  const take=microphone;
+  take?.controller.abort();
+  return take?.finished;
+}
+$('cancelRecording').onclick=cancelRecording;
+window.addEventListener('pagehide',cancelRecording);
+
 $('browse').onclick = () => {
   preload('picker');
   // Keep the browser's user activation. Never await a download here.
@@ -669,6 +712,10 @@ function showDrag(event) {
   const transfer = event.dataTransfer;
   if (!transfer?.types.includes('Files')) return;
   event.preventDefault();
+  if (microphone) {
+    transfer.dropEffect='none';
+    return;
+  }
   if (event.type === 'dragenter') entered++;
   const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
   const busy = Boolean(preparing);
@@ -693,7 +740,7 @@ window.addEventListener('drop', event => {
   endDrag();
   if (!event.dataTransfer?.types.includes('Files')) return;
   event.preventDefault();
-  if (preparing) return;
+  if (preparing || microphone) return;
   const {files} = event.dataTransfer;
   if (files.length === 1) {
     if (files[0].size && !preloading) preload('drag');
@@ -715,9 +762,12 @@ $('home').onclick = $('again').onclick = async event => {
   endDrag();
   cancelPreload();
   preparing?.abort();
+  if (microphone) await cancelRecording();
   if (current) await stop();
   if (request !== navigation) return;
   if (home) resetEngine();
+  recordedFile=null;
+  $('saveRecording').hidden=true;
   speakers.reset();
   quality.reset();
   showResult(false);
@@ -763,12 +813,18 @@ $('copy').onclick = async () => {
   }
 };
 
+function download(blob,name) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+$('saveRecording').onclick = () => {
+  if (recordedFile) download(recordedFile,recordedFile.name);
+};
 $('save').onclick = () => {
   const text = transcript(segments);
   const blob = new Blob([text, '\n'], { type: 'text/plain;charset=utf-8' });
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = filename($('filename').textContent, !complete, ui);
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  download(blob,filename($('filename').title, !complete, ui));
 };

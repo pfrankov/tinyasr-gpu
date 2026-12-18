@@ -9,7 +9,7 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 ## Try the app
 
 1. Choose the language spoken in your recording.
-2. Drop a file onto the page, or click **Transcribe sample**.
+2. Drop a file onto the page, choose **Record** to use your microphone or try **Transcribe sample**.
 3. Click a timestamp to listen, press `/` to search, or save the transcript as a TXT file.
 
 The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
@@ -20,7 +20,15 @@ The app [checks spellings](docs/recognition.md#automatic-corrections) against cl
 
 **Improve** runs a second transcription with beam width 4. You can keep reading, cancel the pass or undo its result. The default pass uses beam width 1. See [personal dictionaries, word review and measured accuracy](docs/recognition.md).
 
-When a file enters the page or you open the file picker, the app starts downloading missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+When you drag in a file, open the file picker or start recording, the app downloads missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+
+### Record your voice
+
+Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). The timer and waveform show what the browser is capturing. Pause and resume as needed. **Stop and transcribe** sends the completed recording through the same local processing as an uploaded WAV. Playback, speaker labels, word review, search, **Improve** and TXT export all work on the result.
+
+Use the download icon next to the title to keep the original WAV, including if transcription fails. **Cancel** discards the take. If the system interrupts the audio stream, the app stops and keeps the audio it has already received. Download the file before leaving the result. The app keeps no recording library.
+
+The browser needs a secure context such as GitHub Pages over HTTPS or localhost. Keep the tab open and the device awake. An hour of mono PCM16 at 16 kHz uses about 115 MB. Available browser storage, memory and the WAV size limit determine how long a take can be. See the [microphone checks](docs/verification.md#microphone-recording).
 
 ## Benchmarks
 

@@ -14,6 +14,8 @@ export async function isMovie(file) {
 
 const rate = 16000;
 const maxBytes = 0xffffffff - 36;
+export {rate as waveRate};
+export const maxWaveSamples = Math.floor(maxBytes / 2);
 
 // Use one presentation clock for ASR, voice analysis and review. Cumulative
 // rounding keeps edits accurate even when the movie uses a 600 Hz clock.
@@ -39,8 +41,8 @@ export function movieTimeline({ duration, audioDuration, editList }) {
   return new Int32Array(plan);
 }
 
-// Only the player needs a PCM16 copy. The two models get the original
-// float samples as soon as each window is decoded.
+// Microphone recordings and the movie player both use mono PCM16.
+// A movie can send its original float samples directly to the models.
 export function playbackPart(pcm) {
   const raw = new Int16Array(pcm.length);
   for (let i = 0; i < raw.length; i++) raw[i] = Math.min(32767, Math.max(-32768, Math.round(pcm[i] * 32768)));

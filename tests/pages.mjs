@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { spec, voiceUrls } from './pinned.mjs';
 import { checkPreload } from './preload.mjs';
+import { checkMicrophone } from './microphone-controls.mjs';
 import { silentMedia } from './silent.mjs';
 
 const { server,url } = await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -62,6 +63,9 @@ async function check(locale, language) {
   assert.equal(await el('play').getAttribute('aria-label'), en?'Play':'Воспроизвести');
   assert.equal(await el('query').getAttribute('placeholder'), en?'Find in transcript':'Найти в тексте');
   assert.equal(await el('browse').innerText(), en?'Choose file':'Выбрать файл');
+  assert.equal(await el('record').getAttribute('aria-label'),en?'Record with microphone':'Записать с микрофона');
+  assert.ok(await el('recorder').isHidden());
+  assert.ok(await el('saveRecording').isHidden());
   assert.equal(await el('diarize').count(),0);
   const accept = (await el('audio').getAttribute('accept')).split(',');
   for (const type of ['.mp4','.mov','video/mp4','video/quicktime']) assert.ok(accept.includes(type));
@@ -85,6 +89,7 @@ async function check(locale, language) {
   assert.equal(await page.locator('html').getAttribute('lang'),language);
   await el('language').selectOption('ja');
   assert.ok(await el('example').isHidden());
+  assert.ok(await el('record').isEnabled());
   assert.ok(await el('credits').evaluate(el=>el.hidden));
   await el('language').selectOption(language);
   assert.ok(!local.some(name=>name.endsWith('.opus') || name.endsWith('.wasm')));
@@ -129,9 +134,10 @@ async function check(locale, language) {
 }
 
 try {
-  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
+  browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio','--use-fake-device-for-media-stream']});
   await check('en-US','en');
   await check('ru-RU','ru');
   await check('fr-FR','en');
   await checkPreload(browser,url,process.argv.includes('--with-models'));
+  await checkMicrophone(browser,url);
 } finally { await browser?.close(); server.close(); }

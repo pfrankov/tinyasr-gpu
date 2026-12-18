@@ -54,6 +54,11 @@ try {
       const file = await page.locator('.model').boundingBox();
       assert.ok(demo.height <= 80 && Math.abs(demo.width-file.width)<1,JSON.stringify(demo));
       assert.ok(demo.y >= file.y + file.height);
+      for (const id of ['browse','record']) {
+        const label=page.locator('#'+id+' span');
+        assert.ok(await label.evaluate(el=>el.clientHeight<2*parseFloat(getComputedStyle(el).lineHeight)),
+          id+' label wrapped at '+width);
+      }
     }
     if (await page.locator('#multiplier').isVisible()) {
       const {player,text,action,parts} = await page.evaluate(() => {

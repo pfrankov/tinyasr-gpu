@@ -255,6 +255,33 @@ The [queries and target timestamps](../tests/fixtures/search.json) are a small d
 
 The [browser test](../tests/search.mjs) verifies one cursor, keyboard navigation in both directions, position retention while loading, responsive highlighting, seeking, byte-identical TXT, offline reuse, worker shutdown and independent cache removal. The [recovery test](../tests/search-recovery.mjs) covers cancelled and corrupted downloads, explicit retry, streaming, regrouping, rapid edits, simulated idle time and a German recording with persistent storage blocked.
 
+## Microphone recording
+
+The microphone and file picker both deliver a `File` to the same transcription function. The [recorder](../web/microphone.js) runs only after **Record**. A Web Audio worklet sends mono blocks at 16 kHz, without a connection to the speakers. The page packs the blocks as PCM16 and joins the Blob parts into a seekable WAV on stop. At that point the audio track and context are closed. The recording clock counts captured samples and excludes pauses.
+
+On an M4 Pro, Chrome 159.0.8154.110 recorded speech through its virtual microphone on WebGPU and CPU. Firefox 162.0 and Playwright WebKit 27.2 used a 48 kHz Web Audio input on CPU. The checks covered the personal dictionary, playback, search, TXT export, **Improve** and re-uploading the downloaded WAV. No physical microphone was opened.
+
+- [Real-time input](../tests/microphone.mjs) ran for five minutes in Chrome. The speech workers were released during capture. With the page offline from 75 seconds onward, the resulting 300.112-second WAV still supported transcription, search, export and a second pass.
+- [Hour-long input](../tests/microphone-hour.mjs) fed the English hour through the capture worklet using an accelerated `OfflineAudioContext`. The resulting WAV contained 57,600,000 samples and occupied 115,200,044 bytes including the header. Both speakers appeared. Uploading the saved WAV in the same configuration gave a byte-identical timestamped TXT. This test measures recording capacity and input parity. It does not test an hour of background operation or device sleep.
+- [Control and interruption checks](../tests/microphone-controls.mjs) cover access denial, a late grant after cancellation, pause and resume, accidental reloads and file drops, missing hardware and release on navigation. They also check recovery if the system suspends the context, the input stops or the processor fails.
+
+Run from the repository root after `npm run standalone`. Follow [the browser test setup](#repeat-the-checks) for Playwright and the model archives. Chromium uses the speech fixture in place of a hardware device. The public checks use actual downloads in fresh browser profiles.
+
+```sh
+export CHROME_CHANNEL=chrome
+node tests/microphone-controls.mjs
+node tests/microphone-controls.mjs --standalone
+node tests/microphone.mjs
+CPU=1 node tests/microphone.mjs
+node tests/microphone.mjs --standalone
+node tests/microphone.mjs --long
+node tests/microphone-hour.mjs
+CPU=1 BROWSER=webkit node tests/microphone.mjs
+CPU=1 BROWSER=firefox node tests/microphone.mjs
+node tests/microphone.mjs --public
+node tests/microphone-hour.mjs --public
+```
+
 ## Long files and export
 
 - `node tests/motion.mjs` checks the opening lights, reduced motion and a stalled speech model download. The download lights stop when the speaker model starts, even with the speech request still pending. During unattended recognition the page requests no animation frames, makes no canvas image writes and runs no looping CSS animation. Returning through the logo releases the player URL and the workers.

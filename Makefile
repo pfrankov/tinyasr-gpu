@@ -69,6 +69,10 @@ test-cli: cli
 
 test-web: standalone
 	node tests/pages.mjs --with-models
+	node tests/microphone-controls.mjs --standalone
+	node tests/microphone.mjs
+	node tests/microphone.mjs --standalone
+	node tests/microphone-hour.mjs
 	node tests/preload.mjs --standalone
 	node tests/cache.mjs
 	node tests/browser.mjs --standalone

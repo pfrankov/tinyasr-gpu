@@ -62,6 +62,18 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Call `warmup()` twice and immediately submit a recording. Cancel a separate preparation with `close()`. | One initialization serves both calls and the file. The cancelled preparation rejects with `AbortError` and leaves no live worker. |
 | Block IndexedDB, then prepare a model. | The app reports that the package is available for the current tab only. You can select a file and change the backend without downloading the model again. |
 
+## Microphone recording
+
+| Action | Expected result |
+| --- | --- |
+| Open the app, focus **Record** and then activate it. Cancel while permission is pending, then allow the late request. | Only activation requests audio access. Cancellation returns to the input controls. A late stream closes without starting a recording or downloading models. |
+| Deny permission, disconnect the input, or stop an empty take. | The page explains the problem in the interface language. Choosing a file and retrying remain available. |
+| Start a recording. Speak, pause for a few seconds and resume. Drag a file over the page during capture. | The timer and meter follow the audio. The pause contributes no samples. The file cannot replace an unfinished take. |
+| Press **Stop and transcribe**. Play the result, check a dictionary entry, search for a phrase, download TXT and run **Improve**. | The microphone is released before processing. The selected language, backend and all normal file controls apply. Recording time stays out of the model speed. |
+| Download the WAV beside the recording title, then upload it with the same language and dictionary. | Words, timestamps and speaker labels match the original export. Only the microphone result has a WAV download. |
+| Unplug the device, mute the input at the system level, suspend the audio context or interrupt the processor. Block the model download. | Recording stops. The available audio is downloadable, even if transcription cannot finish. |
+| Reload the tab during capture and dismiss the browser warning. Then press **Cancel** or the logo. | Staying on the page preserves the take. Cancellation closes the microphone and audio context. The discarded take never enters the player and the page stops requesting a navigation warning. |
+
 ## Recordings, playback and export
 
 | Action | Expected result |
