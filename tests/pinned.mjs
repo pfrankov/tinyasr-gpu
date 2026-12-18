@@ -44,6 +44,14 @@ export async function offlineSearch(page, code) {
   return urls;
 }
 
+export async function stubSearch(page, code) {
+  const files = searchModelFor(code)?.files ?? [];
+  for (const file of files) {
+    await page.route(file.url, async route => reply(route, await fixture(file)));
+  }
+  return files.map(f=>f.url);
+}
+
 export function stubModel(page, model) {
   return page.route(model.url, async route => reply(route, await archive(model)));
 }
@@ -77,6 +85,7 @@ export async function offlineAfterDownload(page, model) {
   await ready.waitFor({timeout:180000});
   await page.unroute(model.url);
   for (const url of voiceUrls) await page.unroute(url);
+  for (const file of searchModelFor(en?'en':'ru').files) await page.unroute(file.url);
   await page.context().setOffline(true);
   await page.reload();
   await ready.waitFor();

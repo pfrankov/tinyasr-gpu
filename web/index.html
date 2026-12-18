@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f8f9fb">
+  <!-- Anonymous connection hints only. The last host serves redirected
+       model files. Fetch always follows the pinned repository URL. -->
+  <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin="anonymous">
+  <link rel="preconnect" href="https://huggingface.co" crossorigin="anonymous">
+  <link rel="preconnect" href="https://us.aws.cdn.hf.co" crossorigin="anonymous">
   <script>
     // Apply a manual preference before the first paint. Auto is native CSS.
     try {

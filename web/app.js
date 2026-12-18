@@ -4,11 +4,8 @@ import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, 
 import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
 import { cachedSearchFiles, forgetSearchFiles } from './search.js';
-import {
-  Transcriber, languages, modelFor, modelState, prepareModel, forgetModel,
-  prepareSpeakerModels
-} from './transcriber.js';
-import { speakerCache } from './diarization.js';
+import { Transcriber, languages, modelFor, forgetModel } from './transcriber.js';
+import { fileModelState, prepareFileModels } from './file-models.js';
 import { languageNames, locale } from './languages.js';
 import { localizePage, ui, strings } from './i18n.js';
 import { examples } from './examples.js';
@@ -24,6 +21,7 @@ const transfer = $('transfer');
 const downloadLight = $('downloadLight');
 const voiceWork = $('voiceWork');
 let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
+let preloading, leaveTimer, filePlan;
 // A drop or Home can supersede another one while the previous job unwinds.
 let navigation = 0;
 
@@ -75,7 +73,7 @@ function recognizer() {
 }
 
 function warmSpeech() {
-  if (current || preparing || engine || !$('result').hidden) return;
+  if (current || preparing || engine) return;
   const candidate = recognizer();
   idleTimer = setTimeout(resetEngine, 60000);
   const release = () => {
@@ -83,6 +81,51 @@ function warmSpeech() {
   };
   candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
 }
+
+function cancelPreload() {
+  clearTimeout(leaveTimer);
+  preloading?.controller.abort();
+  preloading = null;
+}
+
+// Consume the displayed cache check once. A change of tab can let
+// another page populate the same IndexedDB, so recheck after a blur.
+function takeMissing() {
+  const plan = filePlan;
+  filePlan = null;
+  return plan?.code === language.value ? plan.missing : undefined;
+}
+window.addEventListener('blur', () => { filePlan = null; });
+
+// Drag events cross many nested elements. Keep one download set through
+// those events and through a replacement of the current recording.
+function preload(source) {
+  clearTimeout(leaveTimer);
+  if (preparing) return;
+  if (preloading) {
+    if (preloading.source !== 'recording') preloading.source = source;
+    return;
+  }
+  const controller = new AbortController();
+  const job = preloading = {controller, source};
+  const code = language.value;
+  prepareFileModels(code, controller.signal, {
+    missing:takeMissing(),
+    onSpeech() { if (!controller.signal.aborted) warmSpeech(); }
+  }).catch(() => {
+    // A background failure belongs to the feature that needs this file.
+    // Transcription, speakers and search report their own errors on use.
+  }).finally(() => {
+    if (preloading === job) preloading = null;
+    // A cancelled gesture may have finished and saved some files.
+    if (!preloading && !current && !preparing && code === language.value) {
+      refreshModel();
+      speakers.refreshCache();
+    }
+  });
+}
+window.addEventListener('pagehide', cancelPreload);
+$('forgetSpeakers').addEventListener('click', cancelPreload);
 
 const searchDetails = $('searchInfo').closest('details');
 async function refreshSearchCache() {
@@ -97,11 +140,12 @@ async function refreshSearchCache() {
 searchDetails.addEventListener('toggle', refreshSearchCache);
 $('forgetSearch').onclick = async () => {
   const model = searchModelFor(language.value);
-  if (!model || current) return;
+  if (!model || current || preparing) return;
+  cancelPreload();
   $('forgetSearch').disabled = true;
   try {
     await forgetSearchFiles(model);
-    await refreshSearchCache();
+    await refreshModel();
   } catch {
     $('problem').hidden = false;
     $('problem').textContent = strings.forgetError;
@@ -112,22 +156,24 @@ $('forgetSearch').onclick = async () => {
 
 async function refreshModel() {
   const code = language.value;
+  const plan = filePlan = {code};
   refreshSearchCache();
   const spec = modelFor(code);
   language.title = languageName(code);
   language.classList.toggle('long', language.title.length > 10);
   showExample(code);
   $('package').textContent = [spec.name, mb(spec.gzipSize), spec.languages.map(languageName).join(', ')].join(' · ');
-  const [state, voices] = await Promise.all([modelState(code), speakerCache()]);
+  const {speech, session, bytes, missing} = await fileModelState(code);
   if (code !== language.value || preparing) return;
-  const missing = (state === 'missing' ? spec.gzipSize : 0) + voices.missing;
-  $('modelStatus').textContent = missing ? strings.models + ' · ' + mb(missing) :
-    [state, voices.state].includes('session') ? strings.session : strings.saved;
-  $('prepare').hidden = !missing;
-  $('forget').hidden = Boolean(current) || state === 'missing';
+  plan.missing = missing;
+  $('modelStatus').textContent = bytes ? strings.models + ' · ' + mb(bytes) :
+    session ? strings.session : strings.saved;
+  $('prepare').hidden = !bytes;
+  $('forget').hidden = Boolean(current) || speech === 'missing';
 }
 
 language.onchange = () => {
+  cancelPreload();
   resetEngine();
   $('problem').hidden = true;
   refreshModel();
@@ -139,32 +185,40 @@ $('prepare').onclick = async () => {
   preparing = new AbortController();
   $('problem').hidden = true;
   $('browse').disabled = $('example').disabled = language.disabled = true;
+  $('forgetSpeakers').disabled = $('forgetSearch').disabled = true;
   $('prepare').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
-  let preparingVoices = false;
   const status = $('modelStatus');
   try {
-    const options = { signal: preparing.signal, onProgress: data => {
-      if (data.type === 'download') {
-        status.textContent = (preparingVoices ? strings.voiceDownload : strings.downloading) + ' · ' + downloadSize(data);
-        status.style.setProperty('--received', data.loaded / data.total);
-      } else {
-        status.style.removeProperty('--received');
-        status.textContent = strings.verifying;
+    const downloading = prepareFileModels(language.value, preparing.signal, {
+      missing:takeMissing(), verifyCache:true,
+      onProgress(data) {
+        if (data.type === 'download') {
+          status.textContent = strings.downloading + ' · ' + downloadSize(data);
+          status.style.setProperty('--received', data.loaded / data.total);
+        } else {
+          status.style.removeProperty('--received');
+          status.textContent = strings.verifying;
+        }
       }
-    } };
-    await prepareModel(language.value, options);
-    preparingVoices = true;
-    await prepareSpeakerModels(options);
+    });
+    // The explicit request has joined any transfers started by a drag.
+    cancelPreload();
+    const result = await downloading;
+    if (result) {
+      $('problem').textContent = result === 'voice' ? strings.voiceCacheError : strings.searchCacheError;
+      $('problem').hidden = false;
+    }
   } catch (error) {
     if (error.name !== 'AbortError') {
-      $('problem').textContent = preparingVoices ? strings.voiceCacheError : message(error);
+      $('problem').textContent = message(error);
       $('problem').hidden = false;
     }
   } finally {
     status.style.removeProperty('--received');
     preparing = null;
     $('browse').disabled = $('example').disabled = language.disabled = false;
+    $('forgetSpeakers').disabled = $('forgetSearch').disabled = false;
     $('prepare').textContent = strings.prepare;
     await refreshModel();
     await speakers.refreshCache();
@@ -173,6 +227,7 @@ $('prepare').onclick = async () => {
 
 $('forget').onclick = async () => {
   if (current || preparing) return;
+  cancelPreload();
   resetEngine();
   $('forget').disabled = true;
   try {
@@ -377,11 +432,15 @@ function stop() {
 async function transcribe(file) {
   if (preparing) return;
   if (file?.size === 0) {
+    if (preloading?.source !== 'recording') cancelPreload();
     const alert = $($('result').hidden ? 'problem' : 'notice');
     alert.textContent = strings.emptyFile;
     alert.hidden = false;
     return;
   }
+  if (preloading) preloading.source = 'recording';
+  filePlan = null;
+  clearTimeout(leaveTimer);
   const request = ++navigation;
   if (current) await stop();
   if (request !== navigation) return;
@@ -471,6 +530,7 @@ async function recognize(file, signal) {
     }
   } catch (error) {
     const stopped = error.name === 'AbortError';
+    if (!stopped && !recognized) cancelPreload();
     if (stopped && recognized) return;
     if (restore) {
       if (!stopped) {
@@ -507,7 +567,14 @@ async function recognize(file, signal) {
   }
 }
 
-$('browse').onclick = () => { warmSpeech(); audio.click(); };
+$('browse').onclick = () => {
+  preload('picker');
+  // Keep the browser's user activation. Never await a download here.
+  audio.click();
+};
+audio.oncancel = () => {
+  if (preloading?.source === 'picker') cancelPreload();
+};
 audio.onchange = () => {
   const file = audio.files[0];
   audio.value = '';
@@ -520,6 +587,11 @@ let entered = 0;
 function endDrag() {
   entered = 0;
   cue.hidden = true;
+  if (preloading?.source === 'drag') {
+    // Some browsers briefly leave the page when the drop overlay appears.
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(cancelPreload, 500);
+  }
 }
 function showDrag(event) {
   const transfer = event.dataTransfer;
@@ -528,7 +600,7 @@ function showDrag(event) {
   if (event.type === 'dragenter') entered++;
   const multiple = Array.from(transfer.items).filter(item => item.kind === 'file').length > 1;
   const busy = Boolean(preparing);
-  if (event.type === 'dragenter' && entered === 1 && !multiple) warmSpeech();
+  if (cue.hidden && !multiple && !busy) preload('drag');
   transfer.dropEffect = busy || multiple ? 'none' : 'copy';
   const title = busy ? strings.wait : multiple ? strings.chooseOne : strings.drop;
   if (cue.hidden || $('dropTitle').textContent !== title) {
@@ -551,8 +623,10 @@ window.addEventListener('drop', event => {
   event.preventDefault();
   if (preparing) return;
   const {files} = event.dataTransfer;
-  if (files.length === 1) transcribe(files[0]);
-  else {
+  if (files.length === 1) {
+    if (files[0].size && !preloading) preload('drag');
+    transcribe(files[0]);
+  } else {
     const alert = $($('result').hidden ? 'problem' : 'notice');
     alert.textContent = strings.dropOne;
     alert.hidden = false;
@@ -560,12 +634,14 @@ window.addEventListener('drop', event => {
 }, true);
 $('stop').onclick = $('skipVoices').onclick = () => {
   ++navigation;
+  cancelPreload();
   stop();
 };
 $('home').onclick = $('again').onclick = async event => {
   const home = event.currentTarget.id === 'home';
   const request = ++navigation;
   endDrag();
+  cancelPreload();
   preparing?.abort();
   if (current) await stop();
   if (request !== navigation) return;

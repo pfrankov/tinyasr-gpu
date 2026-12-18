@@ -46,11 +46,11 @@ export async function readExact(stream, size, signal, progress) {
   }
 }
 
-export async function download(spec, signal, progress) {
+export async function download(spec, signal, progress, priority = 'auto') {
   const timeout = AbortSignal.timeout(180000);
   const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetch(spec.url, {
-    signal: active,
+    signal: active, priority,
     credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
     // Pinned Hugging Face files resolve to signed, short-lived CDN URLs.
     redirect: spec.url.startsWith('https://huggingface.co/') ? 'follow' : 'error'

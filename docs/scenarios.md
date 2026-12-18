@@ -23,7 +23,11 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Run `make test-gpu` with a local model archive. | On the one-hour example, the first segment arrives separately, followed by eight more before the regular batches. Device setup time stays out of the multiplier. The displayed rate matches the SDK. |
 | Change playback speed, then stop transcription or open another file. | Playback speed leaves the model rate unchanged. The previous rate disappears when processing stops or a new recording opens. |
 | In the English interface, select Russian, Japanese and then English. | The model label and sample change. Japanese has no sample. The UI stays in English. Changing the language alone fetches no audio or weights. |
-| Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one language package. The app caches the two speaker models once. The other two languages show the models as saved. |
+| Select Russian and open the file picker with an empty cache. Hold all network responses. | Before file selection, one speech package, two speaker models and the two Russian search files are all in flight. The file name and contents stay local. |
+| Drag one file onto the header or transcript, then across nested controls. Repeat with Amharic selected. | Loading starts on entry before the drop. Each file has one request. Amharic needs only the speech package and two speaker models. |
+| Cancel the picker, leave the page during a drag or change the recording language. | Unused requests stop. Completed, verified files remain saved. The page reports the remaining download size. |
+| Choose a file while the downloads are pending, then release only the speech package. | Speech recognition reuses the running download. Text and exact matching work before the speaker and search files arrive. Each feature becomes available independently. |
+| Select Russian, click **Download now**, then choose Ukrainian and English. | All three languages share one speech package and the two speaker models. Only missing search files for the selected language contribute to the download size. |
 | Prepare French, then select German. | Both languages use one `fr-de` package and the same speaker models. German uses its own vocabulary slot. |
 | Switch between simplified and traditional Chinese, then switch between Japanese scripts. | Each language shares one package across its scripts. The selected script reaches the engine. |
 | Download a fifth package, then remove one under **Models and sample audio**. | The least recently used package is evicted. Removing a package affects every language that shares it. |
@@ -39,7 +43,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Action | Expected result |
 | --- | --- |
 | Open the standalone HTML, download English weights, disconnect and reopen the file. | The English hour works offline. It opens with *First Night* and changes readers partway through. **Save as TXT** produces `White Nights.txt`. |
-| After the English sample, select Russian and open a Russian recording. | The transcript is Russian. The player, search and controls stay in English. **New file** retains the audio language. The weights are reused. |
+| After the English sample, select Russian and open a Russian recording. | The transcript is Russian. The player, search and controls stay in English. **New file** retains the audio language. The app reuses speech and speaker weights and requests any missing Russian search files. |
 | Run the Russian sample offline with that cached package. | The app processes exactly one hour. Both samples stay silent until the user presses Play. |
 | Drop WAV, FLAC, MP3, M4A, Ogg Opus, MP4 or MOV on the title, header or footer. | A full-page drop hint appears. Dropping a file starts transcription. Reads are at most 512 KiB each. |
 | Choose an H.264/AAC MP4, then drop an uppercase `.MOV` with HEVC video and no MIME type. | Each input starts automatically. The player uses the local audio track. Seek, play, pause, search and export work with the original filename. |
@@ -47,7 +51,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Stop a long movie after the first paragraph and before the end of decoding. | The partial WAV ends at the last recognized sample. Playback and the partial TXT remain available. |
 | Open a fragmented MP4 with implicit sample offsets, 1 s leading silence and a 0.5 s gap. | Speech moves by 1.5 s relative to the unedited clip. The text stays the same. |
 | Open a movie with a 1.4 s audio delay. | The original 5.4 s recording occupies a 6.8 s timeline. The first audible speech shifts by 1.4 s. |
-| Replace a valid transcript with a video without sound, a damaged MP4 or one with AC-3 audio. | The localized error explains the problem. The previous text, file name, labels and player stay available. Opening these files on an empty page requests no weights. |
+| Replace a valid transcript with a video without sound, a damaged MP4 or one with AC-3 audio. | The localized error explains the problem. The previous text, file name, labels and player stay available. A rejected file stops unused downloads started by the gesture. |
 | Drag a file out, drop several files, or drop one during manual model preparation. | The hint disappears on drag exit. Only single files are accepted. Manual preparation continues until it finishes or is cancelled. |
 | Drop one recording on an active or completed transcript, including the search field. | The previous job stops. The new filename and opening status appear immediately. If the first read fails or is cancelled, the previous text and player return. Empty files leave the current job alone. |
 | Drop three recordings in quick succession. | Only the last one finishes. An earlier download cannot restart its animation or change the new result. |
@@ -77,14 +81,14 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Wait for the first and subsequent paragraphs, open search and resize the window. | Every paragraph shows a clickable timestamp immediately. On phones it appears above the text. There is no timestamp switch. |
 | Press **Copy** and **Save as TXT** during a search. | Both include all available paragraphs without search markup. Each line starts with the timestamp shown in the reader, in brackets. After one hour it includes hours, for example `[01:06:25]`. |
 | Stop after the first results, save a TXT and open another recording. | The file includes the completed paragraphs and their timestamps. Its name has the localized partial suffix (`-partial.txt` in English). The old player stops and its object URL is revoked. |
-| Open a damaged file or a codec the browser cannot play. | A failed first read does not trigger a model download. If only the recognizer can decode the file, the app explains the playback limitation and keeps transcription and export available. |
+| Open a damaged file or a codec the browser cannot play. | A failed first read does not start additional downloads. If only the recognizer can decode the file, the app explains the playback limitation and keeps transcription and export available. |
 | Process another recording after 30 seconds. Wait a minute after completion, then repeat offline. | The first two jobs reuse the engine. After a minute of inactivity the workers exit. Playback, text and export stay available. The next recording uses cached weights. |
 
 ## Speaker labeling
 
 | Action | Expected result |
 | --- | --- |
-| Open the app and change the language, then choose a valid file. | Model downloads start only after audio validation or **Download now**. Transcription and speaker analysis share the decoded sound. Labeling starts automatically. |
+| Open the app and change the language, then choose a valid file. | The picker starts the downloads. Once audio is available, transcription and speaker analysis share the decoded sound. Labeling starts automatically. |
 | Run the Russian one-hour sample or a single-speaker MOV. | Timestamps remain visible. The transcript, clipboard and TXT have no participant labels or speaker controls. |
 | Run the English sample, seek, start playback and find a word while it is processing. | Text appears immediately as it is recognized. The final speaker labels preserve the words, playback position, search, ASR speed and original paragraph timing. The change of reader adds one line at `28:18`. |
 | Hold the rest of a 135 s WAV after the first MiB. Run on WebGPU and CPU. | A first ASR paragraph and a speaker analysis result arrive before the remaining bytes are available. Each path reads the WAV once. |
@@ -98,7 +102,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Manually select one speaker, edit the name, then use **Speakers** to return to **Auto**. | Merging keeps names out of the transcript, clipboard and TXT. Auto restores the original grouping and corrections without reading audio or rerunning inference. |
 | Hide names, then reopen the speaker count and show them again. | The count remains visible. Original paragraphs and timestamps return while names are hidden. Names and corrections return when shown. |
 | Open another recording. | The previous speaker names, corrections, active analysis and transcript are cleared. No late result can overwrite the new file. |
-| Prepare the standalone app, disconnect and reopen the HTML in the same browser profile. | With both sets of weights saved, transcription and speaker labeling work offline. Removing the speaker cache leaves language packages intact. |
+| Prepare the standalone app, disconnect and reopen the HTML in the same browser profile. | Transcription, speaker labeling and supported semantic search work offline. Removing the speaker cache leaves the speech and search files intact. |
 | Deny IndexedDB or lose WebGPU during embedding extraction. | With storage denied, speaker models work for this tab. Auto completes on CPU. Explicit `webgpu` reports a failure. |
 | Call `diarize()` on silence, on overlapping speech and on an invalid file. | Silence has no speakers, simultaneous intervals may overlap, and an invalid file fails before requesting weights. |
 

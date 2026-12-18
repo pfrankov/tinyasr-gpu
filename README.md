@@ -14,7 +14,7 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
 The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
 
-The first run downloads the models it needs. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+When a file enters the page or you open the file picker, the app starts downloading missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
 ## Benchmarks
 
@@ -59,7 +59,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-Pass `{ diarization: true }` as the second argument to detect speakers. Call `asr.warmup({ diarization: true })` while the file picker is open to prepare saved models without downloading weights. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
+Pass `{ diarization: true }` as the second argument to detect speakers. Use `prepareModel('en')` and `prepareSpeakerModels()` to start downloads early, or `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 
 ### Native builds
 

@@ -2,7 +2,7 @@
 
 [Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Use the SDK](../README.md#javascript-api) · [Repeat the benchmarks](benchmarks.md#speaker-diarization) · [Joint timings](combined-runs.csv) · [Speaker-only timings](diarization-runs.csv) · [Quality CSV](diarization-quality.csv)
 
-The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. No weights load on page open. Opening the picker, dragging a file onto the start page or focusing the example can prepare saved weights. Downloads begin after the first valid window or an explicit offline download. The two [speaker models](../web/voice-models.js) total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
+The app starts speaker analysis and transcription from the same decoded sound, for both audio and video. Opening the page allows the browser to prepare anonymous connections without requesting model files. Opening the file picker, dragging a file over either screen or choosing **Download now** starts the [missing downloads in parallel](benchmarks.md#parallel-model-downloads). The two [speaker models](../web/voice-models.js) total 29,831,155 bytes and use their own cache. Files, text, names and voice embeddings stay local.
 
 Text appears as it is recognized. A monologue keeps its original paragraphs and timestamps without speaker labels or controls. When the app finds multiple voices, a button above the transcript shows the count. Select **2 speakers** in the English sample to see both readers. The timestamps in the list take you to each reader’s first line.
 

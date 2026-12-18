@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, offlineAfterDownload, waitForResult } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, stubSearch, offlineAfterDownload, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 const en=process.env.PAGE_LANGUAGE==='en';
 const language=en?'en':'ru';
@@ -30,7 +30,7 @@ try {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.lastCopy=text;}}});
   });
   const problems=[];
-  const weights=[model.url,...voiceUrls];
+  const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubSearch(page, language) : [])];
   const requested=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{
@@ -172,6 +172,14 @@ try {
       assert.ok(latencyMs.newFile<=latencyMs.finished);
     }
     console.log({language,file,status,speed,backend,segments:rows.length,maxRead,latencyMs,finalTime:rows.at(-1).time});
+    if (process.env.STANDALONE && file==='--example') {
+      // Download now must have prepared search as well as speech and voices.
+      // The offline page has never sent a query before this point.
+      await page.locator('#query').fill(en?'crying girl':'девочка осталась сиротой');
+      await page.locator('.find[aria-busy=false]').waitFor();
+      assert.ok(await page.locator('#retrySearch').isHidden());
+      assert.equal(await page.locator('#text p.found time').textContent(),en?'12:38':'57:56');
+    }
     await page.locator('#again').click();
   }
   assert.deepEqual(problems,[]);

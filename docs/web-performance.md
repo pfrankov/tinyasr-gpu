@@ -4,6 +4,8 @@ December 18, 2026 · [Open the app](https://pfrankov.github.io/tinyasr-gpu/) · 
 
 Raw data · [SDK calls](web-runs.csv) · [App sessions](web-ui.csv) · [Warm queries](web-search.csv) · [First queries](web-search-start.csv)
 
+These timings cover the [measured build](https://github.com/pfrankov/tinyasr-gpu/tree/6105731e490de83083e95faae62f365ab94be8bc). For the subsequent change to first-visit loading, see [parallel model downloads](benchmarks.md#parallel-model-downloads).
+
 ## Speech and speakers together
 
 Each arrow goes from the [previous build](https://github.com/pfrankov/tinyasr-gpu/commit/02712be94dae950642e613db5ec4850c2ddc909d) to the optimized build. The intervening commit changed documentation only. Times start at the SDK call after a short warm-up. This section shows medians of five WebGPU calls per build. The first three times measure the arrival of nonempty text events. Full text can be read or exported while speaker analysis finishes. The final duration includes speaker grouping. The percentage shows the time saved on the full call.

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { archive, reply, spec, stubAppModels, voiceUrls } from './pinned.mjs';
+import { archive, reply, spec, stubAppModels, stubSearch, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 
 const { server, url } = await serve();
 const browser = await chromium.launch({channel: process.env.CHROME_CHANNEL, args:['--mute-audio']});
@@ -49,6 +49,8 @@ try {
   assert.deepEqual(traffic,[]);
 
   // An offline first attempt must fail clearly, and remain retryable.
+  await stubSpeakers(page);
+  const searchUrls = await stubSearch(page,'ru');
   await page.route(ru.url, route => route.abort('internetdisconnected'));
   await prepare.click();
   await page.locator('#problem').waitFor();
@@ -79,11 +81,13 @@ try {
   await prepare.click();
   await page.getByText('Модели в кеше браузера',{exact:true}).waitFor();
   const count = traffic.length;
-  assert.equal(count,6);
+  assert.equal(count,8);
   await select('uk');
   assert.equal(await state(page,'uk'),'saved');
+  await page.locator('#modelStatus').filter({hasText:'15,3 МБ'}).waitFor();
   await select('en');
   assert.equal(await state(page,'en'),'saved');
+  await page.locator('#modelStatus').filter({hasText:'8,4 МБ'}).waitFor();
   assert.equal(await state(page,'fr'),'missing');
   await page.clock.install();
   await page.reload();
@@ -165,7 +169,7 @@ try {
   await page.locator('#forget').click();
   await prepare.waitFor();
   assert.equal(await state(page),'missing');
-  assert.deepEqual(traffic.slice().sort(),[...Array(4).fill(ru.url),...voiceUrls].sort());
+  assert.deepEqual(traffic.slice().sort(),[...Array(4).fill(ru.url),...voiceUrls,...searchUrls].sort());
 
   // Evict a corrupt existing entry, never initialize the worker with it.
   await select('ru');
@@ -186,10 +190,76 @@ try {
   assert.match(await page.locator('#notice').textContent(),/повреждена/);
   assert.equal(await state(page),'missing');
   assert.equal(traffic.length,count+1);
+
+  // A late reader must see existing progress. Transferring its result to
+  // a worker must not detach the other reader's buffer or the saved copy.
+  const sharedWeights = await page.evaluate(async () => {
+    const {loadFiles, prepareWeight, forgetWeights} = await import('./models.js');
+    const sample = new Uint8Array([1,2,3,4]);
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',sample));
+    const file = {name:'fixture',size:4,sha256:Array.from(hash,b=>b.toString(16).padStart(2,'0')).join(''),
+      url:new URL('fixture',location.href).href};
+    const half = Promise.withResolvers();
+    let stream, attempts = 0;
+    const saved = window.fetch;
+    window.fetch = (url,options) => {
+      if (url !== file.url) return saved(url,options);
+      attempts++;
+      return new Response(new ReadableStream({start(controller) {
+        stream = controller;
+        stream.enqueue(sample.subarray(0,2));
+      }}));
+    };
+    try {
+      const drag = new AbortController();
+      const pending = prepareWeight(file,{signal:drag.signal,onProgress(e) {
+        if (e.loaded===2) half.resolve();
+      }}).catch(e=>e.name);
+      await half.promise;
+      const progress = [];
+      const read = () => loadFiles([file],new AbortController().signal,e=>progress.push(e.loaded));
+      const a = read(), b = read();
+      drag.abort();
+      stream.enqueue(sample.subarray(2));
+      stream.close();
+      const [first] = await a;
+      structuredClone(first,{transfer:[first.buffer]});
+      return [await pending,progress,Array.from((await b)[0]),Array.from((await read())[0]),attempts];
+    } finally {
+      window.fetch = saved;
+      await forgetWeights(file.sha256,file.name);
+    }
+  });
+  assert.deepEqual(sharedWeights,['AbortError',[2,2,4,4],[1,2,3,4],[1,2,3,4],1]);
   await page.close();
+
+  // Start with a transcript made without a picker. A drag over its search
+  // field must fetch only the missing files, even with a warm recognizer.
+  const {page:review, traffic:seen} = await open();
+  await stubAppModels(review,ru);
+  await stubSearch(review,'ru');
+  await review.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
+  await waitForResult(review);
+  assert.deepEqual(seen.slice().sort(),[ru.url,...voiceUrls].sort());
+  const original = await review.locator('#text').textContent();
+  const queries = searchUrls.map(url=>review.waitForRequest(url));
+  await review.evaluate(()=>{
+    const drag = new DataTransfer();
+    drag.items.add(new File(['local'],'next.wav'));
+    document.getElementById('query').dispatchEvent(new DragEvent('dragenter',{dataTransfer:drag,bubbles:true}));
+  });
+  await Promise.all(queries);
+  await review.waitForFunction(async () => {
+    const {fileModelState} = await import('./file-models.js');
+    return (await fileModelState('ru')).bytes === 0;
+  });
+  assert.deepEqual(seen.slice().sort(),[ru.url,...voiceUrls,...searchUrls].sort());
+  assert.equal(await review.locator('#text').textContent(),original);
+  await review.close();
 
   const { page: limited, traffic: limitedTraffic } = await open(true);
   await stubAppModels(limited,ru);
+  await stubSearch(limited,'ru');
   await limited.locator('#prepare').click();
   await limited.getByText(/до закрытия страницы/).waitFor();
   assert.equal(await state(limited,'uk'),'session');
@@ -200,7 +270,7 @@ try {
   await limited.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
   await limited.locator('#again').waitFor();
   assert.match(await limited.locator('#text').textContent(),/Стоит уделить полчаса/,await limited.locator('#notice').textContent());
-  assert.deepEqual(limitedTraffic.sort(),[ru.url,...voiceUrls].sort());
+  assert.deepEqual(limitedTraffic.sort(),[ru.url,...voiceUrls,...searchUrls].sort());
   assert.deepEqual(failures,[]);
   console.log('No eager requests, failed download, cancellation, both corruption checks, shared cache, removal, and session-only storage passed.');
 } finally {

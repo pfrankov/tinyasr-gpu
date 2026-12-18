@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { spec, voiceUrls } from './pinned.mjs';
+import { checkPreload } from './preload.mjs';
 import { silentMedia } from './silent.mjs';
 
 const { server,url } = await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -132,4 +133,5 @@ try {
   await check('en-US','en');
   await check('ru-RU','ru');
   await check('fr-FR','en');
+  await checkPreload(browser,url,process.argv.includes('--with-models'));
 } finally { await browser?.close(); server.close(); }

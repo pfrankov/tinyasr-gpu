@@ -8,21 +8,11 @@ import { regroup, checkCount } from './speaker-groups.js';
 export { speakerModelBytes };
 export { labelSpeakers } from './speaker-text.js';
 
-export async function speakerCache() {
-  const states = await Promise.all(voiceModels.map(m => cacheState(m.sha256)));
-  const missing = voiceModels.reduce((sum, m, i) => sum + (states[i] === 'missing' ? m.size : 0), 0);
-  const state = missing
-    ? missing === speakerModelBytes
-      ? 'missing'
-      : 'partial'
-    : states.includes('session')
-      ? 'session'
-      : 'saved';
-  return { state, missing };
-}
-
 export async function speakerModelState() {
-  return (await speakerCache()).state;
+  const states = await Promise.all(voiceModels.map(m => cacheState(m.sha256)));
+  if (states.every(state=>state==='missing')) return 'missing';
+  if (states.includes('missing')) return 'partial';
+  return states.includes('session') ? 'session' : 'saved';
 }
 
 export async function forgetSpeakerModels() {
@@ -46,7 +36,8 @@ function resultFor({ grouping, type, ...result }, start) {
 export async function prepareSpeakerModels({ signal, onProgress } = {}) {
   const controller = new AbortController();
   try {
-    await loadFiles(voiceModels, signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, onProgress);
+    const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    await loadFiles(voiceModels, active, onProgress, {saveOnly:true});
   } finally {
     controller.abort();
   }

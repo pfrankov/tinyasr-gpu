@@ -95,6 +95,8 @@ export const strings = {
     'Не удалось загрузить модели голосов с Hugging Face. Расшифровка готова без имён.'),
   voiceCacheError: pick('Could not prepare the speaker models from Hugging Face. Speech recognition is available.',
     'Не удалось подготовить модели голосов с Hugging Face. Распознавание речи доступно.'),
+  searchCacheError: pick('Could not save the search model. Transcription and exact matches are available.',
+    'Не удалось сохранить модель поиска. Распознавание и поиск точных совпадений доступны.'),
   empty: pick(' · Segments without text — ', ' · Фрагментов без текста — '),
   home: pick('Instant Voice to Text — Back to start', 'Instant Voice to Text — На главную'),
   again: pick('New file', 'Другой файл'),
@@ -130,8 +132,8 @@ export const strings = {
     'Модель поиска недоступна. Нажмите, чтобы повторить загрузку. Точные совпадения доступны.'),
   forgetSearch: pick('Remove search model', 'Удалить модель поиска из кеша'),
   searchInfo: size => pick(
-    'Search finds passages even when you phrase things differently. The first search downloads a ' + size + ' model for the recording language. Your queries stay on this device.',
-    'Поиск находит фрагменты, даже если вы сформулировали мысль иначе. При первом запросе браузер скачает модель для языка записи (' + size + '). Запросы остаются на устройстве.'),
+    'Search also finds related passages. The model for this language (' + size + ') comes from Hugging Face. Your queries stay on this device.',
+    'Поиск находит и близкие по смыслу фрагменты. Модель для этого языка (' + size + ') загружается с Hugging Face. Запросы остаются на устройстве.'),
   exactOnly: pick('For this recording language, search finds exact matches only.',
     'Для этого языка записи доступен поиск по точным совпадениям.'),
   search: pick('Search transcript', 'Поиск по тексту'),
@@ -149,8 +151,8 @@ export const strings = {
   about: pick('Models and sample audio', 'Модели и пример записи'),
   models: pick('Models', 'Модели'),
   storageInfo: pick(
-    'Your browser downloads one model package from GitHub for the selected language. To work offline, open the standalone HTML file and download the model in advance. Your browser keeps up to four recent packages while space allows.',
-    'Для первого распознавания браузер скачает с GitHub один пакет для выбранного языка. Для работы без сети откройте локальный HTML-файл и скачайте модель заранее. Браузер хранит до четырёх последних пакетов, пока хватает места.'),
+    'When you drag a file onto the page or open the file picker, your browser starts downloading any missing models in parallel. The speech package for the selected language comes from GitHub. To work offline, use Download now in the standalone HTML file.',
+    'Когда вы перетаскиваете файл на страницу или открываете окно выбора файла, браузер параллельно скачивает недостающие модели. Пакет речи для выбранного языка загружается с GitHub. Для работы без сети нажмите «Скачать заранее» в локальном HTML-файле.'),
   deviceInfo: pick(
     'Instant Voice to Text uses TinyASR GPU. In Auto mode, WebGPU processes long recordings in batches. If the GPU is unavailable, transcription continues on the CPU using WebAssembly.',
     'Instant Voice to Text работает на движке TinyASR GPU. В режиме «Авто» WebGPU обрабатывает несколько фрагментов длинной записи одновременно. Если видеокарта недоступна, распознавание продолжится на CPU через WebAssembly.'),

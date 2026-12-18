@@ -90,6 +90,31 @@ STANDALONE=1 PAGE_LANGUAGE=en SAMPLE_LEAD_MS=1500 node tests/long.mjs --example
 
 To include the real network in a first visit, run `PAGE_LANGUAGE=en node tests/long.mjs --public --example --example`. This opens GitHub Pages in a new profile with no request interception. Wall times start at the click and include the sample and model transfers on the first call. The second call reuses the engine. The test checks that each model downloads once. Report these measurements separately from the offline series.
 
+## Parallel model downloads
+
+Use a fresh browser profile. In the Network panel, keep the network log and select the recording language. Wait for the total download size to appear. Open the picker without choosing a file, or drag a single file over the page without dropping it. The app requests all missing files together. A Hugging Face redirect and the final CDN response belong to the same download.
+
+| Recording language | Speech | Speakers | Search | Total with empty cache |
+| --- | ---: | ---: | ---: | ---: |
+| English | 1 | 2 | 2 | 71.6 MB |
+| Russian | 1 | 2 | 2 | 75.1 MB |
+| Ukrainian | 1 | 2 | 2 | 78.5 MB |
+| No semantic model | 1 | 2 | 0 | Depends on the speech package |
+
+Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
+
+The [browser check](../tests/preload.mjs) holds all model responses to establish concurrency. With real fixtures it releases speech first and checks that the transcript is usable while other downloads are pending. Use the same [local speech archive](#use-local-weights) as above, then run the following commands.
+
+```sh
+npm run standalone
+node tests/preload.mjs --no-models
+node scripts/cache-speakers.mjs --with-search
+TINYASR_MODELS_DIR=.cache node tests/preload.mjs
+TINYASR_MODELS_DIR=.cache node tests/preload.mjs --standalone
+```
+
+The first check intercepts all model URLs and requires no saved weights. For a real connection check, inspect the timing of each response in a fresh profile. DNS and TLS may finish before the gesture. A browser can also defer the connection until it receives a request. Keep network timings separate from speech model speed.
+
 ## Transcript search
 
 Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app.

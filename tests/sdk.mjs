@@ -34,6 +34,13 @@ try {
   assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
   await page.unroute(model.url);
   await page.context().setOffline(true);
+  const prepared = await page.evaluate(async()=>{
+    const {prepareModel}=await import('./tinyasr.mjs');
+    const verified=[];
+    const pack=await prepareModel('uk',{onProgress:e=>verified.push(e)});
+    return [pack.name,verified];
+  });
+  assert.deepEqual(prepared,[model.name,[{type:'verifying',cached:true}]]);
   await page.evaluate(()=>{
     const raw=document.createElement('input');
     raw.id='sample';raw.type='file';document.body.append(raw);

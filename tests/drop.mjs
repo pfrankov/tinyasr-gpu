@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, reply, archive, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
+import { spec, reply, archive, stubSpeakers, stubSearch, voiceUrls, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
@@ -24,6 +24,7 @@ try {
   let requests = 0;
   const permit = Promise.withResolvers();
   await stubSpeakers(page);
+  const searchUrls = await stubSearch(page,'ru');
   await page.route(model.url, async route => {
     requests++;
     await permit.promise;
@@ -37,24 +38,29 @@ try {
   const cue = at('.drag-cue');
   await at('#prepare').waitFor();
   assert.match(await at('#hint').innerText(),/Перетащите аудио или видео в любое место страницы/);
+  await drop('#title', [wav('one.wav'),wav('two.wav')]);
+  assert.ok(await at('#problem').isVisible());
+  assert.equal(requests,0);
   const dt = await page.evaluateHandle(()=>{
     const data = new DataTransfer();
     data.items.add(new File(['local'], 'voice.wav', { type:'audio/wav' }));
     return data;
   });
-  await at('.brand').dispatchEvent('dragenter',{dataTransfer:dt});
+  const downloads = [model.url,...voiceUrls,...searchUrls].map(url=>page.waitForRequest(url));
+  await Promise.all([...downloads,at('.brand').dispatchEvent('dragenter',{dataTransfer:dt})]);
   await at('#language').dispatchEvent('dragenter',{dataTransfer:dt});
   await at('.brand').dispatchEvent('dragleave',{dataTransfer:dt});
   assert.ok(await cue.isVisible());
-  await at('#language').dispatchEvent('dragleave',{dataTransfer:dt});
-  assert.ok(await cue.isHidden());
+  // Stay inside the window until drop. Leaving it entirely intentionally
+  // cancels the transfer, which tests/preload.mjs checks separately.
   await dt.dispose();
-  await drop('#title', [wav('one.wav'),wav('two.wav')]);
-  assert.ok(await at('#problem').isVisible());
-  assert.equal(requests,0);
-  await Promise.all([page.waitForRequest(model.url), drop('.brand', wav('окно.wav'))]);
+  assert.equal(requests,1);
+  await drop('.brand', wav('окно.wav'));
+  assert.ok(await cue.isHidden());
+  await at('#transfer').waitFor();
   assert.equal(await at('#filename').textContent(),'окно.wav');
-  await Promise.all([page.waitForRequest(model.url), drop('#filename', wav('замена.wav'))]);
+  await drop('#filename', wav('замена.wav'));
+  await at('#filename').filter({hasText:'замена.wav'}).waitFor();
   assert.equal(await at('#filename').textContent(),'замена.wav');
   permit.resolve();
   await waitForResult(page, { timeout:120000 });
@@ -158,14 +164,14 @@ try {
   assert.equal(await at('#text p span').textContent(),text);
   assert.ok(await at('#save').isEnabled());
   await page.unroute(model.url);
-  for (const link of voiceUrls) await page.unroute(link);
+  for (const link of [...voiceUrls,...searchUrls]) await page.unroute(link);
   await page.context().setOffline(true);
   await drop('#text', wav('офлайн.wav'));
   await waitForResult(page);
   assert.equal(await at('#filename').textContent(),'офлайн.wav');
   assert.equal(await at('#text p span').textContent(),text);
   assert.equal(page.workers().length,2);
-  assert.equal(requests,2,'one interrupted download, one successful download and no cache misses');
+  assert.equal(requests,1,'a replacement file must reuse the download started on entry');
   assert.equal(await page.evaluate(()=>previewOnly.starts),0);
   const active = page.workers();
   const source = await at('#player').getAttribute('src');

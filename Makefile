@@ -68,7 +68,8 @@ test-cli: cli
 	node tests/cli.mjs
 
 test-web: standalone
-	node tests/pages.mjs
+	node tests/pages.mjs --with-models
+	node tests/preload.mjs --standalone
 	node tests/cache.mjs
 	node tests/browser.mjs --standalone
 	node tests/sdk.mjs
