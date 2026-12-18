@@ -825,9 +825,8 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 .processing #text i.uncertain { text-decoration:none; }
 .editor { width:min(470px,100% - 26px); max-width:none; max-height:min(85dvh,820px); border:none; margin:auto; border-radius:16px; background:var(--surface); color:var(--ink); box-shadow:0 18px 70px -12px #06092147; padding:0; overscroll-behavior:contain; }
 .editor::backdrop { background:light-dark(#1517395c,#010107a8); }
-.editor form { padding:24px 26px; }
 .editor-title,.editor-buttons,.excerpt,.editor .remember,#learnedList li { display:flex; align-items:center; gap:12px; }
-.editor-title { justify-content:space-between; margin-bottom:9px; }
+.editor-title { justify-content:space-between; }
 .editor-title h2 { font-size:1.4rem; letter-spacing:-.03em; }
 .editor-title button,#learnedList button { width:36px; height:36px; flex:none; border-radius:10px; color:var(--quiet); }
 .editor-title button { margin:-6px -7px -6px 0; }
@@ -856,21 +855,38 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #observedWords svg { width:13px; height:13px; color:var(--quiet); flex:none; }
 #forgetHistory { min-height:34px; color:var(--quiet); text-align:left; }
 #observedWords button:hover,#forgetHistory:hover { color:var(--danger); }
-.editor-buttons { justify-content:flex-end; gap:9px; margin-top:24px; }
-#dictionaryForm { --pad:clamp(18px,5vw,26px); display:flex; flex-direction:column; padding:0; max-height:min(90dvh,860px); }
-#dictionaryDialog { max-height:none; }
-#dictionaryForm .editor-title { flex:none; margin:0; padding:20px var(--pad) 12px; }
-#dictionaryFields { padding:0 var(--pad) 14px; overflow:auto; overscroll-behavior:contain; }
+.editor-buttons { justify-content:flex-end; gap:9px; }
+#dictionaryForm,#wordForm { --pad:clamp(18px,5vw,26px); display:flex; flex-direction:column; padding:0; max-height:min(92dvh,860px); }
+#dictionaryDialog,#wordDialog { max-height:none; }
+.editor .editor-title { flex:none; margin:0; padding:20px var(--pad) 12px; }
+#dictionaryFields,#wordFields { padding:0 var(--pad) 14px; overflow:auto; overscroll-behavior:contain; }
+#wordFields { padding-bottom:5px; }
+#wordEntry { flex:none; padding:0 var(--pad) 16px; }
+#wordEntry label { margin-top:12px; }
 #dictionaryError { margin:0; padding:8px var(--pad); }
-#dictionaryForm .editor-buttons { flex:none; padding:14px var(--pad) 18px; margin:0; border-top:1px solid var(--line); }
+.editor .editor-buttons { flex:none; padding:14px var(--pad) 18px; margin:0; border-top:1px solid var(--line); }
 .editor [role=alert] { margin-top:14px; color:var(--danger); }
 #learnedList { margin:8px 0 0; padding:0; max-height:min(23dvh,180px); overflow:auto; }
 #learnedList li { gap:8px; border-bottom:1px solid var(--line); font-size:.89rem; padding:4px 0; color:var(--quiet); }
 #learnedList bdi { flex:1; overflow-wrap:anywhere; color:var(--ink); font-weight:550; }
 #learnedList svg { width:16px; height:16px; }
-.excerpt { margin-top:14px; padding-block:14px; border-block:1px solid var(--line); }
+.excerpt { padding-block:14px; border-block:1px solid var(--line); }
 .excerpt bdi { font-size:.96rem; line-height:1.55; overflow-wrap:anywhere; }
 .excerpt mark { background:var(--highlight); color:var(--ink); border-radius:4px; }
+.choice-title { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; margin:17px 0 8px; }
+.choice-title h3 { margin:0; }
+#choiceStatus { color:var(--quiet); font-size:.8rem; }
+#wordChoices { display:flex; flex-wrap:wrap; gap:7px; }
+#wordChoices[aria-busy=true]:empty { min-height:44px; }
+#wordChoices button {
+  border:1px solid var(--line); border-radius:11px; padding:8px 12px; min-height:39px;
+  max-width:100%; min-width:0; gap:7px; font-size:.92rem; font-weight:550; background:var(--soft); color:var(--ink);
+}
+#wordChoices bdi { overflow-wrap:anywhere; }
+#wordChoices button:hover { border-color:var(--accent); }
+#wordChoices [aria-pressed=true] { color:var(--accent); border-color:var(--accent); background:color-mix(in srgb,var(--accent) 10%,var(--surface)); }
+#wordChoices button::before { content:""; box-sizing:border-box; width:15px; height:15px; border-radius:50%; border:1.5px solid var(--muted); flex:none; }
+#wordChoices [aria-pressed=true]::before { border:4px solid currentColor; }
 .listen { color:var(--accent); border-radius:9px; background:var(--tint); font-size:.8rem; gap:5px; min-height:37px; padding-inline:9px; flex:none; }
 .listen svg { width:15px; height:15px; }
 .listen:not([data-playing]) path:last-child,.listen[data-playing] path:first-child { display:none; }
@@ -891,7 +907,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #quality:has(#improve[data-mode=undo]) #refineProgress { font-size:0; }
   #quality:has(#improve[data-mode=cancel]) #reviewWords { display:none; }
   #quality:has(#improve[data-mode=cancel]) #refineProgress { margin:0 auto 0 8px; }
-  .editor form { padding:19px; }
+  #wordChoices button { min-height:44px; }
   #observed { margin-inline-start:0; }
   #observedFilter { font-size:1rem; }
   .editor-buttons button { flex:1; min-height:44px; font-size:.85rem; padding-inline:9px; }
@@ -909,6 +925,18 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   .device::after { left:2px; }
   .device svg:last-child { right:1px; }
   #quality button { font-size:.76rem; }
+}
+@media (max-width:480px), (max-height:680px) {
+  #wordContext > span { display:none; }
+  #wordForm .editor-title { padding-block:11px 6px; }
+  #wordForm .editor-buttons { padding-block:10px 12px; }
+  #wordEntry { padding-bottom:11px; }
+  .excerpt { padding-block:10px; }
+  .choice-title { margin:12px 0 7px; }
+}
+@media (max-height:470px) {
+  #wordForm { display:block; overflow:auto; }
+  #wordFields { overflow:visible; }
 }
 @media (max-height:620px) {
   #quality { min-height:32px; padding-block:0; }

@@ -1,11 +1,10 @@
 // The codec reads small packets and sometimes seeks. Ordinary files use
 // one block. For interleaved movies overlap one more scatter/gather read
 // with decoding, without increasing the four physical reads in flight.
-const block = 512 * 1024;
-
-export function readAhead(size, pull, pipeline = false) {
+export function readAhead(size, pull, pipeline = false, block = 512 * 1024) {
   let base = 0, buffer = new Uint8Array(), pending;
-  const load = async start => new Uint8Array(await pull(start, Math.min(size, start + block)));
+  const load = async (start, end = start) =>
+    new Uint8Array(await pull(start, Math.min(size, Math.max(start + block, end))));
   return {
     async read(start, end) {
       const limit = base + buffer.length;
@@ -26,7 +25,7 @@ export function readAhead(size, pull, pipeline = false) {
           }
         } else {
           base = start;
-          buffer = await load(start);
+          buffer = await load(start, end);
         }
       }
       if (pipeline && !pending && end - base > block / 4 && base + buffer.length < size) {

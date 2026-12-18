@@ -5,6 +5,7 @@ export class AudioFile {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    async excerpt(start: number, end: number): Promise<Features>;
     async next_pcm(): Promise<Float32Array | undefined>;
     async next_window(): Promise<Features | undefined>;
     static async open(reader: { read(start: number, end: number): Promise<Uint8Array> }, len: number): Promise<AudioFile>;
@@ -53,6 +54,16 @@ export class PreparedSpeech {
     free(): void;
     [Symbol.dispose](): void;
     readonly available: boolean;
+}
+
+export class Reading {
+    private constructor();
+    free(): void;
+    [Symbol.dispose](): void;
+    get frames(): Uint16Array;
+    set frames(value: Uint16Array | number[]);
+    gap: number;
+    text: string;
 }
 
 export class Segment {
@@ -109,6 +120,11 @@ export class TokenDecoder {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
+    /**
+     * Read-only hypotheses for one short excerpt. Keep the projection in
+     * WASM and leave the normal speech decoder and its dictionary in place.
+     */
+    alternatives(encoded: Encoding, first: number, last: number): Reading[];
     configure(dictionary: string, beam: number): void;
     decode(encoded: Encoding): string;
     decode_projection(projection: Float32Array | number[]): string;
@@ -125,6 +141,9 @@ export interface InitOutput {
     readonly __wbg_featureextractor_free: (a: number, b: number) => void;
     readonly __wbg_features_free: (a: number, b: number) => void;
     readonly __wbg_get_encoding_samples: (a: number) => number;
+    readonly __wbg_get_reading_frames: (a: number) => [number, number];
+    readonly __wbg_get_reading_gap: (a: number) => number;
+    readonly __wbg_get_reading_text: (a: number) => [number, number];
     readonly __wbg_get_segment_frames: (a: number) => [number, number];
     readonly __wbg_get_segment_levels: (a: number) => [number, number];
     readonly __wbg_get_segment_margins: (a: number) => [number, number];
@@ -132,7 +151,11 @@ export interface InitOutput {
     readonly __wbg_get_segment_text: (a: number) => [number, number];
     readonly __wbg_preparedspeakers_free: (a: number, b: number) => void;
     readonly __wbg_preparedspeech_free: (a: number, b: number) => void;
+    readonly __wbg_reading_free: (a: number, b: number) => void;
     readonly __wbg_segment_free: (a: number, b: number) => void;
+    readonly __wbg_set_reading_frames: (a: number, b: number, c: number) => void;
+    readonly __wbg_set_reading_gap: (a: number, b: number) => void;
+    readonly __wbg_set_reading_text: (a: number, b: number, c: number) => void;
     readonly __wbg_set_segment_frames: (a: number, b: number, c: number) => void;
     readonly __wbg_set_segment_levels: (a: number, b: number, c: number) => void;
     readonly __wbg_set_segment_margins: (a: number, b: number, c: number) => void;
@@ -143,6 +166,7 @@ export interface InitOutput {
     readonly __wbg_tinyasr_free: (a: number, b: number) => void;
     readonly __wbg_tokendecoder_free: (a: number, b: number) => void;
     readonly audiofile_duration: (a: number) => [number, number];
+    readonly audiofile_excerpt: (a: number, b: number, c: number) => [number, number, number];
     readonly audiofile_next_pcm: (a: number) => [number, number, number, number];
     readonly audiofile_next_window: (a: number) => [number, number, number];
     readonly audiofile_open: (a: any, b: number) => [number, number, number];
@@ -174,6 +198,7 @@ export interface InitOutput {
     readonly tinyasr_recognize: (a: number, b: number, c: number, d: number) => any;
     readonly tinyasr_take_decoder: (a: number) => [number, number, number];
     readonly tinyasr_take_pending: (a: number) => [number, number];
+    readonly tokendecoder_alternatives: (a: number, b: number, c: number, d: number) => [number, number, number, number];
     readonly tokendecoder_configure: (a: number, b: number, c: number, d: number) => [number, number];
     readonly tokendecoder_decode: (a: number, b: number) => [number, number, number, number];
     readonly tokendecoder_decode_projection: (a: number, b: number, c: number) => [number, number, number, number];
@@ -183,10 +208,10 @@ export interface InitOutput {
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___js_sys_ec62e739d583dea8___Function_fn_wasm_bindgen_91adc682b0df836d___JsValue_____wasm_bindgen_91adc682b0df836d___sys__Undefined___js_sys_ec62e739d583dea8___Function_fn_wasm_bindgen_91adc682b0df836d___JsValue_____wasm_bindgen_91adc682b0df836d___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___JsValue__core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true_: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__53: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__54: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__61: (a: number, b: number, c: any) => [number, number];
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wasm_bindgen_91adc682b0df836d___sys__JsNullable_wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuError__GpuError___core_6a51abefd5362b2___result__Result_____wasm_bindgen_91adc682b0df836d___JsError___true__62: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__52: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke___wgpu_38d82070adc4faa5___backend__webgpu__webgpu_sys__gen_GpuDeviceLostInfo__GpuDeviceLostInfo______true__60: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen_91adc682b0df836d___convert__closures_____invoke_______true_: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

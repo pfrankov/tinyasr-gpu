@@ -164,7 +164,8 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
   const labelFor=x=>x.priority?x.label:plainLetters.test(x.label)?x.spelling:x.label.toLocaleLowerCase(lang);
   const learned=top.map(labelFor);
   const suggestions=new Map();
-  const result={suggestions,learned,strong:learned.filter((_,i)=>established(top[i])),checks};
+  const mentions=top.map(({start,end},i)=>({text:learned[i],start,end}));
+  const result={suggestions,learned,strong:learned.filter((_,i)=>established(top[i])),checks,mentions};
   if (!uncertain.length) return result;
 
   // Index only plausible endings. Cap the fan-out instead of comparing

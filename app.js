@@ -45,6 +45,15 @@ for (const [value, label] of labels) {
 }
 
 const quality = initQuality({
+  async alternatives(file,part,index,options) {
+    const owner=recognizer();
+    clearTimeout(idleTimer);
+    try {
+      return await owner.alternatives(file,part,index,options);
+    } finally {
+      if (engine===owner) releaseWhenIdle();
+    }
+  },
   replace({parts, stats}) {
     wordCount = parts.reduce((n,p)=>n+p.words.length,0);
     if (stats) {
@@ -88,6 +97,13 @@ function resetEngine() {
   engine = null;
 }
 
+// Two successive word lookups can finish the same cached model load.
+// Keep only the latest deadline so it cannot outlive the next file.
+function releaseWhenIdle() {
+  clearTimeout(idleTimer);
+  if (engine && !current) idleTimer = setTimeout(resetEngine, 60000);
+}
+
 function recognizer() {
   return engine ??= new Transcriber({ backend:backend.value, language:language.value });
 }
@@ -95,7 +111,7 @@ function recognizer() {
 function warmSpeech() {
   if (current || preparing || engine) return;
   const candidate = recognizer();
-  idleTimer = setTimeout(resetEngine, 60000);
+  releaseWhenIdle();
   const release = () => {
     if (engine === candidate && !current) resetEngine();
   };
@@ -500,7 +516,7 @@ function previewReplacement(file) {
 }
 
 async function recognize(file, signal) {
-  let restore, recognized, voiceProgress;
+  let restore, recognized, voiceProgress, playback;
   if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
   else showRecording(file);
   try {
@@ -527,6 +543,7 @@ async function recognize(file, signal) {
       },
       onAudio(recording, partialSeconds) {
         accept();
+        playback=recording;
         openReader(recording, partialSeconds);
       },
       onSpeakerProgress(data) {
@@ -540,7 +557,7 @@ async function recognize(file, signal) {
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
-          if (wordCount) quality.ready(file,segments,data);
+          if (wordCount) quality.ready(file,segments,data,playback);
           voiceStatus(voiceProgress, data.duration);
           return;
         }
@@ -576,7 +593,7 @@ async function recognize(file, signal) {
       $('notice').textContent = message(error);
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
-    if (wordCount) quality.ready(null,segments);
+    if (wordCount) quality.ready(null,segments,undefined,playback);
   } finally {
     $('windowTime').textContent = '';
     const skipFocused = document.activeElement === $('skipVoices');
@@ -589,7 +606,7 @@ async function recognize(file, signal) {
     quality.resume();
     // Keep consecutive files fast, then free the model and WASM heaps.
     // The reader, waveform and audio URL are independent of the engine.
-    if (engine) idleTimer = setTimeout(resetEngine, 60000);
+    releaseWhenIdle();
     $('stop').hidden = true;
     $('again').hidden = false;
     if (skipFocused) ($('manageSpeakers').hidden ? $('again') : $('manageSpeakers')).focus({preventScroll:true});
@@ -618,7 +635,7 @@ async function improve(file, signal) {
   } finally {
     current = null;
     quality.resume();
-    if (engine) idleTimer = setTimeout(resetEngine,60000);
+    releaseWhenIdle();
   }
 }
 

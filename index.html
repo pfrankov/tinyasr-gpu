@@ -28,6 +28,7 @@
   <link rel="modulepreload" href="./languages.js">
   <link rel="modulepreload" href="./timing.js">
   <link rel="modulepreload" href="./dictionary.js">
+  <link rel="modulepreload" href="./choices.js">
   <link rel="modulepreload" href="./assets.js">
   <link rel="modulepreload" href="./resource.js">
   <link rel="modulepreload" href="./soundtrack.js">
@@ -358,17 +359,28 @@
         <h2 id="wordTitle" data-text="checkWord"></h2>
         <button type="button" data-dismiss data-label="closeEditor"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
       </div>
-      <div class="excerpt">
-        <button type="button" class="listen" id="listenWord" data-title="listen">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-11 7z"/><path d="M6 4v12m8-12v12"/></svg><span></span>
-        </button>
-        <bdi id="wordContext"></bdi>
+      <div id="wordFields">
+        <div class="excerpt">
+          <button type="button" class="listen" id="listenWord" data-title="listen">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-11 7z"/><path d="M6 4v12m8-12v12"/></svg><span></span>
+          </button>
+          <bdi id="wordContext"></bdi>
+        </div>
+        <div id="wordOptions" hidden>
+          <div class="choice-title">
+            <h3 id="choiceTitle" data-text="alternatives"></h3>
+            <span id="choiceStatus" role="status"></span>
+          </div>
+          <div id="wordChoices" role="group" aria-labelledby="choiceTitle" aria-live="polite" aria-busy="false"></div>
+        </div>
       </div>
-      <label for="wordValue" data-text="spelling"></label>
-      <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="wordSource" autofocus>
-      <p id="wordSource" hidden></p>
-      <p id="learnHint" data-text="learnHint"></p>
-      <p id="wordError" role="alert" hidden></p>
+      <div id="wordEntry">
+        <label for="wordValue" data-text="spelling"></label>
+        <input id="wordValue" type="text" dir="auto" required maxlength="96" autocomplete="off" spellcheck="false" autocorrect="off" autocapitalize="off" aria-describedby="wordSource learnHint" autofocus>
+        <p id="wordSource" hidden></p>
+        <p id="learnHint" data-text="learnHint"></p>
+        <p id="wordError" role="alert" hidden></p>
+      </div>
       <div class="editor-buttons">
         <button type="button" id="acceptWord" class="outline" data-text="keepWord"></button>
         <button id="saveWord" class="primary" data-text="correct"></button>

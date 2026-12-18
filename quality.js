@@ -4,6 +4,7 @@ import { clock } from './export.js';
 import { personalDictionary } from './personal.js';
 import { applyDictionary, applySuggestions, correctWords, keepCorrections, spellingKey } from './dictionary.js';
 import { suggestWords } from './suggestions.js';
+import { localChoices, MAX_CHOICES } from './choices.js';
 import { needsReview, nextReview, visitSpeaker } from './reader.js';
 
 const $ = id => document.getElementById(id);
@@ -198,7 +199,7 @@ function setupDictionary() {
   return refresh;
 }
 
-export function initQuality({replace,refine,stop}) {
+export function initQuality({replace,refine,stop,alternatives}) {
   const refresh=setupDictionary();
   let recording, original, target, splitting, locked=false, busy=false, preview;
   const listen=$('listenWord'), compare=listen.cloneNode(true);
@@ -216,7 +217,7 @@ export function initQuality({replace,refine,stop}) {
     let history;
     try { history=store().history(code); }
     catch { /* In-file matches also work with site storage blocked. */ }
-    const {suggestions,learned,strong,checks}=suggestWords(parts,{
+    const {suggestions,learned,strong,checks,mentions}=suggestWords(parts,{
       ...options(),language:code,knownWords:history?.enabled?history.words:[],
       strong:history?.enabled?history.strong:[]
     });
@@ -227,11 +228,11 @@ export function initQuality({replace,refine,stop}) {
       }
       catch { /* A quota error must never interrupt playback or export. */ }
     }
-    if (!suggestions.size && !checks.size) return parts;
-    return parts.map((part,i)=>{
+    if (suggestions.size || checks.size) parts=parts.map((part,i)=>{
       const next=applySuggestions(part,suggestions,checks);
       return next===part?part:identifyWindow(next,i);
     });
+    return {parts,mentions};
   }
   function render() {
     $('quality').hidden=!recording || (locked && !busy);
@@ -280,6 +281,115 @@ export function initQuality({replace,refine,stop}) {
       if (player.paused) $('play').click();
     };
   }
+  const choices=$('wordChoices'), origin=$('wordSource');
+  const heard=new WeakMap();
+  const sourceLabel=source=>({
+    dictionary:strings.fromDictionary,recording:strings.fromRecording,
+    history:strings.fromHistory,variant:strings.variant,audio:strings.fromAudio
+  })[source];
+  function selected() {
+    if (!target) return;
+    let active;
+    for (const [button,choice] of target.choices) {
+      const same=choice.text===value.value;
+      button.setAttribute('aria-pressed',String(same));
+      if (same) active=choice;
+    }
+    const selectedSource=active??(target.automatic && value.value===target.text?'automatic':undefined);
+    if (target.selection===selectedSource) return;
+    target.selection=selectedSource;
+    if (preview?.button===compare) stopListening();
+    origin.textContent=active ? sourceLabel(active.source) : selectedSource==='automatic' ? strings.automaticWord : '';
+    if (active && Number.isFinite(active.start) && Number.isFinite(active.end)) {
+      preparePreview(compare,active);
+      origin.append(compare);
+    }
+    origin.hidden=!origin.textContent;
+  }
+  value.oninput=selected;
+  value.onkeydown=event=>{
+    if (event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const entry=event.key==='ArrowUp'?choices.lastElementChild:event.key==='ArrowDown'?choices.firstElementChild:null;
+    if (entry) {
+      event.preventDefault();
+      entry.focus();
+    }
+  };
+  choices.onkeydown=event=>{
+    const button=event.target.closest('button');
+    if (!button || event.isComposing || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+    const move={ArrowLeft:button.previousElementSibling??choices.lastElementChild,
+      ArrowRight:button.nextElementSibling??choices.firstElementChild,ArrowDown:value,
+      Home:choices.firstElementChild,End:choices.lastElementChild}[event.key];
+    if (move) {
+      event.preventDefault();
+      move.focus();
+    }
+  };
+  function addChoice(choice) {
+    const lang=value.lang;
+    const key=spellingKey(choice.text,lang);
+    if (target.keys.has(key) || target.choices.size>=MAX_CHOICES) return;
+    target.keys.add(key);
+    const button=document.createElement('button');
+    button.type='button';
+    button.title=sourceLabel(choice.source);
+    button.setAttribute('aria-controls','wordValue');
+    const label=document.createElement('bdi');
+    label.textContent=choice.text;
+    label.lang=lang;
+    button.append(label);
+    button.onclick=()=>{
+      value.value=choice.text;
+      selected();
+    };
+    choices.append(button);
+    target.choices.set(button,choice);
+  }
+  function waiting(busy) {
+    choices.setAttribute('aria-busy',String(busy));
+    $('choiceStatus').textContent=busy?strings.checkingAudio:'';
+    $('wordOptions').hidden=!busy && !choices.childElementCount;
+  }
+  async function offerChoices(request) {
+    const {part,index,count}=request;
+    let knownWords=[];
+    try {
+      const h=store().history(language());
+      if (h.enabled) knownWords=h.words;
+    } catch { /* A recording can still supply its own spellings. */ }
+    const list=localChoices(part,index,count,{
+      ...options(),language:language(),knownWords,mentions:recording.mentions,parts:recording.parts
+    });
+    for (const choice of list) addChoice(choice);
+    selected();
+    const cue=part.words[index];
+    const cached=heard.get(cue);
+    const read=recording.audio && request.choices.size<MAX_CHOICES;
+    waiting(Boolean(read && !cached));
+    if (!read) return;
+    try {
+      const texts=cached??await alternatives(recording.audio,part,index,{count,
+        signal:AbortSignal.any([request.controller.signal,AbortSignal.timeout(8000)])});
+      if (target!==request || request.controller.signal.aborted) return;
+      heard.set(cue,texts);
+      for (const text of texts) addChoice({text,source:'audio'});
+      // Never replace typing, focus or a selection when sound results arrive.
+      selected();
+    } catch {
+      // The user can always type or pick a local spelling, including if
+      // this media format cannot seek to the selected time.
+    } finally {
+      if (target===request) waiting(false);
+    }
+  }
+  function clearChoices() {
+    target?.controller.abort();
+    target=null;
+    choices.replaceChildren();
+    waiting(false);
+    origin.textContent='';
+  }
   function edit(item,word) {
     if (locked || !recording || busy || wordDialog.open) return false;
     const part=recording.parts[item.windowIndex];
@@ -298,39 +408,46 @@ export function initQuality({replace,refine,stop}) {
     } else if (suggest && first+suggest.count<=item.words.length) count=suggest.count;
     const last=item.words[first+count-1];
     const text=item.text.slice(word.from,last.to);
-    target={part,index:word.ordinal,count,source:source??text,start:word.start,end:last.end};
+    clearChoices();
+    target={part,index:word.ordinal,count,source:source??text,text,start:word.start,end:last.end,
+      choices:new Map(),keys:new Set(),selection:null,automatic:applied?.automatic,
+      controller:new AbortController()};
     value.value=suggest && count===suggest.count?suggest.text:text;
     value.lang=locale(language());
-    const origin=$('wordSource');
-    origin.textContent=applied?.automatic ? strings.automaticWord :
-      suggest?.source==='variant' ? strings.variant :
-      suggest?.source==='recording' ? strings.fromRecording :
-      suggest?.source==='history' ? strings.fromHistory : suggest ? strings.fromDictionary : '';
-    if (suggest?.source==='recording' || suggest?.source==='variant') {
-      preparePreview(compare,suggest);
-      origin.append(compare);
-    }
-    origin.hidden=!origin.textContent;
+    if (applied?.automatic) target.keys.add(spellingKey(target.source,value.lang));
+    void offerChoices(target);
     $('acceptWord').hidden=Boolean(applied?.automatic);
     report('wordError');
     const mark=document.createElement('mark');
     mark.textContent=text;
     const context=$('wordContext');
     context.lang=locale(language());
-    context.replaceChildren(item.text.slice(item.words[Math.max(0,first-4)].from,word.from),mark,
-      item.text.slice(last.to,item.words[Math.min(item.words.length-1,first+count+3)].to));
+    const around=(at,offset)=>item.words[Math.max(0,Math.min(item.words.length-1,at+offset))];
+    const edge=text=>{
+      const span=document.createElement('span');
+      span.textContent=text;
+      return span;
+    };
+    const tail=first+count-1;
+    context.replaceChildren(
+      edge(item.text.slice(around(first,-4).from,around(first,-2).from)),
+      item.text.slice(around(first,-2).from,word.from),mark,
+      item.text.slice(last.to,around(tail,2).to),
+      edge(item.text.slice(around(tail,2).to,around(tail,4).to)));
     preparePreview(listen,target);
     player.pause();
+    const touch=matchMedia('(pointer:coarse)').matches;
+    value.autofocus=!touch;
     wordDialog.showModal();
-    value.select();
+    $('wordFields').scrollTop=0;
+    if (!touch) value.select();
     return true;
   }
   wordDialog.addEventListener('close',()=>{
     if (wordDialog.open) return;
     stopListening();
     value.value='';
-    target=null;
-    $('wordSource').textContent='';
+    clearChoices();
     $('wordContext').replaceChildren();
   });
   function commit(keep) {
@@ -390,7 +507,7 @@ export function initQuality({replace,refine,stop}) {
     }
     const parts=next.parts.map((s,i)=>identifyWindow(keepCorrections(recording.parts[i],s,splitting),i));
     if (!parts.some(p=>p.text)) throw Error('No improved speech');
-    recording={...next,parts:completeWords(parts)};
+    recording={...next,audio:recording.audio,...completeWords(parts)};
     after=0;
     replace(recording);
   }
@@ -405,10 +522,10 @@ export function initQuality({replace,refine,stop}) {
       render();
     } else refine(recording.file);
   };
-  function ready(file,parts,stats) {
+  function ready(file,parts,stats,audio=file) {
     locked=true;
     splitting=new Intl.Segmenter(locale(language()),{granularity:'word'});
-    recording={file,parts:completeWords(parts,file),stats};
+    recording={file,audio,stats,...completeWords(parts,file)};
     if (recording.parts!==parts) replace({parts:recording.parts});
     original=null;
     after=0;
@@ -417,7 +534,8 @@ export function initQuality({replace,refine,stop}) {
     if (wordDialog.open) wordDialog.close();
     if (dictionary.open) dictionary.close();
     stopListening();
-    target=recording=original=splitting=null;
+    clearChoices();
+    recording=original=splitting=null;
     after=0;
     locked=busy=false;
     render();
