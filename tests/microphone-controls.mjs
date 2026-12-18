@@ -27,9 +27,6 @@ export async function checkMicrophone(browser,url) {
       return paint.apply(this,args);
     };
     const Native=AudioContext;
-    window.AudioWorkletNode=class extends AudioWorkletNode {
-      constructor(...args){super(...args);window.processor=this;}
-    };
     window.contexts=[];
     window.AudioContext=class extends Native {
       constructor(...args){super(...args);contexts.push(this);}
@@ -151,17 +148,24 @@ export async function checkMicrophone(browser,url) {
     await el('recordTime').filter({hasText:'00:01'}).waitFor();
     if (failure==='paused-mute') await el('pauseRecording').click();
     await p.evaluate(failure=>{
+      if (failure==='processorerror') {
+        // Fail the next audio transfer inside this take's isolated worklet.
+        // Let the browser emit its native processor error event.
+        const fault="MessagePort.prototype.postMessage=()=>{throw Error('Audio transfer failed')}";
+        return contexts.at(-1).audioWorklet.addModule('data:text/javascript,'+encodeURIComponent(fault));
+      }
       if (failure==='suspend') return contexts.at(-1).suspend();
       if (failure==='paused-mute') {
         Object.defineProperty(prompts.at(-1).track,'muted',{value:true});
         prompts.at(-1).track.dispatchEvent(new Event('mute'));
         return;
       }
-      const source=failure==='processorerror'?window.processor:prompts.at(-1).track;
-      source.dispatchEvent(new Event(failure));
+      prompts.at(-1).track.dispatchEvent(new Event(failure));
     },failure);
     if (failure==='paused-mute') await el('pauseRecording').click();
-    await el('saveRecording').waitFor({timeout:3500});
+    await el('saveRecording').waitFor({timeout:3500}).catch(error=>{
+      throw Error('Could not recover audio after '+failure,{cause:error});
+    });
     await p.waitForFunction(()=>contexts.every(c=>c.state==='closed'));
     assert.equal(await p.evaluate(()=>prompts.at(-1).track.readyState),'ended');
     const [file]=await Promise.all([p.waitForEvent('download'),el('saveRecording').click()]);
