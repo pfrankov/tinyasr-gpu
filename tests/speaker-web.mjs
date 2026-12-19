@@ -55,8 +55,11 @@ async function verify(ru) {
     window.asrStarts = 0;
     window.Worker = class extends Worker {
       postMessage(data, transfer) {
-        if (data.language && data.size && data.wasm) window.asrStarts++;
-        window.jobs.push(data.language && data.size ? 'asr' : data.type);
+        // The packet reader also needs the recording language for cuts.
+        // Only the recognizer owns both the source port and beam setting.
+        const speech = data.port && data.language && data.size && data.beam;
+        if (speech && data.wasm) window.asrStarts++;
+        window.jobs.push(speech ? 'asr' : data.type);
         return super.postMessage(data, transfer);
       }
     };

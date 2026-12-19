@@ -54,10 +54,10 @@ test('only complete cuts commit, and a paused draft can be committed without ano
   const audio=new LiveAudio();
   const {port,close}=audio.connect();
   t.after(close);
-  const sent=[],calls=[],views=[];
+  const sent=[],calls=[],views=[],cuts=[];
   const voiced=n=>new Float32Array(n*16000).fill(.2);
   const speech=liveSpeech(port,{
-    cut:pcm=>pcm.length>16*16000 ? 12*16000 : pcm.length,
+    cut(pcm) { cuts.push(pcm.length/16000);return Math.min(12*16000,pcm.length); },
     infer(pcm) {
       calls.push(pcm.length/16000);
       return pcm.length/16000;
@@ -78,7 +78,20 @@ test('only complete cuts commit, and a paused draft can be committed without ano
   await speech;
   assert.deepEqual(views,[[[0,12],[12,5]],[[12,7]]]);
   assert.deepEqual(sent,[12,7]);
+  assert.deepEqual(cuts,[17,18]);
   assert.deepEqual(calls,[12,5,7]);
+});
+
+test('the last short recording reports the same minimum as a file',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  audio.write(new Float32Array(200));
+  audio.finish();
+  await assert.rejects(liveSpeech(port,{
+    cut(){throw Error('At least 160 ms');},
+    infer(){throw Error('Unexpected inference');}
+  }),/160 ms/);
 });
 
 test('the speaker grid covers intermediate lengths without gaps or duplicate padding',()=>{

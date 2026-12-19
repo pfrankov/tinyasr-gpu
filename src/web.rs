@@ -477,14 +477,20 @@ pub struct AudioFile(Recording, FeatureExtractor, Option<Timeline>);
 #[wasm_bindgen]
 impl AudioFile {
     #[wasm_bindgen(jspi)]
-    pub fn open(reader: FileReader, len: f64) -> Result<Self, JsError> {
+    pub fn open(reader: FileReader, len: f64, language: Option<String>) -> Result<Self, JsError> {
         let src = BlobSource {
             reader,
             len: len as u64,
             pos: 0,
         };
         Recording::open(Box::new(src))
-            .map(|stream| Self(stream, FeatureExtractor::create(), None))
+            .map(|stream| {
+                Self(
+                    stream.with_language(language.as_deref().unwrap_or_default()),
+                    FeatureExtractor::create(),
+                    None,
+                )
+            })
             .map_err(|e| JsError::new(&e))
     }
     #[wasm_bindgen(getter)]
@@ -534,8 +540,10 @@ impl FeatureExtractor {
     }
 
     /// Match the file decoder's low-energy boundary on a growing PCM window.
-    pub fn cut(pcm: &[f32]) -> Result<usize, JsError> {
-        crate::audio::cut(pcm, pcm.len()).map_err(JsError::new)
+    pub fn cut(pcm: &[f32], language: Option<String>) -> Result<usize, JsError> {
+        crate::audio::Boundary::for_language(language.as_deref().unwrap_or_default())
+            .cut(pcm, pcm.len())
+            .map_err(JsError::new)
     }
 
     pub fn extract(&self, x: Vec<f32>) -> Result<Features, JsError> {

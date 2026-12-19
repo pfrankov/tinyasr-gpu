@@ -160,6 +160,53 @@ test('review admits genuine conflicts and multiple near ties once, without a fix
   assert.equal(suggestWords([settled],{language:'ru'}).checks.size,0);
 });
 
+test('a repeated weak accent can be compared to a clearer spelling without replacing it',()=>{
+  const weak=part('Нёбо и нёбо.',[[0,0,1],6,[.25,0,1]]);
+  const clearer=part('Высокое небо.',[6,2],'ru',80);
+  const find=(parts,options={})=>suggestWords(parts,{language:'ru',...options});
+  for (const parts of [[weak,clearer],[clearer,weak]]) {
+    const result=find(parts);
+    assert.deepEqual([...result.checks],[weak.words[0]]);
+    assert.deepEqual(result.suggestions.get(weak.words[0]),{
+      text:'Небо',source:'variant',start:clearer.words[1].start,end:clearer.words[1].end
+    });
+    assert.ok(!result.learned.includes('небо'));
+  }
+  assert.equal(find([part('Нёбо.',[[0,0,1]]),clearer]).checks.size,0);
+  assert.equal(find([weak,clearer],{dictionary:['Нёбо']}).checks.size,0);
+  assert.equal(find([weak,clearer],{vocabulary:[{text:'нёбо',forms:['небо']}]}).checks.size,0);
+  assert.equal(find([weak,clearer,part('Нёбо.',[7])]).checks.size,0);
+});
+
+test('isolated lowercase words need a tie or more evidence to interrupt the reader',()=>{
+  const p=part('Демидов приехали неправда расхождение',[[.125,1,2],[.125,2,3],[0,1,2],[.125,0,2]]);
+  for(const [i,n] of [2,3,3,4].entries())p.words[i].contested=n;
+  assert.deepEqual([...suggestWords([p],{language:'ru'}).checks],[p.words[0],p.words[2],p.words[3]]);
+});
+
+test('a disputed onset warrants a check, an inflection alone needs corroboration',()=>{
+  const p=part('блюдого прибывая',[[.125,0,1],[0,5,8]]);
+  for (const word of p.words) word.contested=3;
+  assert.deepEqual([...suggestWords([p],{language:'ru'}).checks],[p.words[0]]);
+  const again=part('прибывая',[[.125,5,8]],'ru',30);
+  assert.deepEqual([...suggestWords([p,again],{language:'ru'}).checks],p.words);
+});
+
+test('keep repeated close calls either side of a recognition cut for manual review',()=>{
+  const left=part('Поддерживать комиссию.',[7,[.125,2,4]]);
+  const right=part('переросли в спор.',[[.125,4,6],6,6],'ru',12);
+  const boundary=[left.words[1],right.words[0]];
+  for (const w of boundary) w.contested=3;
+  const find=parts=>suggestWords(parts,{language:'ru'});
+  assert.equal(find([left]).checks.size,0);
+  assert.equal(find([right]).checks.size,0);
+  const {checks,suggestions}=find([left,right]);
+  assert.deepEqual([...checks],boundary);
+  assert.equal(suggestions.size,0);
+  for (const w of boundary) w.contested=2;
+  assert.equal(find([left,right]).checks.size,0);
+});
+
 test('very clear long words can be learned the first time, numbers and addresses cannot',()=>{
   const paragraph=part('Обсудим распознавание, батарею и видеокарту.',[8,8,3,7,7]);
   const r=suggestWords([paragraph],{language:'ru'});

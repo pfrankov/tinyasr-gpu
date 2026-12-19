@@ -57,7 +57,7 @@ async function run({page,errors,name},language,i) {
   assert.deepEqual(errors,[]);
   assert.equal(data.backend,'WebGPU');
   assert.equal(data.review,data.marked);
-  assert.equal(data.rows.length,language==='ru'?277:274);
+  assert.equal(data.rows.length,language==='ru'?279:274);
   assert.ok(data.model>0 && data.check>0 && data.check<data.text && data.text<=data.ready);
   const digest=createHash('sha256').update(JSON.stringify(data.rows)).digest('hex');
   console.log([browser.version(),language,name,i,Number(i===0),

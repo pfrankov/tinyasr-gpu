@@ -134,7 +134,7 @@ async function measure(browser, site, pair) {
           [p.querySelector('time').dateTime,p.querySelector('bdi').textContent,p.querySelector('.speaker-name')?.dataset.speaker])};
       });
       assert.equal(result.backend,'WebGPU');
-      assert.equal(result.rows.length,code==='ru'?277:274);
+      assert.equal(result.rows.length,code==='ru'?279:274);
       const hash=createHash('sha256').update(JSON.stringify(result.rows)).digest('hex');
       digest??=hash;
       assert.equal(hash,digest,'Transcript, time or speaker labels changed');

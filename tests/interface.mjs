@@ -157,7 +157,7 @@ try {
     return name ? name.textContent + ' — ' + name.nextElementSibling.textContent.trim() : p.lastElementChild.textContent;
   });
   const rows = await page.locator('#text p').evaluateAll(lines);
-  assert.equal(rows.length,en?274:277);
+  assert.equal(rows.length,en?274:279);
   assert.equal(await page.locator('#seek').getAttribute('aria-valuetext'),
     en?'00:00 of 01:00:00':'00:00 из 01:00:00');
   assert.equal(await page.locator('#text .stamp').first().getAttribute('aria-label'),

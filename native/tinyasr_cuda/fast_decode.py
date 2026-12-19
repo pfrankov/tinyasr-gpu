@@ -36,7 +36,8 @@ def _step(logits, lengths, t, runs, prev, old, ids):
     b_val, b_idx = tl.max(b, 0, return_indices=True)
     tok = tl.where(a_val >= b_val, a_idx, 2048 + b_idx)
     frame = tl.load(t + row).to(tl.int32)
-    tok = tl.where(frame < tl.load(lengths + row), tok, 0)
+    active = frame < tl.load(lengths + row)
+    tok = tl.where(active, tok, 0)
     k = tl.arange(0, 8)
     dur = tl.load(
         logits + offset + 2080 + k, (k < 5) & ((k != 0) | (tok != 0)), other=-float("inf")
@@ -44,7 +45,8 @@ def _step(logits, lengths, t, runs, prev, old, ids):
     d = tl.argmax(dur, 0)
     run = tl.where(d == 0, tl.load(runs + row).to(tl.int32) + 1, 0)
     p = tl.load(prev + row)
-    tl.store(t + row, frame + tl.where(run >= 5, 1, d))
+    # Online decoding carries overshoot into the next packet.
+    tl.store(t + row, frame + tl.where(run >= 5, 1, d), active)
     tl.store(runs + row, tl.where(run >= 5, 0, run))
     tl.store(old + row, p)
     tl.store(prev + row, tl.where(tok != 0, tok, p))

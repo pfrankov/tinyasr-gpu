@@ -166,9 +166,8 @@ async function parallelCPU(audio, first, workers, emit, time) {
 
 const batchLimit = () => gpuWindowLimit(navigator.hardwareConcurrency, navigator.deviceMemory);
 
-// Start with a phrase, then a screenful. Grow while the decoder keeps
-// up. If less than half a batch arrived during inference, avoid making
-// the GPU and the reader wait for 96 windows of slow audio or video.
+// Start with a phrase, then a screenful. Expand to full width when
+// the reader can refill a batch during inference.
 async function parallelGPU(audio, first, emit, time, resumeCPU) {
   audio.prefetch?.(searchWidth ?? batchLimit());
   const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
@@ -193,8 +192,18 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
   while (true) {
     let inputError, done = false;
     try {
+      // Start promptly on the first screen. Later batches get more time
+      // to fill, but a trickle of input cannot renew the wait indefinitely.
+      const gap = early && target <= screen ? 100 : 250;
+      const deadline = performance.now() + 1000;
       while (batch.length < target) {
-        const window = await audio.next_window();
+        let budget = 0;
+        if (batch.length && audio.waitFor && !audio.buffered()) {
+          budget = Math.min(gap, deadline - performance.now());
+          if (budget <= 0) break;
+        }
+        const window = await audio.next_window(budget);
+        if (window === null) break;
         if (!window) { done = true; break; }
         batch.push(window);
       }
@@ -207,7 +216,9 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
       const results = await engine.recognize(batch, decoder);
       const end = stamp();
       const buffered = audio.buffered?.() ?? width;
-      target = target === 1 ? screen : Math.min(width, target * 3, buffered < target / 2 ? 48 : width);
+      // If the producer cannot refill a batch during inference, keep
+      // the next one at most as large as the third screen expansion.
+      target = target === 1 ? screen : Math.min(width, target * 3, buffered < target ? 72 : width);
       time.add(start, end);
       time.retireBefore(end);
       // The failed submission committed no windows. Drain the original
@@ -285,7 +296,7 @@ async function warmup(data) {
 
 async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, beam, spelling, wordScores }) {
   if (!engine) await init({ module_or_path: wasm });
-  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size);
+  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
     const first = await audio?.next_window();
@@ -364,7 +375,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       const extractor=FeatureExtractor.create();
       try {
         await liveSpeech(live,{
-          cut:FeatureExtractor.cut,
+          cut:pcm=>FeatureExtractor.cut(pcm,language),
           async infer(pcm) {
             const part=decode(await encode(extractor.extract(pcm)));
             measure(part);

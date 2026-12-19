@@ -106,7 +106,7 @@ try {
         if (recognition.wordScores) row.segments=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
-        const input=await AudioFile.open(reader,file.size);
+        const input=await AudioFile.open(reader,file.size,language);
         try {
           for(let w;(w=await input.next_window());) {
             batch.push(w);

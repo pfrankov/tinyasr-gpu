@@ -144,7 +144,7 @@ try {
         assert.match(rows.at(-1).text,/by day or by night/i);
         assert.equal(await page.locator('#filename').textContent(),'White Nights.opus');
       } else {
-        assert.equal(rows.length,277);
+        assert.equal(rows.length,279);
         assert.equal(await page.locator('.speaker-name').count(),0);
         assert.match(rows[0].text,/Ночь первая/i);
         assert.match(rows.at(-1).text,/как бабушка/i);

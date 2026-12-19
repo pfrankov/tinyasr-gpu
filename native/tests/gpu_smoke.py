@@ -30,8 +30,12 @@ def feed(model, pcm, block):
             for dest, part in zip(output, chunk, strict=True):
                 dest.append(part)
 
-    for i in range(0, pcm.shape[-1], block):
-        consume(model.push(pcm[:, i : i + block]))
+    rng = np.random.default_rng(19)
+    i = 0
+    while i < pcm.shape[-1]:
+        width = block or int(rng.integers(1, 16001))
+        consume(model.push(pcm[:, i : i + width]))
+        i += width
     consume(model.finish())
     try:
         model.push(pcm[:, :1])
@@ -53,6 +57,34 @@ def online(root, device):
     assert first == feed(stream, pcm, 731)
     assert first == feed(stream, pcm[::-1], 5119)[::-1]
     assert first == feed(stream, pcm, 16000)
+    assert first == feed(stream, pcm, None)
+    if device == "cuda":
+        import torch
+
+        # A lane already past the 8-frame packet must retain that overshoot
+        # while the other lane decodes. It must not emit or advance history.
+        with torch.inference_mode():
+            stream.reset()
+            decoder = stream.decoder
+            decoder.state[0][0] = 11
+            history = [v[0].clone() for v in decoder.state[1:]]
+            # Force a nonblank with zero duration. The active lane needs
+            # all five replays, exercising the packed continuation flag.
+            weights, bias = decoder.out_w.clone(), decoder.out_b.clone()
+            try:
+                decoder.out_w.zero_()
+                decoder.out_b.zero_()
+                decoder.out_b[7] = decoder.out_b[2080] = 1
+                rows = decoder.consume()
+            finally:
+                decoder.out_w.copy_(weights)
+                decoder.out_b.copy_(bias)
+            assert rows == [[0] * 40, [7] * 40]
+            assert decoder.state[0].tolist() == [3, 0]
+            assert all(
+                torch.equal(v[0], ref) for v, ref in zip(decoder.state[1:], history, strict=True)
+            )
+            assert first == feed(stream, pcm, 320)
     print("Streaming reset, channel isolation, end-of-input and transport block invariance OK")
 
 

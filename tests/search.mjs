@@ -129,7 +129,7 @@ async function run(code) {
   await el('example').click();
   await waitForResult(page,{timeout:180000});
   const original = await save();
-  assert.equal(original.trimEnd().split('\n').length,ru?277:274);
+  assert.equal(original.trimEnd().split('\n').length,ru?279:274);
   const query = el('query');
   reviewing = true;
   assert.equal(await page.locator('.find input').count(),1);
@@ -139,7 +139,7 @@ async function run(code) {
   const workers = new Set(page.workers());
   const term = ru?'мебель':'lonely';
   const first = ru?'04:41':'00:37';
-  const extra = ru?'07:21':'01:14';
+  const extra = ru?'07:20':'01:14';
   const incoming = Promise.all(files.map(f => page.waitForRequest(f.url)));
   await query.fill(term);
   assert.equal(await time(),first);

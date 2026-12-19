@@ -95,8 +95,12 @@ try {
   await example();
   assert.deepEqual(await words(),corrected);
   assert.equal(await marked(),remaining);
-  const together=page.locator('#text i').filter({hasText:'солидноружницкий'});
-  await together.click();
+  const together=page.locator('#text i').filter({hasText:'солидноружёнский'});
+  // The new cut decodes this fused form with a larger margin. Open it
+  // through the same explicit editing gesture as other unmarked words.
+  await together.dblclick();
+  await el('wordValue').waitFor({timeout:3000});
+  assert.equal(await page.locator('#wordContext mark').textContent(),'солидноружёнский');
   await ready();
   const variants=await choices.allTextContents();
   assert.equal(variants[0],'солидной наружности');
@@ -107,7 +111,8 @@ try {
   await page.waitForFunction(()=>document.querySelector('#player').currentTime>2000);
   await page.keyboard.press('Escape');
   assert.equal(await together.count(),1);
-  await together.click();
+  await together.dblclick();
+  await el('wordValue').waitFor({timeout:3000});
   await ready();
   assert.deepEqual(await choices.allTextContents(),variants);
   await choices.first().click();

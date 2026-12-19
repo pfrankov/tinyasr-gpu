@@ -6,11 +6,13 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 | Action | Expected result |
 | --- | --- |
+| Give `suggestWords` an unfamiliar word with three close token choices just before or after a recognition cut. | The word stays in the review list. The text stays unchanged without an accepted correction. |
+| Double-click a word close to the bottom edge of the transcript. | The first click seeks without moving the word. The second click opens its editor. Using the timeline or playing into the next cue still follows the text. |
 | Add a name and the line `GitHub \| git hub`, save, reload and change the recording language. | The same list is visible in both languages. Editing it causes no model downloads. A pronunciation suggests a spelling for review. |
 | Select a dotted underline, listen and correct the word. Find the new spelling, then copy and save TXT. | The edit appears in search and both exports. Timestamps and speaker names remain attached to the recording. |
 | Add `тридцать минут \| полчаса` and `полчасика` to the dictionary. Open `tests/fixtures/ru.wav` in Russian. Click `полчаса`, pick `полчасика` and press Escape. | The choice fills the editable field. The transcript and saved dictionary stay unchanged. |
 | Reopen the word. Press Down, Right and Enter. Type a different phrase while the audio check finishes and select **Correct**. | The selected option can be edited. Late choices preserve the text and focus. Only the confirmed spelling is learned, and **Improve** preserves it. |
-| In the Russian hour, open `солидноружницкий`, choose `солидной наружности` and play the comparison. | The player jumps to the clear later occurrence. Confirming the phrase keeps both surrounding words and their original timing. |
+| In the Russian hour, double-click `солидноружёнский`, choose `солидной наружности` and play the comparison. | The player jumps to the clear later occurrence. Confirming the phrase keeps both surrounding words and their original timing. |
 | Go offline after the model has been cached and the app has been idle for a minute. Open a word, close it and immediately open another. | Only the second word receives options. The recognizer is released one minute after the last check. Playback and export stay available. |
 | In the Russian hour, open **Review**. Listen to the two spellings, correct `Нёбо` to `Небо`, then reload and run the example and **Improve**. | There are only a few review items. The three occurrences read `Небо`, `небо`, `небо`. **Correct** saved the term once in Russian. It is absent in English. |
 | Reopen an older dictionary with saved replacements. Correct a clear word to a different phrase and repeat the recognition. | Earlier spellings appear under the right language. The edited phrase stays in the open document. Clear readings in a fresh pass retain their wording. |
@@ -81,6 +83,9 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 | Action | Expected result |
 | --- | --- |
+| With WebGPU, hold a long PCM16 WAV at 2 MiB until two paragraphs appear. Hold it again at 5 MiB until ten appear. | Both partial batches reach the page before reading resumes. The final words, scores and timestamps match the uninterrupted pass. |
+| Read a slow file sequentially, then seek or cancel during a speculative read. | At most two ordinary audio reads overlap. A seek cannot consume bytes from another offset. Cancellation stops new requests. |
+| Feed identical Russian or Ukrainian speech through the microphone and its exported WAV. | Both use the same 200 ms energy window, keep adjacent timestamps continuous and produce the same committed words. Other languages retain a 120 ms window. |
 | Open the standalone HTML, download English weights, disconnect and reopen the file. | The English hour works offline. It opens with *First Night* and changes readers partway through. **Save as TXT** produces `White Nights.txt`. |
 | After the English sample, select Russian and open a Russian recording. | The transcript is Russian. The player, search and controls stay in English. **New file** retains the audio language. The app reuses speech and speaker weights and requests any missing Russian search files. |
 | Run the Russian sample offline with that cached package. | The app processes exactly one hour. Both samples stay silent until the user presses Play. |
@@ -108,7 +113,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Click the time to the left of the waveform and enter `12:34` or `754`. | The playhead and highlight move to 12:34 without starting playback. The control also accepts hours. |
 | On a one-hour sample, enter `1:99` and then `1:00:01`. Press Esc. | The app explains the invalid format and the recording limit. Playback position stays unchanged. |
 | Search the English sample for `night`. Press Enter and Shift+Enter, then enter `[.*?]`. | One counter tracks all results in playback order. Punctuation is literal. The playhead stays in place. |
-| Search the Russian sample for `мебель` and press Enter. | The same field visits 04:41 and 07:21. A paragraph containing a literal match has no additional similarity entry. |
+| Search the Russian sample for `мебель` and press Enter. | The same field visits 04:41 and 07:20. A paragraph containing a literal match has no additional similarity entry. |
 | Focus the empty search field with an incomplete cache, then paste a multiword query. | Focus downloads no weights. Pasting starts a single lookup immediately and literal hits remain usable while the model loads. |
 | Transcribe on WebGPU with saved search files and leave the field empty. Finish partway through a batch. | A background worker starts after eight paragraphs, handles at most 24 at a time and includes the last partial batch. A switch to CPU stops unused background work. |
 | Search for a related phrase found only in paragraph 522. | Background indexing stops after 512 paragraphs. The query reuses the prefix and finds the later match. |
@@ -166,6 +171,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 | Action | Expected result |
 | --- | --- |
+| Run the [CUDA comparisons](optimization/reproduce.md#cuda-on-linux-x86-64) and reverse the order. | At each fixed stream count, packet hashes and text agree. A completed lane retains its overshoot during other lanes' replays. |
 | Select **Auto** with an available hardware adapter. | The app reports WebGPU. |
 | Simulate missing WebGPU, a null adapter, a timeout or a denied device request. | **Auto** uses the CPU. An explicit `webgpu` request from the SDK returns an error. |
 | Lose the GPU during the second window of a short file or a batch of a long file. | **Auto** preserves delivered text and processes remaining windows on the CPU without gaps or duplicates. With cached weights and two configured workers, the long file and the next call use both workers. Boundaries and text match the uninterrupted CPU run. Strict WebGPU mode returns an error. |

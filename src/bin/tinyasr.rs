@@ -83,7 +83,9 @@ async fn run() -> Result<(), String> {
     for file in files {
         let problem = |e: String| format!("{}: {e}", file.display());
         let source = fs::File::open(&file).map_err(|e| problem(e.to_string()))?;
-        let mut stream = Recording::open(Box::new(source)).map_err(problem)?;
+        let mut stream = Recording::open(Box::new(source))
+            .map_err(problem)?
+            .with_language(&language);
         // A rejected input must never trigger a checkpoint download.
         let first = stream.next_chunk().map_err(problem)?.ok_or("Empty audio")?;
         if engine.is_none() {

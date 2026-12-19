@@ -116,6 +116,45 @@ try {
           }
         });
         if (preview.length) throw Error('Extra waveform windows');
+        if (r.backend === 'WebGPU') {
+          // The next read cannot complete until the GPU publishes an
+          // incomplete batch. A timeout must not look like EOF to the SDK.
+          const uninterrupted = await transcriber.transcribe(repeat(45), { signal: deadline, onWaveform() {} });
+          const blocked = repeat(45);
+          const slice = blocked.slice.bind(blocked);
+          const second = Promise.withResolvers();
+          const tenth = Promise.withResolvers();
+          let shown = 0, paused = false, stalled = false;
+          blocked.slice = (start, end) => {
+            const part = slice(start, end);
+            if (start >= 2 * 1024 * 1024) {
+              const load = part.arrayBuffer.bind(part);
+              part.arrayBuffer = async () => {
+                if (start >= 5 * 1024 * 1024) {
+                  stalled = true;
+                  await tenth.promise;
+                } else {
+                  paused = true;
+                  await second.promise;
+                }
+                return load();
+              };
+            }
+            return part;
+          };
+          const resumed = await transcriber.transcribe(blocked, {
+            signal: AbortSignal.timeout(15000),
+            onWaveform() {},
+            onProgress(e) {
+              if (e.type !== 'segment') return;
+              if (++shown === 2) second.resolve();
+              if (shown === 10) tenth.resolve();
+            }
+          });
+          if (!paused || !stalled || shown < 10 ||
+              JSON.stringify(resumed.segments) !== JSON.stringify(uninterrupted.segments))
+            throw Error('Stalled input changed the transcript or lost words');
+        }
         runs.push({
           backend: r.backend,
           firstText,

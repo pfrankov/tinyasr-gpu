@@ -1,6 +1,6 @@
 //! Apply movie edits to decoded mono samples before finding recognition cuts.
 //! Keep a decoder packet and a rolling look-ahead, even for long silent edits.
-use super::{RATE, Recording, WINDOW, audio};
+use super::{RATE, Recording, WINDOW};
 use std::collections::VecDeque;
 
 struct Edit {
@@ -100,7 +100,7 @@ impl Timeline {
         if self.pending.is_empty() {
             return Ok(None);
         }
-        let n = audio::cut(&self.pending, self.pending.len())?;
+        let n = source.boundary.cut(&self.pending, self.pending.len())?;
         Ok(Some(self.pending.drain(..n).collect()))
     }
 }

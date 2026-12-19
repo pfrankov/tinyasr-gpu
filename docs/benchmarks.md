@@ -1,6 +1,6 @@
 # Running the benchmarks
 
-[File startup comparison](startup.md) · [Browser computation](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
+[Streaming, input queues and pause detection](optimization/reproduce.md) · [File startup comparison](startup.md) · [Browser computation](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
 
 [Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
 
@@ -159,7 +159,9 @@ node scripts/cache-speakers.mjs --with-search
 node scripts/benchmark-review.mjs 5 > word-review.csv
 ```
 
-To compare with [the previous review logic](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920), set `BASELINE_DIR` to that checkout's built `dist` directory. The runner alternates the two sites, each with its own browser storage. It accepts one to seven measured passes per language. Run 0 starts with an empty profile and populates the vocabulary. Use later runs for warm medians.
+Set `BASELINE_DIR` to another built site with the same pause detector and expected transcript. The runner alternates the two sites, each with its own browser storage. It accepts one to seven measured passes per language. Run 0 starts with an empty profile and populates the vocabulary. Use later runs for warm medians.
+
+For the [archived review comparison](https://github.com/pfrankov/tinyasr-gpu/blob/693c94d34ad49013fc9021ff9176fbfdf38d6b66/docs/benchmarks.md#word-review-and-learning), run the script from `693c94d` against `ea44149`. Both used 277 Russian paragraphs. The current example has 279. The [accuracy and queue benchmark](optimization/reproduce.md) can compare different cuts.
 
 `model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from the sample click end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
 
@@ -178,28 +180,22 @@ The [choice benchmark](../scripts/benchmark-choices.mjs) reopens each selected W
 
 Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
 
-Build both versions on the same machine with the same compiler. Prepare the [local speech archive](#use-local-weights) first. This example uses the release that already starts all missing downloads on a file gesture as the control.
+Prepare the [local speech archive](#use-local-weights) first. These commands time the current app. For the [archived two-build comparison](https://github.com/pfrankov/tinyasr-gpu/blob/97b92981efdf52f987ce6db7816f5ddcc1f99683/docs/benchmarks.md#measuring-file-startup), run the script from `97b9298` against `817f8a4`. That study predates the change to Russian pause detection.
 
 ```sh
 npm ci
 npm run build
 export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"
 node scripts/cache-speakers.mjs --with-search
-control=$(mktemp -d)
-git worktree add --detach "$control/site" 817f8a4
-(cd "$control/site" && npm ci && npm run build)
-export BASELINE_DIR="$control/site/dist"
+unset BASELINE_DIR CANDIDATE_DIR
 node scripts/benchmark-startup.mjs ru 3000 100 4 > picker.jsonl
 node scripts/benchmark-startup.mjs ru 0 100 4 > drop.jsonl
 node scripts/benchmark-startup.mjs en 3000 100 2 > english.jsonl
 node scripts/benchmark-startup.mjs ru 3000 40 2 > slower.jsonl
 node scripts/benchmark-startup.mjs ru 3000 1000 4 > gigabit.jsonl
-git worktree remove "$control/site"
-rmdir "$control"
-unset BASELINE_DIR
 ```
 
-The arguments select the recording language, picker delay in milliseconds (zero drops immediately), shared throughput in Mbit/s and number of pairs. Set `CANDIDATE_DIR` to use another build in place of `dist`. Omit `BASELINE_DIR` for a single site. On Windows set the directories using PowerShell environment variables and run the same Node commands.
+The arguments select the recording language, picker delay in milliseconds (zero drops immediately), shared throughput in Mbit/s and number of pairs. Set `CANDIDATE_DIR` to use another build in place of `dist`. For a paired run, set `BASELINE_DIR` to the matching control build. Use the same compiler, language settings and pause detector on both sides. On Windows set the directories using PowerShell environment variables and run the same Node commands.
 
 Each pair reverses the order of the two builds. Each build gets a fresh browser context, then a second run after reloading the page with saved weights. A loopback server serves the five pinned files with a 50 ms response delay and shares the byte budget across writable connections. The browser runs the actual WebGPU models and indexes the transcript. This controls network variation but cannot predict CDN response times.
 

@@ -112,7 +112,7 @@ function showWord(item, word, enabled) {
 
 function sync(t, action) {
   seconds = t;
-  const seek = action === 'seek';
+  const seek = action === 'seek' || action === 'word';
   if (seek) follow(true);
   const row = atTime(rows, seconds);
   const word = row && atTime(row.words, seconds);
@@ -127,7 +127,9 @@ function sync(t, action) {
   }
   spoken = word;
   showWord(current, spoken, true);
-  if (!following || !row) return;
+  // The word is already under the pointer. Recentring the pane here
+  // moves it away between the two clicks used to open the editor.
+  if (!following || !row || action === 'word') return;
   const target = row.node.querySelector('.spoken') ?? row.row;
   scrollToText(target, changed || seek, action === 'tick');
 }
@@ -398,7 +400,8 @@ function makeRow(part) {
     const start = event.target.dataset.word;
     const word = start != null && item.words.find(w => w.from === Number(start));
     if (word && (event.altKey || needsReview(word)) && editWord?.(item,word)) return;
-    player.seekTo(word ? word.start : item.start);
+    if (word) player.seekTo(word.start, 'word');
+    else player.seekTo(item.start);
   });
   row.addEventListener('dblclick', event => {
     const word = item.words.find(w=>w.from===Number(event.target.dataset.word));

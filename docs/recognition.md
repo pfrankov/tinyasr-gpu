@@ -124,9 +124,17 @@ Offsets are UTF-16 indices in the segment. `suggestion.count` counts words start
 
 ## Word review results
 
-We compared [the previous app](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920) with this version in Chrome 159 on a MacBook Pro M4 Pro. Each run processed the complete Russian example with WebGPU.
+With the [long-recording update](optimization/), the Russian hour has 279 paragraphs and the first pass learns 587 spellings. The app proposes `Небо` for a repeated weak `Нёбо` when there is a clearer `небо` elsewhere. This comparison stays manual. An isolated lowercase word with uncertainty confined to its ending needs more supporting evidence to reach the queue. This can leave some recognition errors unmarked. Any word remains editable by double-click.
 
-| Russian hour, 8,274 words | Previous | Current |
+The review list still contains six entries on the first run and five after accepting `Небо`. We also replayed 775 individual Russian test files on the new cuts with and without the review adjustment. Both runs marked the same three emitted errors with beam 1 and the same four with beam 4. Neither run applied an automatic substitution on that split.
+
+At a recognition cut the model loses context on one side. A stricter review rule hid two genuine mistakes in the last word of a segment on the additional Russian recordings. The final rule keeps words with three close calls on either side of an internal cut eligible for review. On the same recognition output, the original and revised rules marked identical word positions across all 16 [long FLEURS recordings](optimization/#browser-accuracy).
+
+### Earlier review comparison
+
+We compared [the previous app](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920) with the earlier review implementation in Chrome 159 on a MacBook Pro M4 Pro. Each run processed the complete Russian example with WebGPU.
+
+| Russian hour, 8,274 words | Previous | Review update |
 | --- | ---: | ---: |
 | Review items in a fresh profile | 897 | 6 |
 | Review items on reopening after saving `Нёбо` as `Небо` | 895 | 5 |
@@ -227,6 +235,8 @@ CPU-only tests used a separate 64.8-second mono WAV made by repeating the [5.4-s
 | Windows Core i7-11700KF | 1.458 s | 1.449 s | 1.459 s | 2.463 s |
 
 ## Recognition quality
+
+With the [updated pause detector](optimization/#browser-accuracy), individual Russian FLEURS test clips produced 931 word errors at beam 1 (6.16% WER) and 894 at beam 4 (5.92% WER). The original [dictionary and beam study](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) below used the earlier boundaries.
 
 The Russian FLEURS test split contains 775 recordings and 15,105 normalized reference words. With no dictionary the first pass made 946 word errors (6.26% WER). Beam 4 made 906 (6.00%). Of the 775 files, 83 improved, 53 worsened and 639 kept their error count. The 48-entry list gave the same corpus error counts. Individual words can still change, especially inflected names.
 

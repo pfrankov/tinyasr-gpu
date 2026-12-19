@@ -72,8 +72,8 @@ try {
   assert.equal(ready.y,0);
   assert.ok(ready.scrollHeight>ready.h*10);
   assert.equal(await el('length').textContent(),'01:00:00');
-  assert.equal(await page.locator('#text p').count(),en?274:277);
-  assert.equal(await page.locator('#text time:visible').count(),en?274:277);
+  assert.equal(await page.locator('#text p').count(),en?274:279);
+  assert.equal(await page.locator('#text time:visible').count(),en?274:279);
   assert.ok(await page.locator('#text i').count()>7500);
   await el('play').click();
   assert.equal((await state()).nativePaused,true);

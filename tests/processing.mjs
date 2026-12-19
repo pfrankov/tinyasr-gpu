@@ -1,5 +1,5 @@
-// Real model and WASM. Hold back weights, then delay each *later* file read.
-// A serial CPU run makes those waits unambiguously idle model time.
+// Hold back weights and the last range of a PCM16 file. A read may start
+// speculatively, so only measure the stall after the CPU drains its input.
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
@@ -37,11 +37,15 @@ try {
       new MutationObserver(() => log.announcements.push(phase.textContent))
         .observe(phase, {childList:true, subtree:true, characterData:true});
       const slice = file.slice.bind(file);
+      const boundary = 1024 * 1024;
+      const available = (boundary - 44) / (2 * 16000);
+      const drained = Promise.withResolvers();
       file.slice = (start,end) => {
         const block = slice(start,end);
         const read = block.arrayBuffer.bind(block);
         block.arrayBuffer = async () => {
-          if (log.events.length) {
+          if (start >= boundary) {
+            await drained.promise;
             const before = performance.now();
             await new Promise(ok=>setTimeout(ok,220));
             log.idle += performance.now() - before;
@@ -61,6 +65,8 @@ try {
             received:document.getElementById('received').textContent});
         }
         if (e.type==='segment') {
+          // Another stable window needs 16 seconds plus 2 of lookahead.
+          if (e.end + 18 > available) drained.resolve();
           log.events.push({time:e.computeMs, end:e.end, processed:e.processedSeconds,
             status:document.getElementById('status').textContent,
             position:document.getElementById('windowTime').textContent,

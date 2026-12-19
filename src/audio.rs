@@ -1,46 +1,89 @@
 //! Use a low-energy boundary near the end of each window. The next window
 //! starts at precisely that sample. Even the last window has enough context.
+use wide::f32x4;
+
 pub const RATE: usize = 16_000;
 pub const MIN_SAMPLES: usize = 2_560;
 pub const WINDOW: usize = 16 * RATE;
 const BLOCK: usize = RATE / 50;
 
-// Check a whole SIMD register at once, including unaligned packet tails.
+// Combine four masks before branching. The tail can end on any sample.
 pub(crate) fn finite(values: &[f32]) -> bool {
-    let (vectors, tail) = values.as_chunks::<4>();
-    vectors
-        .iter()
-        .all(|v| wide::f32x4::from(*v).is_finite().all())
-        && tail.iter().all(|x| x.is_finite())
+    let (groups, tail) = values.as_chunks::<16>();
+    groups.iter().all(|group| {
+        let vectors = group.as_chunks::<4>().0;
+        let mask = |i: usize| f32x4::from(vectors[i]).is_finite();
+        (mask(0) & mask(1) & mask(2) & mask(3)).all()
+    }) && tail.iter().all(|x| x.is_finite())
+}
+
+// Each SIMD lane accumulates one independent 20 ms block. Preserving the
+// order of the sum matters when two candidate pauses are almost tied.
+fn block_power(blocks: &[[f32; BLOCK]]) -> Vec<f32> {
+    let (groups, tail) = blocks.as_chunks::<4>();
+    let mut power = Vec::with_capacity(blocks.len());
+    for group in groups {
+        let mut sum = f32x4::ZERO;
+        for i in 0..BLOCK / 4 {
+            let row = |n: usize| f32x4::from(group[n].as_chunks::<4>().0[i]);
+            for v in f32x4::transpose([row(0), row(1), row(2), row(3)]) {
+                sum += v * v;
+            }
+        }
+        power.extend(sum.to_array());
+    }
+    power.extend(
+        tail.iter()
+            .map(|block| block.iter().map(|x| x * x).sum::<f32>()),
+    );
+    power
 }
 
 pub fn cut(pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
-    let needed = remaining.min(WINDOW + 3 * BLOCK);
-    if pcm.len() < needed || remaining < MIN_SAMPLES {
-        return Err("At least 160 ms of mono audio at 16 kHz is required");
+    Boundary::STANDARD.cut(pcm, remaining)
+}
+
+/// Half-width of the energy window, in 20 ms blocks.
+#[derive(Clone, Copy)]
+pub(crate) struct Boundary(usize);
+
+impl Boundary {
+    pub(crate) const STANDARD: Self = Self(3);
+
+    pub(crate) fn for_language(language: &str) -> Self {
+        // On Russian and Ukrainian speech, short gaps within words are
+        // easier to disambiguate with 100 ms of context on each side.
+        if language.eq_ignore_ascii_case("ru") || language.eq_ignore_ascii_case("uk") {
+            Self(5)
+        } else {
+            Self::STANDARD
+        }
     }
-    if !finite(&pcm[..needed]) {
-        return Err("Non-finite audio samples");
+
+    pub(crate) fn cut(self, pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
+        let radius = self.0;
+        let needed = remaining.min(WINDOW + radius * BLOCK);
+        if pcm.len() < needed || remaining < MIN_SAMPLES {
+            return Err("At least 160 ms of mono audio at 16 kHz is required");
+        }
+        if !finite(&pcm[..needed]) {
+            return Err("Non-finite audio samples");
+        }
+        if remaining <= WINDOW {
+            return Ok(remaining);
+        }
+        let start = (WINDOW / BLOCK) * 63 / 100;
+        let stop = (WINDOW / BLOCK).min((remaining - 2 * RATE) / BLOCK);
+        let range = &pcm[(start - radius) * BLOCK..(stop + radius) * BLOCK];
+        let offset = block_power(range.as_chunks::<BLOCK>().0)
+            .windows(2 * radius)
+            .map(|w| w.iter().copied().map(f64::from).sum::<f64>())
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap()
+            .0;
+        Ok((start + offset) * BLOCK)
     }
-    if remaining <= WINDOW {
-        return Ok(remaining);
-    }
-    let start = (WINDOW / BLOCK) * 63 / 100;
-    let stop = (WINDOW / BLOCK).min((remaining - 2 * RATE) / BLOCK);
-    let power: Vec<f32> = pcm[(start - 3) * BLOCK..(stop + 3) * BLOCK]
-        .as_chunks::<BLOCK>()
-        .0
-        .iter()
-        .map(|b| b.iter().map(|x| x * x).sum())
-        .collect();
-    let offset = power
-        .windows(6)
-        .map(|w| w.iter().copied().map(f64::from).sum::<f64>())
-        .enumerate()
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .unwrap()
-        .0;
-    Ok((start + offset) * BLOCK)
 }
 
 #[cfg(test)]
@@ -49,7 +92,7 @@ mod tests {
 
     #[test]
     fn rejects_non_finite_samples_in_any_lane_or_tail() {
-        let mut x = [f32::MAX; 11];
+        let mut x = [f32::MAX; 43];
         assert!(finite(&x));
         for i in 0..x.len() {
             for v in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
@@ -62,17 +105,60 @@ mod tests {
     }
 
     #[test]
+    fn every_block_keeps_the_scalar_order_of_addition() {
+        let mut blocks = [[0.0; BLOCK]; 11];
+        let mut state = 37u32;
+        for x in blocks.as_flattened_mut() {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            *x = (state as i32 as f32) / (i32::MAX as f32);
+        }
+        let expected: Vec<f32> = blocks
+            .iter()
+            .map(|block| block.iter().map(|x| x * x).sum())
+            .collect();
+        for n in 1..=blocks.len() {
+            assert_eq!(block_power(&blocks[..n]), expected[..n]);
+        }
+    }
+
+    #[test]
+    fn a_breath_between_words_beats_a_brief_gap_inside_a_word() {
+        let mut pcm = vec![1.0; 18 * RATE];
+        // Only the second pause has a full 100 ms of quiet on both sides.
+        pcm[11 * RATE..11 * RATE + 6 * BLOCK].fill(0.0);
+        pcm[14 * RATE..14 * RATE + 10 * BLOCK].fill(0.01);
+        let short = 11 * RATE + 3 * BLOCK;
+        let sustained = 14 * RATE + 5 * BLOCK;
+        assert_eq!(cut(&pcm, pcm.len()), Ok(short));
+        for language in ["en", "fr", "de", "ja"] {
+            assert_eq!(
+                Boundary::for_language(language).cut(&pcm, pcm.len()),
+                Ok(short)
+            );
+        }
+        for language in ["ru", "UK"] {
+            let boundary = Boundary::for_language(language);
+            assert_eq!(boundary.cut(&pcm, pcm.len()), Ok(sustained));
+            assert_eq!(boundary.cut(&pcm[..WINDOW], WINDOW), Ok(WINDOW));
+            assert_eq!(boundary.cut(&pcm, WINDOW + 1), Ok(11 * RATE + BLOCK));
+            assert!(boundary.cut(&pcm[..WINDOW], pcm.len()).is_err());
+        }
+    }
+
+    #[test]
     fn windows_cover_every_sample() {
         for len in [MIN_SAMPLES, WINDOW, WINDOW + 1, WINDOW * 5 + 253] {
-            let pcm = vec![0.25; WINDOW + 3 * BLOCK];
-            let mut pos = 0;
-            while pos < len {
-                let n = cut(&pcm, len - pos).unwrap();
-                assert!((MIN_SAMPLES..=WINDOW).contains(&n));
-                pos += n;
-                assert!(pos == len || len - pos >= 2 * RATE);
+            for boundary in [Boundary::STANDARD, Boundary::for_language("ru")] {
+                let pcm = vec![0.25; WINDOW + boundary.0 * BLOCK];
+                let mut pos = 0;
+                while pos < len {
+                    let n = boundary.cut(&pcm, len - pos).unwrap();
+                    assert!((MIN_SAMPLES..=WINDOW).contains(&n));
+                    pos += n;
+                    assert!(pos == len || len - pos >= 2 * RATE);
+                }
+                assert_eq!(pos, len);
             }
-            assert_eq!(pos, len);
         }
     }
 

@@ -44,6 +44,8 @@ Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 
 1,000× means 1,000 seconds of audio per second of measured time. CPU numbers include the whole call after warm-up; WebGPU numbers time the model only. Native tests use different audio or settings. These are peak speeds, not a head-to-head comparison or first-run times.
 
+For continuous speech, the RTX 4090 processed one preloaded stream at **110×** with TinyASR CUDA 0.3.2, up from 94.6×. See the [streaming comparison, slow file tests and long-recording accuracy](docs/optimization/).
+
 [File selection to full transcript](docs/startup.md) · [Browser speed, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
 
 ## Quick start

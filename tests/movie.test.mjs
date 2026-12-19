@@ -1,9 +1,81 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { movieAudio } from '../web/movie.js';
-import { readAhead } from '../web/read-ahead.js';
+import { pairedReader, readAhead } from '../web/read-ahead.js';
 import { packetEdits } from '../web/movie-fragments.js';
 import { movieTimeline, playbackPart, isMovie, playbackWave } from '../web/soundtrack.js';
+
+test('only slow sequential audio overlaps one extra read after text arrives',async t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const calls=[];
+  const file={size:23, slice(start,end) {
+    const reply=Promise.withResolvers();
+    calls.push({start,end,...reply});
+    return {arrayBuffer:()=>reply.promise};
+  }};
+  const controller=new AbortController();
+  const read=pairedReader(file,controller.signal);
+  async function consume(pos,started,delay) {
+    const data=read(pos,pos+4,started);
+    assert.equal(calls.length,pos/4+1);
+    now+=delay;
+    calls.at(-1).resolve(pos);
+    assert.equal(await data,pos);
+  }
+  await consume(0,false,40);
+  await consume(4,false,0);
+  await consume(8,true,40);
+  const fourth=read(12,16,true);
+  assert.equal(calls.length,5);
+  calls[4].resolve('fifth');
+  now+=40;
+  calls[3].resolve('fourth');
+  assert.equal(await fourth,'fourth');
+  assert.equal(await read(16,20,true),'fifth');
+  const tail=read(20,23,true);
+  calls[5].resolve('tail');
+  assert.equal(await tail,'tail');
+  assert.deepEqual(calls.map(c=>[c.start,c.end]),[[0,4],[4,8],[8,12],[12,16],[16,20],[20,23]]);
+  controller.abort();
+  await assert.rejects(read(0,4,true),{name:'AbortError'});
+  assert.equal(calls.length,6);
+});
+
+test('a failed prefetched audio block belongs to its exact range, even across seeks',async t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const file={size:32,slice:start=>({async arrayBuffer(){
+    now+=25;
+    if (start===8) throw Error('Interrupted');
+    return start;
+  }})};
+  const read=pairedReader(file,new AbortController().signal);
+  for (const pos of [0,4,0,4]) assert.equal(await read(pos,pos+4,true),pos);
+  await assert.rejects(read(8,12,true),/Interrupted/);
+});
+
+test('seeking skips an outstanding prefetch without adding another speculative read',async t=>{
+  let now=0;
+  t.mock.method(performance,'now',()=>now);
+  const pending=Promise.withResolvers(), calls=[];
+  const file={size:40,slice:start=>({async arrayBuffer(){
+    now+=25;
+    calls.push(start);
+    return start===8 ? pending.promise : start;
+  }})};
+  const read=pairedReader(file,new AbortController().signal);
+  await read(0,4,false);
+  await read(4,8,true);
+  const skipped=await Promise.race([read(20,24,true),new Promise(resolve=>setImmediate(resolve))]);
+  assert.equal(skipped,20);
+  assert.equal(await read(24,28,true),24);
+  assert.deepEqual(calls,[0,4,8,20,24]);
+  pending.reject(Error('Unused range'));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(await read(28,32,true),28);
+  assert.deepEqual(calls,[0,4,8,20,24,28,32]);
+});
 
 test('short excerpt seeks read small blocks without truncating a larger codec request',async()=>{
   const requests=[];

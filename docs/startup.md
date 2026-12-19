@@ -2,7 +2,7 @@
 
 December 18, 2026 · [Open Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [All 128 runs](startup-runs.csv) · [Repeat the comparison](benchmarks.md#measuring-file-startup) · [Other browser measurements](web-performance.md)
 
-The arrows compare [817f8a4](https://github.com/pfrankov/tinyasr-gpu/commit/817f8a4c675edc345141d17221f777f360473f92) with the version accompanying this report. Both builds already start missing downloads when a file enters the page or the picker opens. Neither build fetches models just because someone visits the page.
+The arrows compare [817f8a4](https://github.com/pfrankov/tinyasr-gpu/commit/817f8a4c675edc345141d17221f777f360473f92) with [97b9298](https://github.com/pfrankov/tinyasr-gpu/commit/97b92981efdf52f987ce6db7816f5ddcc1f99683). Both builds already start missing downloads when a file enters the page or the picker opens. Neither build fetches models just because someone visits the page. See the [later comparison](optimization/) for updated pause detection and read scheduling.
 
 At 100 Mbit/s with an empty cache, the Russian hour finished with speaker analysis **1.61 s sooner on the MacBook** and **1.56 s sooner on Windows** after file selection. The median first semantic search took about 8 ms on the Mac and 6 ms on Windows.
 

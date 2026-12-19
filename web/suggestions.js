@@ -138,7 +138,15 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
         if (w.margin>=6) item.clear++;
         item.last=w.start;
       }
-      if (w.margin<confident) continue;
+      if (w.margin<confident) {
+        // Keep a comparison cue for an accent dispute without learning
+        // this spelling or allowing it to trigger a replacement.
+        if (w.margin>=2 && item.start===undefined) {
+          item.start=w.start;
+          item.end=w.end;
+        }
+        continue;
+      }
       const gap=text.slice(words[i-1]?.to??0,w.from);
       const inSentence=i>0 && !/[.!?…।。！？]/u.test(gap);
       const priority=technical.test(label) ? 3 :
@@ -197,16 +205,22 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
       offer(term,'history');
     }
   }
-  // Two genuinely different spellings with an accent can both be valid.
-  // Show one comparison only when neither has a clear reading. Never merge
-  // their dictionary keys or infer an automatic substitution from accents.
+  // Accents can change the meaning. Compare two uncertain readings, or
+  // a repeated weak accented form with a clearer plain form. Keep both
+  // dictionary keys distinct and leave the decision to the reader.
   const accents=new Map();
   for (const item of uncertain) {
     if (item.word.margin>.25 || item.spelling.length<4 || seen.has(item.spelling) || known.has(item.spelling)) continue;
     const base=withoutMarks(item.spelling);
     const other=accents.get(base);
     if (!other) accents.set(base,item);
-    else if (other.spelling!==item.spelling && !other.alternate) {
+    else if (other.spelling===item.spelling) {
+      other.repeated=true;
+      if (base!==item.spelling && !other.alternate && !protectedKeys.has(base)) {
+        const plain=seen.get(base);
+        if (plain?.start!==undefined) other.alternate={label:plain.label,word:plain};
+      }
+    } else if (!other.alternate) {
       other.alternate=item;
     }
   }
@@ -232,7 +246,15 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
     }
     // A weak syllable alone is common. Reserve review without a spelling
     // candidate for unusual words with multiple independent close calls.
-    const contested=word.contested && spelling.length>=7 && (word.contested>=3 || capitals.test(target.label));
+    // At a cut, the model has no neighbouring context on one side.
+    // Keep the review cue there even when just the ending is uncertain.
+    const atCut=(target.index===0 && target.part!==parts[0]) ||
+      (target.index===target.part.words.length-1 && target.part!==parts.at(-1));
+    const weakOnset=word.weak[0]===0;
+    const tiedInside=word.margin===0 && word.weak[1]<spelling.length;
+    const contested=word.contested && spelling.length>=7 &&
+      (capitals.test(target.label) || word.contested>=4 ||
+       (word.contested>=3 && (atCut || weakOnset || tiedInside || target.repeated)));
     const groups=uncased.test(spelling) ? [spelling.length-1,spelling.length,spelling.length+1] : [spelling.slice(-2)];
     let best, ambiguous=false, competing=false;
     for (const group of groups) {

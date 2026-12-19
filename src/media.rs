@@ -177,6 +177,7 @@ impl Converter {
 }
 
 pub struct Recording {
+    boundary: audio::Boundary,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
@@ -231,6 +232,7 @@ impl Recording {
             .map(|d| d.as_secs_f64() - f64::from(delay) / 48_000.)
             .filter(|s| *s > 0.);
         Ok(Self {
+            boundary: audio::Boundary::STANDARD,
             track: track.id,
             opus_skip: opus.then_some((delay as usize + 1) / 3),
             format,
@@ -243,6 +245,12 @@ impl Recording {
             eof: false,
             read: 0,
         })
+    }
+
+    /// Set the pause detector before decoding the first packet.
+    pub fn with_language(mut self, language: &str) -> Self {
+        self.boundary = audio::Boundary::for_language(language);
+        self
     }
 
     fn packet(&mut self) -> Result<(), String> {
@@ -392,7 +400,7 @@ impl Recording {
         if self.pending.is_empty() && self.read > 0 {
             return Ok(None);
         }
-        let n = audio::cut(&self.pending, self.pending.len())?;
+        let n = self.boundary.cut(&self.pending, self.pending.len())?;
         self.read += n as u64;
         Ok(Some(self.pending.drain(..n).collect()))
     }

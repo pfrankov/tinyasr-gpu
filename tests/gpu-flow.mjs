@@ -115,7 +115,7 @@ async function verify(limited) {
   assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
   assert.equal(log.backend,'WebGPU');
   assert.equal(log.duration,3600);
-  assert.equal(log.events.length,277);
+  assert.equal(log.events.length,279);
   assert.ok(log.totalMs-log.elapsedMs>=2*delay-5);
   assert.ok(log.computeMs>0 && log.computeMs<=log.elapsedMs+1);
   assert.equal(log.events[0].processed,log.events[0].end);

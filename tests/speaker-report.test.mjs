@@ -1,19 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { reportTable } from './report-table.mjs';
 
-// The files contain plain identifiers and numbers. Keep the evidence for a
-// run separate from the rounded display values in the report.
-async function rows(key, prefix = 'diarization') {
-  const url = new URL('../docs/' + prefix + '-' + key + '.csv', import.meta.url);
-  const [header, ...lines] = (await readFile(url, 'utf8')).trim().split(/\r?\n/);
-  const fields = header.split(',');
-  return lines.map(line => {
-    const values = line.split(',');
-    assert.equal(values.length, fields.length);
-    return Object.fromEntries(fields.map((field, i) => [field, values[i]]));
-  });
-}
+const rows = (key, prefix = 'diarization') => reportTable(prefix + '-' + key);
 
 test('file startup pairs cover fresh and saved weights with identical timed speaker text', async () => {
   const pairs = new Map(), digests = new Map(), browsers = new Map();
