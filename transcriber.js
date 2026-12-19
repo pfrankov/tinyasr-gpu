@@ -338,7 +338,7 @@ export class Transcriber {
           }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
         }
         worker.postMessage({
-          beam, wordScores, spelling, live:inputPort,
+          beam, wordScores, spelling, live:inputPort, previews:Boolean(onPartial),
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);
