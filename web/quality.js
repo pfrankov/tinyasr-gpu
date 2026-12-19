@@ -4,6 +4,7 @@ import { clock } from './export.js';
 import { personalDictionary } from './personal.js';
 import { applyDictionary, applySuggestions, correctWords, keepCorrections, spellingKey } from './dictionary.js';
 import { suggestWords } from './suggestions.js';
+import { selectRefinedSegments } from './timing.js';
 import { localChoices, MAX_CHOICES } from './choices.js';
 import { needsReview, nextReview, visitSpeaker } from './reader.js';
 
@@ -199,9 +200,9 @@ function setupDictionary() {
   return refresh;
 }
 
-export function initQuality({replace,refine,stop,alternatives}) {
+export function initQuality({replace,refine,alternatives}) {
   const refresh=setupDictionary();
-  let recording, original, target, splitting, locked=false, busy=false, preview;
+  let recording, original, target, splitting, locked=false, preview;
   const listen=$('listenWord'), compare=listen.cloneNode(true);
   compare.id='listenSource';
   let after=0;
@@ -235,8 +236,12 @@ export function initQuality({replace,refine,stop,alternatives}) {
     return {parts,mentions};
   }
   function render() {
-    $('quality').hidden=!recording || (locked && !busy);
+    $('quality').hidden=!recording;
     if (!recording) return;
+    if (locked) {
+      $('reviewHint').textContent=strings.previousTranscript;
+      return;
+    }
     improve.hidden=!recording.file;
     let n=0,automatic=0;
     for(const part of recording.parts) for(const word of part.words) {
@@ -244,13 +249,11 @@ export function initQuality({replace,refine,stop,alternatives}) {
       if (word.replacement?.automatic) automatic++;
     }
     $('reviewWords').hidden=!n;
-    $('reviewWords').disabled=busy;
     $('reviewCount').textContent=n;
-    $('reviewHint').textContent=busy?'':automatic?strings.automaticCount(automatic):n?strings.reviewHint:strings.editHint;
-    improve.dataset.mode=busy?'cancel':original?'undo':'improve';
-    improve.querySelector('span').textContent=busy?strings.cancel:original?strings.undoImprovement:strings.improve;
-    improve.title=busy?strings.cancel:original?strings.undoImprovement:strings.improveHint;
-    $('refineProgress').textContent=busy?strings.improving:original?strings.improved:'';
+    $('reviewHint').textContent=automatic?strings.automaticCount(automatic):n?strings.reviewHint:strings.editHint;
+    improve.dataset.mode=original?'undo':'improve';
+    improve.querySelector('span').textContent=original?strings.undoImprovement:strings.improve;
+    improve.title=original?strings.undoImprovement:strings.improveHint;
   }
   function showListening(button,playing) {
     button.toggleAttribute('data-playing',playing);
@@ -391,7 +394,7 @@ export function initQuality({replace,refine,stop,alternatives}) {
     origin.textContent='';
   }
   function edit(item,word) {
-    if (locked || !recording || busy || wordDialog.open) return false;
+    if (locked || !recording || wordDialog.open) return false;
     const part=recording.parts[item.windowIndex];
     if (!part?.words[word.ordinal]) return false;
     let first=item.words.indexOf(word);
@@ -501,18 +504,16 @@ export function initQuality({replace,refine,stop,alternatives}) {
   $('wordForm').onsubmit=e=>{e.preventDefault();commit(false)};
   $('reviewWords').onclick=()=>nextReview(after);
   function switchTo(next) {
-    if (next.parts.length!==recording.parts.length ||
-        next.parts.some((s,i)=>s.start!==recording.parts[i].start || s.end!==recording.parts[i].end)) {
-      throw Error('Different audio timeline');
-    }
-    const parts=next.parts.map((s,i)=>identifyWindow(keepCorrections(recording.parts[i],s,splitting),i));
+    const parts=selectRefinedSegments(recording.parts,next.parts).map((s,i)=>{
+      const old=recording.parts[i];
+      return s===old ? old : identifyWindow(keepCorrections(old,s,splitting),i);
+    });
     if (!parts.some(p=>p.text)) throw Error('No improved speech');
     recording={...next,audio:recording.audio,...completeWords(parts)};
     after=0;
     replace(recording);
   }
   improve.onclick=()=>{
-    if (busy) return stop();
     if (!recording?.file || locked) return;
     if (original) {
       recording=original;
@@ -520,7 +521,7 @@ export function initQuality({replace,refine,stop,alternatives}) {
       after=0;
       replace(recording);
       render();
-    } else refine(recording.file);
+    } else refine(recording);
   };
   function ready(file,parts,stats,audio=file) {
     locked=true;
@@ -537,19 +538,16 @@ export function initQuality({replace,refine,stop,alternatives}) {
     clearChoices();
     recording=original=splitting=null;
     after=0;
-    locked=busy=false;
+    locked=false;
     render();
   }
   return {
     edit,options,ready,reset,
-    suspend(refining=false) { locked=true;busy=refining;render(); },
-    resume() { locked=busy=false;render(); },
-    progress(seconds) {
-      if (busy) $('refineProgress').textContent=strings.improving+' · '+strings.percent(Math.min(1,seconds/recording.stats.duration));
-    },
+    suspend() { locked=true;render(); },
+    resume() { locked=false;render(); },
     improved({segments,duration,computeMs,backend,fallback,cpuWorkers}) {
       const previous=recording;
-      switchTo({file:recording.file,parts:segments,stats:{duration,computeMs,backend,fallback,cpuWorkers}});
+      switchTo({file:recording.file,parts:segments,stats:{duration,computeMs,backend,fallback,cpuWorkers,improved:true}});
       original=previous;
     }
   };

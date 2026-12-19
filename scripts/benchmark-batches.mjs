@@ -11,13 +11,14 @@ import { serve } from './serve.mjs';
 import { spec } from '../tests/pinned.mjs';
 import { recognitionOptions } from './recognition-options.mjs';
 
-const [directory,runs='3',language='ru']=process.argv.slice(2);
+const [directory,runs='3',language='ru',option]=process.argv.slice(2);
+const improve=option==='--improve';
 const count=Number(runs);
-if (!directory || !Number.isInteger(count) || count<1 || count>7) {
-  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE]');
+if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !improve)) {
+  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve]');
 }
 const pack=spec(language);
-const recognition=await recognitionOptions(language);
+const recognition=await recognitionOptions(language,improve?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env);
 const weights=resolve(process.env.TINYASR_MODELS_DIR || '.cache',pack.name+'.gz');
 const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
 assert.ok(Array.isArray(manifest.files) && manifest.files.length>0 && manifest.files.length<=10000);
@@ -38,7 +39,7 @@ for (const [i,path] of files.entries()) {
 }
 const inputSha256=createHash('sha256')
   .update(JSON.stringify(manifest.files,['file','frames','rate','sha256'])).digest('hex');
-const {server,url}=await serve();
+const {server,url}=await serve(0,{directory:process.env.CANDIDATE_DIR});
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
 try {
   const page=await browser.newPage();
@@ -52,10 +53,10 @@ try {
   }));
   await page.goto(url+'bench');
   await page.locator('input').setInputFiles([weights,...files]);
-  const width=await page.evaluate(async ({language,pack,recognition})=>{
+  const width=await page.evaluate(async ({language,pack,recognition,improve})=>{
     const {default:init,AudioFile,TinyASR}=await import('./tinyasr.js');
     const {applyDictionary,dictionaryPlan}=await import('./dictionary.js');
-    const {wordTimes}=await import('./timing.js');
+    const {wordTimes,selectRefinedSegments}=await import('./timing.js');
     const {suggestWords}=await import('./suggestions.js');
     const {personalDictionary}=await import('./personal.js');
     const {locale}=await import('./languages.js');
@@ -70,11 +71,14 @@ try {
     const decoder=model.take_decoder();
     const spelling=dictionaryPlan(language,recognition.dictionary);
     const segmenter=new Intl.Segmenter(locale(language),{granularity:'word'});
-    decoder.configure(spelling?.terms??'',recognition.beam);
     const limit=gpuWindowLimit(navigator.hardwareConcurrency,navigator.deviceMemory);
-    const width=await model.prepare_search(decoder,limit);
-    if (model.backend!=='WebGPU' || width<2) throw Error('No batch WebGPU backend');
-    window.run=async()=>{
+    async function configure(beam) {
+      decoder.configure(spelling?.terms??'',beam);
+      const width=await model.prepare_search(decoder,limit);
+      if (model.backend!=='WebGPU' || width<2) throw Error('No batch WebGPU backend');
+      return width;
+    }
+    async function pass(beam,width) {
       const rows=[],batch=[],owners=[];
       let milliseconds=0,groups=0;
       async function submit() {
@@ -87,9 +91,9 @@ try {
           const dest=owners[i];
           let text=r.text;
           if (spelling || recognition.wordScores) {
-            const words=wordTimes(text,r.frames,segmenter,dest.samples/16000,
-              (dest.samples+r.samples)/16000,recognition.wordScores?r.margins:undefined);
-            const part=applyDictionary({text,words},spelling,segmenter);
+            const start=dest.samples/16000, end=(dest.samples+r.samples)/16000;
+            const words=wordTimes(text,r.frames,segmenter,start,end,recognition.wordScores?r.margins:undefined);
+            const part=applyDictionary({start,end,text,words},spelling,segmenter);
             text=part.text;
             if (recognition.wordScores) dest.segments.push(part);
           }
@@ -106,7 +110,7 @@ try {
         if (recognition.wordScores) row.segments=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
-        const input=await AudioFile.open(reader,file.size,language);
+        const input=await AudioFile.open(reader,file.size,language,beam);
         try {
           for(let w;(w=await input.next_window());) {
             batch.push(w);
@@ -116,6 +120,14 @@ try {
         } finally {input.free();}
       }
       if (batch.length) await submit();
+      return {rows,groups,milliseconds};
+    }
+    // The first version already exists when Improve is clicked. Compute
+    // it once, outside the repeated second-pass model timings.
+    const first=improve?(await pass(1,await configure(1))).rows:null;
+    const width=await configure(recognition.beam);
+    window.run=async()=>{
+      const {rows,groups,milliseconds}=await pass(recognition.beam,width);
       if (recognition.wordScores) {
         // Replay the app's decision step outside model timing. Start each
         // pass with an empty, in-memory vocabulary and keep file boundaries.
@@ -123,6 +135,13 @@ try {
         const db=personalDictionary({getItem:k=>memory.get(k)??null,
           setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)});
         for (const [i,row] of rows.entries()) {
+          if (first) {
+            const old=first[i].segments;
+            row.segments=selectRefinedSegments(old,row.segments);
+            row.kept=row.segments.filter((s,j)=>s===old[j]).length;
+            row.text=row.segments.map(s=>s.text).filter(Boolean);
+            row.empty_parts=row.parts-row.text.length;
+          }
           const {words:knownWords,strong}=db.history(language);
           const d=suggestWords(row.segments,{language,dictionary:recognition.dictionary,knownWords,strong});
           db.observe(language,d.learned,d.strong,audio[i].size);
@@ -144,7 +163,7 @@ try {
     };
     window.release=()=>{decoder.free(); model.free();};
     return width;
-  },{language,pack,recognition});
+  },{language,pack,recognition,improve});
   let reference;
   for (let i=0;i<=count;i++) {
     const {rows,groups,milliseconds}=await page.evaluate(()=>window.run());
@@ -169,6 +188,7 @@ try {
     }
     assert.equal(digest,reference,'Transcript changed after warm-up');
     console.error(JSON.stringify({run:i,warmup:i===0,browser:browser.version(),dataset:manifest.dataset,
+      ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0)}:{}),
       beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
       language,inputSha256,width,files:rows.length,parts,emptyParts,emptyFiles,groups,audio_s:samples/16000,
       nonempty_s:nonempty/16000,compute_s:milliseconds/1000,realtime_x:(nonempty/16000)/(milliseconds/1000),sha256:digest}));

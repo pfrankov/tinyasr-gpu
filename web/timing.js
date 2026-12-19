@@ -98,3 +98,28 @@ export function atTime(items, seconds) {
   const item = items[cueIndex(items, seconds)];
   return item && sample(seconds) < sample(item.end) ? item : null;
 }
+
+// Compare the two complete hypotheses on the original audio clock. A
+// spelling change can join several words, so count only uncovered speech.
+export function selectRefinedSegments(first, refined) {
+  if (first.length!==refined.length) throw Error('Different audio timeline');
+  return refined.map((next,i)=>{
+    const old=first[i];
+    if (old.start!==next.start || old.end!==next.end) throw Error('Different audio timeline');
+    if (old.words.length<next.words.length+2) return next;
+    const padding=.16; // Four encoder frames of timing uncertainty.
+    let j=0, missing;
+    for (const word of old.words) {
+      while (j<next.words.length && next.words[j].end<word.start-padding) j++;
+      if (word.corrected || word.replacement || (j<next.words.length && next.words[j].start<=word.end+padding)) {
+        missing=undefined;
+        continue;
+      }
+      // Keep an intact window only for two consecutive missing words,
+      // including at least one strong acoustic reading. Never splice text.
+      if (missing && (missing.margin>=3 || word.margin>=3)) return old;
+      missing=word;
+    }
+    return next;
+  });
+}

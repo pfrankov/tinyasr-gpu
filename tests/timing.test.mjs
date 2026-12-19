@@ -1,8 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { atTime, wordTimes } from '../web/timing.js';
+import { atTime, selectRefinedSegments, wordTimes } from '../web/timing.js';
 
 const split = locale => new Intl.Segmenter(locale, { granularity:'word' });
+test('a second pass cannot erase two consecutive, time-isolated words with a clear reading',()=>{
+  const word=(start,margin)=>({start,end:start+.2,margin});
+  const old={start:0,end:6,words:[word(0,5),word(.6,.25),word(1,3),word(2,6)]};
+  const shorter={start:0,end:6,words:[word(0,7),word(2,5)]};
+  const next={start:6,end:12,words:[word(7,5)]};
+  const fresh={...next,text:'Better spelling.'};
+  const result=selectRefinedSegments([old,next],[shorter,fresh]);
+  assert.equal(result[0],old);
+  assert.equal(result[1],fresh);
+  assert.equal(selectRefinedSegments([old],[{...shorter,words:[]}])[0],old);
+  // Two weak guesses, cues covered by a longer new word, a shifted
+  // timestamp and a single omission all accept the new reading.
+  const choose=(a,b)=>assert.equal(selectRefinedSegments([a],[b])[0],b);
+  choose({...old,words:old.words.map(w=>({...w,margin:.25}))},shorter);
+  choose({...old,words:old.words.map(({start,end})=>({start,end}))},shorter);
+  for (const flag of ['corrected','replacement']) {
+    choose({...old,words:old.words.map((w,i)=>i===1?{...w,[flag]:true}:w)},shorter);
+  }
+  choose(old,{...shorter,words:[{start:0,end:1.6},word(2)]});
+  choose(old,{...shorter,words:[word(.3,3),word(2,3)]});
+  choose(old,{...shorter,words:[word(0),word(1),word(2)]});
+  choose(old,{...shorter,words:[word(.6),word(2)]});
+  assert.throws(()=>selectRefinedSegments([old],[]),/timeline/);
+  assert.throws(()=>selectRefinedSegments([old],[next]),/timeline/);
+});
+
 test('one uncertain token spanning multiple letters counts once',()=>{
   const get=margins=>wordTimes('ярмарка',[9,9,10,10,11,11,12],split('ru'),0,1,margins)[0];
   assert.equal(get([1,1,1,1,40,40,55]).contested,undefined);

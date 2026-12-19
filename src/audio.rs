@@ -43,6 +43,34 @@ pub fn cut(pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
     Boundary::STANDARD.cut(pcm, remaining)
 }
 
+/// Only the recognizer's private copy of a finished window is eligible.
+/// Below -36 dBFS RMS, aim for -24 dBFS while leaving room for transients.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn lift_quiet_speech(pcm: &mut [f32]) {
+    const QUIET_POWER: f32 = 0.000_251_188_64; // 10^(-36/10)
+    const TARGET: f32 = 0.063_095_73; // 10^(-24/20)
+    let (blocks, tail) = pcm.as_chunks::<BLOCK>();
+    let energy = block_power(blocks);
+    let power =
+        (energy.iter().sum::<f32>() + tail.iter().map(|s| s * s).sum::<f32>()) / pcm.len() as f32;
+    if !(0. < power && power < QUIET_POWER) {
+        return;
+    }
+    // Avoid lifting steady background noise. At least 10% of the 20 ms
+    // blocks must have an RMS below one fifth of the window RMS.
+    let floor = power * BLOCK as f32 / 25.;
+    if energy.iter().filter(|&&e| e < floor).count() * 10 < blocks.len() {
+        return;
+    }
+    let peak = pcm.iter().fold(0_f32, |v, s| v.max(s.abs()));
+    let gain = (TARGET / power.sqrt()).min(0.95 / peak).min(25.);
+    if gain > 1. {
+        for sample in pcm {
+            *sample *= gain;
+        }
+    }
+}
+
 /// Half-width of the energy window, in 20 ms blocks.
 #[derive(Clone, Copy)]
 pub(crate) struct Boundary(usize);
@@ -89,6 +117,52 @@ impl Boundary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refinement_lifts_quiet_windows_without_clipping_or_attenuation() {
+        let mut quiet = [0.; MIN_SAMPLES];
+        for pair in quiet[..MIN_SAMPLES / 2].as_chunks_mut::<2>().0 {
+            *pair = [0.01, -0.01];
+        }
+        lift_quiet_speech(&mut quiet);
+        let rms = quiet[0] / 2_f32.sqrt();
+        assert!((rms - 10_f32.powf(-24. / 20.)).abs() < 1e-7);
+        assert_eq!(quiet[0], -quiet[1]);
+
+        let mut transient = [0.001; 4096];
+        transient[320] = -0.5;
+        lift_quiet_speech(&mut transient);
+        assert_eq!(transient[320], -0.95);
+        assert!((transient[0] - 0.0019).abs() < 1e-8);
+
+        let mut faint = [0.; MIN_SAMPLES];
+        faint[1] = 0.00001;
+        faint[2] = -0.00002;
+        lift_quiet_speech(&mut faint);
+        assert_eq!(faint[0], 0.);
+        assert_eq!(faint[2], -0.00002 * 25.);
+
+        // An ordinarily recorded passage just below the target level
+        // should also keep its features exactly.
+        for mut samples in [[0.; 4096], [0.05; 4096], [0.125; 4096], transient] {
+            let original = samples;
+            lift_quiet_speech(&mut samples);
+            assert_eq!(samples, original);
+        }
+    }
+
+    #[test]
+    fn refinement_leaves_a_steady_noise_floor_alone() {
+        let mut noise = [0.005; BLOCK * 20];
+        for s in noise.iter_mut().step_by(2) {
+            *s = -0.005;
+        }
+        // A single isolated silent frame is not enough to indicate a pause.
+        noise[..BLOCK].fill(0.);
+        let original = noise;
+        lift_quiet_speech(&mut noise);
+        assert_eq!(noise, original);
+    }
 
     #[test]
     fn rejects_non_finite_samples_in_any_lane_or_tail() {

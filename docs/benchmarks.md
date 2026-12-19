@@ -60,6 +60,38 @@ DICTIONARY=terms.txt WORD_SCORES=1 BEAM=4 node scripts/benchmark.mjs webgpu web/
 
 `BEAM` accepts `1` (default) or `4`. `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
 
+### Measure the Improve button
+
+Use a hardware WebGPU adapter. Build the current app with `npm run build`. Point `BASELINE_DIR` at a separate built `dist` directory to alternate old and new builds, or omit it for the current build alone. The runner accepts `ru` or `en` and 1–7 pairs. Leave `TINYASR_MODELS_DIR` unset to fetch the pinned assets, or supply a directory containing the speech, speaker and search assets for both languages.
+
+```sh
+export CHROME_CHANNEL=chrome
+BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve.mjs ru 4 > improve-ru.jsonl
+BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve.mjs en 4 > improve-en.jsonl
+```
+
+Each browser starts with the full one-hour demo. It clicks **Improve**, then **Undo improvement** and **Improve** again. Group `repeat: false` and `repeat: true` separately. Compare `improved.computeMs` for model work, `improved.totalMs` for the complete speech request and `actionMs` for the interval from the button click to the first animation frame after the new text is in the document. The first transcription, model download and speaker analysis finish before that click. The speed display uses only model work.
+
+To isolate audio preparation, run the following comparison without model weights. It feeds both WASM builds the same decoded Russian hour and then repeats the comparison at 1/32 amplitude. Exclude the warm-up and compare paired differences in milliseconds. The script checks the original waveform bytes and sample counts.
+
+```sh
+BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
+```
+
+For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The ordinary `BEAM=4` command scores the second decoder alone. The `--improve` option also prepares a scored first pass and runs the same selection of complete recognition windows as the app. It enables word scores and beam 4 itself. The reported compute interval covers just the second model pass. `kept` counts first-pass windows selected for missing speech.
+
+```sh
+BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > first.jsonl
+BEAM=4 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > second.jsonl
+node scripts/benchmark-batches.mjs .cache/test 1 ru --improve > improved.jsonl
+for pass in first second improved
+do
+  native/.venv/bin/tinyasr-ru score .cache/test/references.tsv "$pass.jsonl"
+done
+```
+
+Use `CANDIDATE_DIR=/path/to/old/dist` with the second command to measure the earlier decoder on the same files. [See the results and limitations](improve/).
+
 ### Use local weights
 
 The browser expects the compressed `.tzf.gz` archive. The native tools expect an unpacked `.tzf`. To prepare the English, Russian and Ukrainian browser package once, leave `TINYASR_MODELS_DIR` unset for the first download.

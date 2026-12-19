@@ -48,7 +48,19 @@ The editor first looks in your dictionary, the current transcript and any saved 
 
 The transcript, playback cues, search, clipboard copy and TXT export use the revised words. Edits keep the surrounding audio timeline. Replacing one word with several divides its interval between the new words. Word times are approximate. A phrase must fit in a recognition window.
 
-**Improve** runs speech recognition again with up to four competing hypotheses per step. The default first pass selects one. The existing text, speaker controls and player remain available during the second pass. Only a completed pass can replace the document. Cancel to keep the first version or choose **Undo improvement** afterwards. Manual edits carry across versions. An ambiguous edit alignment keeps the existing passage. The app reuses speaker analysis. It does not automatically run a second pass or require another speech model.
+### Improve a recording
+
+[Measured accuracy and speed](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
+
+Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The app reads the current dictionary and compares up to four hypotheses per step (beam 4). The first pass and live microphone previews keep their existing single path. Both passes use the same speech model.
+
+Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
+
+The app then checks for phrases missing from the new reading. When a window loses at least two words, it looks for two consecutive original words that have no overlap with any new cue, even with 160 ms of timing tolerance. At least one must have a score margin of 3 or higher. A correction or substitution cannot supply this evidence. In this case the app keeps the whole original window. This lets the two readings disagree about spelling or word boundaries without splicing together different sentences.
+
+The main progress bar, elapsed audio position, model speed and **Stop** button follow the new pass. Read, search or play the previous transcript while it runs. The app keeps the original audio, speaker analysis and names. It replaces the words only after checking that all window boundaries match. Manual corrections carry over by time and context. An ambiguous edit alignment keeps the existing passage.
+
+**Stop** or a failed run leaves the previous transcript in place. **Undo improvement** restores the first version after a completed pass. Even when the overall error rate drops, individual words can get worse.
 
 ### What stays in the browser
 
@@ -67,7 +79,7 @@ This storage is plain text scoped to the browser profile and site origin. A stan
 The SDK takes an explicit dictionary per request. The host application chooses how to store it. Reuse the same instance for the two calls and close it when the user leaves the recording.
 
 ```js
-import { Transcriber, suggestWords } from './tinyasr.mjs';
+import { Transcriber, selectRefinedSegments, suggestWords } from './tinyasr.mjs';
 
 const asr = new Transcriber({ language: 'en' });
 const settings = {
@@ -101,8 +113,9 @@ function spellings(segment, index, signal) {
 }
 
 // Call this only when the user asks for another pass.
-function improve(signal) {
-  return asr.transcribe(file, { ...settings, beam: 4, signal });
+async function improve(signal) {
+  const second = await asr.transcribe(file, { ...settings, beam: 4, signal });
+  return selectRefinedSegments(first.segments, second.segments);
 }
 
 function closeRecording() {
@@ -236,6 +249,8 @@ CPU-only tests used a separate 64.8-second mono WAV made by repeating the [5.4-s
 
 ## Recognition quality
 
+The [current Improve comparison](improve/) covers 9,464 files in five languages. Across those recordings the first pass made 17,939 word errors, the previous button made 16,768 and the current one made 16,618. The advantage varies by input.
+
 With the [updated pause detector](optimization/#browser-accuracy), individual Russian FLEURS test clips produced 931 word errors at beam 1 (6.16% WER) and 894 at beam 4 (5.92% WER). The original [dictionary and beam study](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) below used the earlier boundaries.
 
 The Russian FLEURS test split contains 775 recordings and 15,105 normalized reference words. With no dictionary the first pass made 946 word errors (6.26% WER). Beam 4 made 906 (6.00%). Of the 775 files, 83 improved, 53 worsened and 639 kept their error count. The 48-entry list gave the same corpus error counts. Individual words can still change, especially inflected names.
@@ -288,6 +303,8 @@ node tests/personal.mjs
 CPU=1 node tests/personal.mjs
 STANDALONE=1 node tests/personal.mjs
 node tests/refinement.mjs
+STANDALONE=1 node tests/refinement.mjs
+REQUIRE_WEBGPU=1 node tests/refinement.mjs --public
 node tests/automatic.mjs
 CPU=1 node tests/automatic.mjs
 node tests/automatic.mjs --public

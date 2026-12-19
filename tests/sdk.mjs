@@ -55,7 +55,7 @@ try {
   });
   await page.locator('#sample').setInputFiles('tests/fixtures/ru.wav');
   const quality=await page.evaluate(async()=>{
-    const {Transcriber,suggestWords}=await import('./tinyasr.mjs');
+    const {Transcriber,suggestWords,selectRefinedSegments}=await import('./tinyasr.mjs');
     const file=document.getElementById('sample').files[0];
     const asr=new Transcriber();
     try {
@@ -69,6 +69,11 @@ try {
         dictionary:['Название | полчаса'],wordScores:true
       });
       const improved=await asr.transcribe(file,{beam:4,wordScores:true});
+      const selected=selectRefinedSegments(base.segments,improved.segments);
+      if(selected.length!==base.segments.length || selected.some((s,i)=>s!==base.segments[i] && s!==improved.segments[i]))
+        throw Error('Expected whole windows from the two passes');
+      const missing=improved.segments.map(s=>({...s,text:'',words:[]}));
+      if(selectRefinedSegments(base.segments,missing)[0]!==base.segments[0]) throw Error('Lost a spoken passage');
       const segment=improved.segments[0];
       const idx=segment.words.findIndex(w=>segment.text.slice(w.from,w.to)==='полчаса');
       const before=JSON.stringify(segment);

@@ -1,5 +1,7 @@
 # Benchmark results and verification
 
+[Improve on completed recordings](improve/) compares first-pass recognition, the previous second pass and the current button. It includes word and character errors and separates model time from the wait for visible text.
+
 [CUDA streaming, slow input and long-recording accuracy](optimization/) includes the 0.3.2 comparison and [reproduction steps](optimization/reproduce.md).
 
 [Personal dictionary, automatic corrections and beam 4](recognition.md) covers both browser decoders, Russian word error rates, [review selection on full recordings and human-referenced clips](recognition.md#word-review-results) and the cost of word review on one-hour files.

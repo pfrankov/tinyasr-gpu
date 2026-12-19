@@ -506,7 +506,12 @@ pub struct AudioFile(Recording, FeatureExtractor, Option<Timeline>);
 #[wasm_bindgen]
 impl AudioFile {
     #[wasm_bindgen(jspi)]
-    pub fn open(reader: FileReader, len: f64, language: Option<String>) -> Result<Self, JsError> {
+    pub fn open(
+        reader: FileReader,
+        len: f64,
+        language: Option<String>,
+        beam: Option<u8>,
+    ) -> Result<Self, JsError> {
         let src = BlobSource {
             reader,
             len: len as u64,
@@ -516,7 +521,7 @@ impl AudioFile {
             .map(|stream| {
                 Self(
                     stream.with_language(language.as_deref().unwrap_or_default()),
-                    FeatureExtractor::create(false),
+                    FeatureExtractor::create(false, beam),
                     None,
                 )
             })
@@ -560,12 +565,20 @@ impl AudioFile {
 }
 
 #[wasm_bindgen]
-pub struct FeatureExtractor(Fbank, Option<crate::fbank::FrameCache>);
+pub struct FeatureExtractor {
+    bank: Fbank,
+    cache: Option<crate::fbank::FrameCache>,
+    refine: bool,
+}
 
 #[wasm_bindgen]
 impl FeatureExtractor {
-    pub fn create(live: bool) -> Self {
-        Self(Fbank::new(), live.then(Default::default))
+    pub fn create(live: bool, beam: Option<u8>) -> Self {
+        Self {
+            bank: Fbank::new(),
+            cache: live.then(Default::default),
+            refine: !live && beam == Some(4),
+        }
     }
 
     /// Match the file decoder's low-energy boundary on a growing PCM window.
@@ -586,20 +599,25 @@ impl FeatureExtractor {
 }
 
 impl FeatureExtractor {
-    fn make(&mut self, x: Vec<f32>) -> Features {
+    fn make(&mut self, mut x: Vec<f32>) -> Features {
+        // Use the original 100 ms levels for playback navigation. Cuts,
+        // speaker analysis and exported audio all use the original PCM.
+        let levels = x
+            .chunks(crate::audio::RATE / 10)
+            .map(|block| {
+                let power = block.iter().map(|s| s * s).sum::<f32>() / block.len() as f32;
+                (power.sqrt().sqrt() * 375.).round() as u8
+            })
+            .collect();
+        if self.refine {
+            crate::audio::lift_quiet_speech(&mut x);
+        }
         Features {
             samples: x.len(),
-            // Each 100 ms of audio adds just one byte to the navigation strip.
-            levels: x
-                .chunks(crate::audio::RATE / 10)
-                .map(|block| {
-                    let power = block.iter().map(|s| s * s).sum::<f32>() / block.len() as f32;
-                    (power.sqrt().sqrt() * 375.).round() as u8
-                })
-                .collect(),
-            frames: match &mut self.1 {
-                Some(cache) => cache.update(&self.0, x).to_vec(),
-                None => self.0.features(&x),
+            levels,
+            frames: match &mut self.cache {
+                Some(cache) => cache.update(&self.bank, x).to_vec(),
+                None => self.bank.features(&x),
             },
         }
     }

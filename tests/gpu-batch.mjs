@@ -29,7 +29,7 @@ try {
         resolve('tests/fixtures/ru.wav')
       ]);
       const result = await page.evaluate(async ({lang,pack})=>{
-        const {default:init,TinyASR,AudioFile,Features}=await import('./tinyasr.js');
+        const {default:init,TinyASR,AudioFile,Features,FeatureExtractor}=await import('./tinyasr.js');
         await init();
         const [archive,speech,fixture]=document.querySelector('input').files;
         const {unpack}=await import('./weights.js');
@@ -60,6 +60,28 @@ try {
             data.set(base.subarray(44,44+data.length-i),i);
           }
           return data;
+        }
+        if (lang==='ru') {
+          // The direct file reader and the detached feature worker must
+          // lift the same quiet audio, without changing playback or peaks.
+          const wav=clip(64000);
+          const samples=new Int16Array(wav.buffer,44);
+          for (let i=0;i<samples.length;i++) samples[i]>>=6;
+          const pcm=Float32Array.from(samples,x=>x/32768);
+          const same=(a,b)=>a.length===b.length && a.every((x,i)=>x===b[i]);
+          let original;
+          for (const beam of [1,4,1]) {
+            const audio=await AudioFile.open({read:async(a,b)=>wav.subarray(a,b)},wav.length,lang,beam);
+            const extractor=FeatureExtractor.create(false,beam);
+            const file=await audio.next_window(), detached=extractor.extract(pcm);
+            const levels=file.take_levels(), frames=file.into_frames();
+            if(!same(levels,detached.take_levels()) || !same(frames,detached.into_frames()) ||
+               pcm.some((x,i)=>x!==samples[i]/32768)) throw Error('Inconsistent file features');
+            original??={levels,frames};
+            if(!same(levels,original.levels) || same(frames,original.frames)!==(beam===1))
+              throw Error('Quiet speech must change only the second pass features');
+            audio.free(); extractor.free();
+          }
         }
         const inputs=[];
         for(const bytes of [new Uint8Array(await speech.arrayBuffer()),clip(2560,true),clip(256000),clip(38549)]) {

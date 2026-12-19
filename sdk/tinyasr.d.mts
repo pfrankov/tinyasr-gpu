@@ -35,6 +35,10 @@ export interface Segment {
   words: Word[];
   backend: 'WebGPU' | 'CPU';
 }
+/** Choose complete recognition windows from two passes on the same audio.
+ * Enable wordScores on the first pass for missing-phrase detection.
+ * Returns a new array of the selected input segments. Timelines must match. */
+export function selectRefinedSegments(first: readonly Segment[], refined: readonly Segment[]): Segment[];
 export interface Result {
   text: string;
   segments: Segment[];
@@ -102,7 +106,8 @@ export interface TranscriptionOptions extends RequestOptions {
   vocabulary?: readonly VocabularyEntry[];
   /** Confirmed whole words or phrases to substitute once per match. */
   replacements?: readonly {from:string; to:string}[];
-  /** Default 1. Width 4 spends more time on token search. */
+  /** Default 1. Width 4 searches more token paths and lifts quiet
+   * speech in completed file windows before feature extraction. */
   beam?: 1 | 4;
   /** Include relative logit margins for manual review. */
   wordScores?: boolean;

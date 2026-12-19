@@ -143,8 +143,18 @@ try {
   const [download]=await Promise.all([p.waitForEvent('download'),el('save').click()]);
   assert.equal(download.suggestedFilename(),filename.replace(/\.wav$/,'.txt'));
   assert.match(await readFile(await download.path(),'utf8'),/^\[00:00\].*уделить полчаса/i);
-  await el('improve').click();
+  const soundtrack=await el('player').evaluate(a=>a.src);
+  await el('improve').evaluate(button=>{
+    button.click();
+    if (document.getElementById('stop').hidden || document.getElementById('progress').hidden ||
+        !document.getElementById('result').classList.contains('processing')) throw Error('Missing recording progress');
+  });
   await p.locator('#improve[data-mode=undo]').waitFor();
+  assert.equal(await el('phase').textContent(),'Улучшено');
+  assert.equal(await el('player').evaluate(a=>a.src),soundtrack);
+  assert.ok(await el('stop').isHidden() && await el('progress').isHidden());
+  const [after]=await Promise.all([p.waitForEvent('download'),el('saveRecording').click()]);
+  assert.ok(recorded.equals(await readFile(await after.path())),'Improvement changed the microphone WAV');
   assert.match(await el('text').textContent(),/прогуляться/i);
   await el('again').click();
   await el('audio').setInputFiles({name:'uploaded.wav',mimeType:'audio/wav',buffer:recorded});

@@ -143,6 +143,20 @@ try {
   assert.equal(await at('#filename').textContent(),'last.wav');
   assert.equal(await at('#text p span').textContent(),text);
   assert.ok(await at('#notice').isHidden());
+  // Interrupt Improve before a short recording can finish on a fast GPU.
+  await page.evaluate(async()=>{
+    const recording=await (await fetch(document.getElementById('player').src)).blob();
+    const dataTransfer=new DataTransfer();
+    dataTransfer.items.add(new File([recording],'replacement.wav',{type:'audio/wav'}));
+    document.getElementById('improve').click();
+    if (document.getElementById('stop').hidden) throw Error('Second pass did not start');
+    window.dispatchEvent(new DragEvent('drop',{dataTransfer,cancelable:true}));
+  });
+  await at('#filename').filter({hasText:'replacement.wav'}).waitFor();
+  await waitForResult(page);
+  assert.equal(await at('#text p span').textContent(),text);
+  assert.equal(await at('#improve').getAttribute('data-mode'),'improve');
+  assert.ok(await at('#notice').isHidden());
   await at('#again').click();
   await drop('footer', wav('подвал.wav'));
   await waitForResult(page);
@@ -166,6 +180,16 @@ try {
   await page.unroute(model.url);
   for (const link of [...voiceUrls,...searchUrls]) await page.unroute(link);
   await page.context().setOffline(true);
+  // Improve after eviction reopens only speech from the browser cache.
+  await at('#improve').click();
+  await at('#improve[data-mode=undo]').waitFor();
+  assert.equal(await at('#player').getAttribute('src'),retained);
+  const refined=page.workers();
+  assert.equal(refined.length,1);
+  await at('#improve').click();
+  await Promise.all([refined[0].waitForEvent('close',{timeout:5000}),page.clock.fastForward(61000)]);
+  assert.equal(page.workers().length,0);
+  assert.equal(await at('#text p span').textContent(),text);
   // Two word editors can share a single slow cache load. Dismissing the
   // first must not leave an earlier idle timeout for the second one.
   await page.evaluate(()=>{

@@ -894,19 +894,20 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 /* Keep the recording preview aligned with the final document while the
    review bar waits for the last words. Its size follows the same breakpoints. */
 #result.processing:has(#saveRecording:not([hidden])) #quality[hidden] { display:flex!important; visibility:hidden; }
+#result.processing #quality button { visibility:hidden; }
+#result.processing #reviewHint { display:block; position:absolute; }
 #quality { display:flex; align-items:center; gap:15px; min-height:48px; flex:none; color:var(--quiet); padding:4px var(--inset); background:color-mix(in srgb,var(--surface) 42%,transparent); font-size:.82rem; }
 #quality button { min-height:36px; gap:7px; padding-inline:9px; border-radius:9px; font-size:.86rem; }
 #quality #reviewWords { margin-left:-9px; color:var(--ink); }
 #reviewWords span { text-decoration:underline dotted var(--review-line) 2px; text-underline-offset:5px; }
 #reviewWords b { font-size:.77rem; font-weight:650; color:var(--review-text); background:var(--review-bg); padding:1px 6px; border-radius:6px; }
 #reviewWords:hover:enabled { background:var(--soft); }
-#refineProgress { margin-left:auto; font-variant-numeric:tabular-nums; }
-#improve { flex:none; color:var(--accent); background:var(--tint); }
+#improve { flex:none; margin-left:auto; color:var(--accent); background:var(--tint); }
 #improve:hover { background:var(--primary); color:var(--on-primary); }
 #improve svg { width:17px; height:17px; }
 #improve:not([data-mode=improve]) svg { display:none; }
-#improve[data-mode=undo],#improve[data-mode=cancel] { background:none; }
-#improve[data-mode=undo]:hover,#improve[data-mode=cancel]:hover { color:var(--accent); background:var(--soft); }
+#improve[data-mode=undo] { background:none; }
+#improve[data-mode=undo]:hover { color:var(--accent); background:var(--soft); }
 #text i.uncertain { text-decoration:underline dotted var(--review-line) 2px; text-underline-offset:4px; }
 #text i.uncertain:hover { background:var(--review-bg); color:var(--ink); }
 #text i:focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
@@ -992,9 +993,6 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #quality { padding:3px 0; background:none; min-height:41px; gap:3px; }
   #quality button { font-size:.82rem; padding-inline:7px; min-height:37px; gap:5px; }
   #quality #reviewWords { margin-left:0; }
-  #quality:has(#improve[data-mode=undo]) #refineProgress { font-size:0; }
-  #quality:has(#improve[data-mode=cancel]) #reviewWords { display:none; }
-  #quality:has(#improve[data-mode=cancel]) #refineProgress { margin:0 auto 0 8px; }
   #wordChoices button { min-height:44px; }
   #observed { margin-inline-start:0; }
   #observedFilter { font-size:1rem; }

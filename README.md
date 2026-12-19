@@ -18,7 +18,7 @@ Use **Dictionary** to save names and technical terms in this browser. For exampl
 
 The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 
-**Improve** runs a second transcription with beam width 4. You can keep reading, cancel the pass or undo its result. The default pass uses beam width 1. See [personal dictionaries, word review and measured accuracy](docs/recognition.md).
+**Improve** transcribes the entire recording again, comparing up to four alternatives at each step. The first pass uses one. Watch the same progress bar and speed display while you read or listen. **Stop** keeps the current text. **Undo improvement** brings it back after completion. See [how the second pass works](docs/recognition.md#improve-a-recording).
 
 When you drag in a file, open the file picker or start recording, the app downloads missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 

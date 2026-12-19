@@ -296,7 +296,7 @@ async function warmup(data) {
 
 async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores }) {
   if (!engine) await init({ module_or_path: wasm });
-  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language);
+  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language, beam);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
     const first = await audio?.next_window();
