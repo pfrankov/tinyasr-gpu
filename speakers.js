@@ -198,6 +198,15 @@ export function initSpeakers(updateText, refreshModel) {
     layout();
   };
 
+  // Only confirmed words reach this point. Keep copy and TXT aligned with
+  // the visible names until the editable speaker groups are available.
+  function preview(parts,turns) {
+    const shown=labelSpeakers(parts,turns);
+    for (const part of shown) if (part.speaker) part.speakerName=strings.speaker(part.speaker);
+    replaceTranscript(shown);
+    updateText(shown);
+  }
+
   // Global grouping stabilizes only at EOF. A monologue keeps the original
   // paragraphs, timestamps, search state and export, with no speaker UI.
   function ready(result, parts) {
@@ -245,5 +254,5 @@ export function initSpeakers(updateText, refreshModel) {
       updateText(original);
     }
   }
-  return { ready, reset, suspend, resume, refreshCache, revise };
+  return { preview, ready, reset, suspend, resume, refreshCache, revise };
 }

@@ -1,19 +1,94 @@
 import {clock} from './export.js';
-import {strings} from './i18n.js';
+import {strings,ui} from './i18n.js';
 import {labelSpeakers} from './speaker-text.js';
+import {cueIndex} from './timing.js';
 
 const $=id=>document.getElementById(id);
 
-// A draft is replaceable. Only confirmed windows are handed to the document,
-// search, vocabulary and correction tools. Voice IDs can change independently.
-function preview(windows) {
+// Keep punctuation and word offsets local to the preview. The document
+// receives the untouched recognizer windows, including their original clocks.
+function phrase(part,first,last=part.words.length) {
+  const {words,text}=part;
+  const from=first ? words[first].from : 0;
+  const start=first ? words[first].start : part.start;
+  const end=words[last]?.start ?? part.end;
+  return {start,end,text:text.slice(from,words[last]?.from),
+    words:words.slice(first,last).map(w=>({...w,from:w.from-from,to:w.to-from}))};
+}
+
+// A new phrase can be heard before the voice worker identifies it. Keep its
+// line break in the acoustic gap even if the word timestamps change slightly.
+function phrases(part,pauses) {
+  if (!pauses.length || !part.words.length) return [part];
+  const rows=[];
+  let first=0;
+  for (const pause of pauses) {
+    const next=part.words.findIndex(w=>w.start>=pause);
+    if (next>first) {
+      rows.push(phrase(part,first,next));
+      first=next;
+    }
+  }
+  rows.push(first ? phrase(part,first) : part);
+  return rows;
+}
+
+// Between 16 and 18 seconds the tentative ASR cut can still move. Keep
+// the two provisional windows in one flow until their boundary is final.
+function joinDraft(parts) {
+  if (parts.length===1) return parts[0].text ? parts[0] : undefined;
+  let joined;
+  for (const part of parts) {
+    if (!part.text) continue;
+    if (!joined) {
+      joined={...part,words:part.words.slice()};
+      continue;
+    }
+    const compact=/^[\s\p{Pe}\p{Po}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+    if (!/\s$/u.test(joined.text) && !compact.test(part.text)) joined.text+=' ';
+    const at=joined.text.length;
+    for (const w of part.words) joined.words.push({...w,from:w.from+at,to:w.to+at});
+    joined.text+=part.text;
+    joined.end=part.end;
+  }
+  return joined;
+}
+
+// Slice the source at ASR offsets so punctuation and spacing stay intact.
+function write(body,{text,words},skip) {
+  const first=Math.max(0,Math.min(words.length,skip));
+  body.textContent=text.slice(0,words[first]?.from);
+  for (let i=first;i<words.length;i++) {
+    const word=document.createElement('span');
+    word.className='live-word';
+    word.style.animationDelay=(i-first)*22+'ms';
+    word.textContent=text.slice(words[i].from,words[i+1]?.from);
+    body.append(word);
+  }
+}
+
+function preview(audio) {
+  const windows=[];
+  let pauses=[];
   const pane=$('livePane'), text=$('liveText'), follow=$('liveFollow');
   const status=$('liveStatus'), count=$('liveSpeakerCount');
-  let frame, draft=[], turns=[], dirty=true, failed=false;
-  let stableRows=0, lastSpeaker;
+  const motion=matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
+  let frame, draft=[], turns=[], speakerCount=0, dirty=true, failed=false;
+  let stableRows=0, stableWords=0, lastSpeaker, visibleWords=0;
   function end() {
     pane.scrollTop=pane.scrollHeight;
     follow.hidden=true;
+  }
+  function readingPosition() {
+    const top=pane.getBoundingClientRect().top;
+    let lo=0,hi=text.childElementCount;
+    while (lo<hi) {
+      const mid=(lo+hi)>>>1;
+      if (text.children[mid].getBoundingClientRect().bottom<=top) lo=mid+1;
+      else hi=mid;
+    }
+    const row=text.children[lo];
+    if (row) return {start:row.start,top:row.getBoundingClientRect().top};
   }
   pane.onscroll=()=>{ follow.hidden=pane.scrollHeight-pane.clientHeight-pane.scrollTop<32; };
   const resize=new ResizeObserver(()=>{ if (follow.hidden) end(); });
@@ -27,48 +102,83 @@ function preview(windows) {
   const label=parts=>turns.length ? labelSpeakers(parts,turns) : parts;
   function draw() {
     frame=0;
+    if (audio.wave) return;
     const following=follow.hidden;
     let index=dirty ? 0 : stableRows;
     let previous=dirty ? undefined : lastSpeaker;
+    let offset=dirty ? 0 : stableWords;
+    let reveal=Infinity;
+    const anchor=!following && readingPosition();
     if (dirty) {
-      render(label(windows),false);
+      const title=speakerCount>1 ? strings.detected(speakerCount) : '';
+      if (count.textContent!==title) count.textContent=title;
+      count.hidden=!title;
+      for (const part of label(windows)) add(part,false);
       stableRows=index;
+      stableWords=offset;
       lastSpeaker=previous;
       dirty=false;
     }
-    render(label(draft),true);
+    // Token timestamps shift as more audio arrives. Count displayed words
+    // across all rows so a timing fix or a new speaker cannot replay a line.
+    const tail=label(draft);
+    if (motion.matches && following && !document.hidden) {
+      const total=tail.reduce((n,part)=>n+part.words.length,stableWords);
+      reveal=Math.max(visibleWords,total-5);
+    }
+    for (const part of tail) add(part,true);
     while (text.childElementCount>index) text.lastChild.remove();
+    visibleWords=offset;
     if (!failed) status.hidden=index>0;
     if (following) end();
-
-    function render(parts,partial) {
-      for (const part of parts) add(part,partial);
+    else if (anchor) {
+      const row=text.children[cueIndex(text.children,anchor.start)];
+      if (row) pane.scrollTop+=row.getBoundingClientRect().top-anchor.top;
     }
+
     function add(part,partial) {
       if (!part.text) return;
       const speaker=part.speaker!==previous ? part.speaker : undefined;
       previous=part.speaker;
-      const old=text.children[index++];
-      if (old && old.entry.start===part.start && old.entry.text===part.text &&
-          old.voice===speaker && old.classList.contains('draft')===partial) return;
-      const row=document.createElement('p');
-      row.entry=part;
-      row.voice=speaker;
-      row.classList.toggle('draft',partial);
-      const time=document.createElement('time');
-      time.textContent=clock(part.start);
-      const body=document.createElement('span');
-      if (speaker) {
-        const name=document.createElement('strong');
-        name.textContent=strings.speaker(speaker);
-        name.dataset.speaker=speaker;
-        name.style.setProperty('--voice',speaker-1);
-        body.append(name);
+      // Key by audio position. A new turn never replaces every later row.
+      let row=text.children[index];
+      while (row && row.start<part.start) {
+        row.remove();
+        row=text.children[index];
       }
-      body.append(part.text);
-      row.append(time,body);
-      if (old) old.replaceWith(row);
-      else text.append(row);
+      if (!row || row.start!==part.start) {
+        const next=row;
+        row=document.createElement('p');
+        row.start=part.start;
+        const meta=document.createElement('span'), time=document.createElement('time');
+        meta.lang=ui;
+        time.dateTime='PT'+part.start+'S';
+        time.textContent=clock(part.start);
+        meta.append(time);
+        const body=document.createElement('bdi');
+        body.lang=text.lang;
+        row.append(meta,body);
+        text.insertBefore(row,next ?? null);
+      }
+      index++;
+      if (row.voice!==speaker) {
+        row.voice=speaker;
+        const meta=row.firstChild;
+        meta.querySelector('strong')?.remove();
+        if (speaker) {
+          const name=document.createElement('strong');
+          name.textContent=strings.speaker(speaker);
+          name.dataset.speaker=speaker;
+          name.style.setProperty('--voice',speaker-1);
+          meta.append(name);
+        }
+      }
+      if (row.content!==part.text) {
+        write(row.lastChild,part,reveal-offset);
+        row.content=part.text;
+      }
+      offset+=part.words.length;
+      row.classList.toggle('draft',partial);
     }
   }
   function schedule() {
@@ -80,8 +190,26 @@ function preview(windows) {
   }
   message(strings.loading);
   return {
+    get turns() { return turns; },
+    get visible() { return !failed && text.childElementCount>0; },
+    showPending() {
+      // The player opens at 00:00. Start there even if the recorder was
+      // following the last line, so the final document doesn't jump back.
+      const waiting=$('waiting');
+      waiting.replaceChildren(...text.children);
+      waiting.scrollTop=0;
+    },
     partial(parts) {
-      draft=parts;
+      const part=joinDraft(parts);
+      const shown=draft.reduce((n,row)=>n+row.words.length,0);
+      const next=part?.words[shown];
+      // Check only the first new word. Both revisions must agree on a
+      // substantial gap (20 acoustic frames) before starting a paragraph.
+      if (shown && next) {
+        const end=Math.max(draft.at(-1).words.at(-1).end,part.words[shown-1].end);
+        if (next.start-end>=.8) pauses.push((end+next.start)/2);
+      }
+      draft=part ? phrases(part,pauses) : [];
       schedule();
     },
     progress(data) {
@@ -89,20 +217,28 @@ function preview(windows) {
       if (data.type==='loading') message(strings.loading);
       if (data.type==='ready') message(strings.listening);
       if (data.type==='segment') {
-        draft=draft.filter(part=>part.start>=data.end);
+        windows.push(...phrases(data,pauses));
+        pauses=pauses.filter(pause=>pause>=data.end);
+        // A confirmed cut can fall inside the last draft. Leave the remaining
+        // words in place until ASR supplies the next partial.
+        draft=draft.flatMap(part=>{
+          if (part.start>=data.end) return [part];
+          if (part.end<=data.end) return [];
+          const at=part.words.findIndex(w=>w.start>=data.end);
+          return at<0 ? [] : [{...phrase(part,at),start:data.end}];
+        });
         // Announce a confirmed phrase once, never every revision.
         if (data.text) $('livePhrase').textContent=data.text;
         dirty=true;
         schedule();
       }
     },
-    voices({speakerCount,turns:next}) {
-      const several=speakerCount>1;
-      if (!several && !turns.length) return;
-      count.hidden=!several;
-      const label=several ? strings.detected(speakerCount) : '';
-      if (count.textContent!==label) count.textContent=label;
-      turns=several ? next : [];
+    voices(data) {
+      // Interim clusters can collapse as an observation grows. The final
+      // report, including a genuine monologue, always supersedes the preview.
+      if (data.speakerCount<2 || !data.turns.length) return;
+      speakerCount=data.speakerCount;
+      turns=data.turns;
       dirty=true;
       schedule();
     },
@@ -117,23 +253,35 @@ function preview(windows) {
       $('liveTranscript').hidden=true;
       text.replaceChildren();
       status.textContent=count.textContent=$('livePhrase').textContent='';
-      return draft.map(part=>part.text).filter(Boolean).join(' ');
     }
   };
 }
 
 export function liveTranscript(asr,audio,options,networkError) {
   const windows=[];
-  const view=preview(windows);
-  let target, phase, recognized, voices, retry=false;
+  const view=preview(audio);
+  let target, phase, recognized, voices, retry=false, settled=false, pending=false;
+  function publish() {
+    if (!pending) return;
+    pending=false;
+    for (const part of windows) target.onProgress(part);
+  }
   function forward(data) {
-    if (data.type==='segment') target.onWaveform(data);
+    if (data.type==='segment') {
+      target.onWaveform(data);
+      if (pending) {
+        windows.push(data);
+        return;
+      }
+    }
+    if (data.type==='transcribed') publish();
     target.onProgress(data);
+    if (data.type==='transcribed' && !settled && view.turns.length) target.onLiveTurns(view.turns);
   }
   const start=()=>asr.transcribe(audio,{
     ...options,diarization:true,
     onPartial(parts) {
-      if (!target && !options.signal.aborted) view.partial(parts);
+      if (!target && !audio.wave && !options.signal.aborted) view.partial(parts);
     },
     onProgress(data) {
       if (options.signal.aborted) return;
@@ -141,12 +289,12 @@ export function liveTranscript(asr,audio,options,networkError) {
       if (data.type==='segment') windows.push(data);
       else if (data.type==='transcribed') recognized=data;
       else phase=data;
-      view.progress(data);
+      if (!audio.wave) view.progress(data);
     },
     onSpeakerProgress(data) {
       if (options.signal.aborted) return;
       if (data.type==='partial') {
-        if (!target) view.voices(data);
+        if (!target && !audio.wave) view.voices(data);
       } else if (target) target.onSpeakerProgress(data);
       else voices=data;
     }
@@ -154,27 +302,46 @@ export function liveTranscript(asr,audio,options,networkError) {
   // A network or model failure must never stop the microphone. Surface
   // the error now and again with the downloadable WAV when the take ends.
   const result=start();
-  result.catch(error=>{
+  const ready=result.then(()=>{settled=true;},error=>{
+    settled=true;
     if (target || options.signal.aborted) return;
     retry=!windows.length && phase?.type!=='ready' && networkError(error);
     view.fail(retry);
   });
   options.signal.addEventListener('abort',view.close,{once:true});
-  return (file,callbacks)=>{
+  // The device has already closed. Keep the last live frame through the
+  // final worker replies, with no minimum wait. A slow device or download
+  // must leave the WAV and the ordinary progress controls accessible.
+  async function settle() {
+    if (settled || !view.visible || options.signal.aborted) return;
+    const {promise,resolve}=Promise.withResolvers();
+    const timer=setTimeout(resolve,200);
+    options.signal.addEventListener('abort',resolve,{once:true});
+    try { await Promise.race([ready,promise]); }
+    finally {
+      clearTimeout(timer);
+      options.signal.removeEventListener('abort',resolve);
+    }
+  }
+  function finish(file,callbacks) {
     target=callbacks;
     options.signal.removeEventListener('abort',view.close);
-    const lastWords=view.close();
-    // For a short take, keep the words visible while the last model call
-    // finishes. Search and export see only confirmed segments.
-    if (lastWords && !windows.some(part=>part.text)) $('waiting').textContent=lastWords;
+    pending=!settled && !recognized && view.visible;
+    if (pending) view.showPending();
+    view.close();
     target.onAudio(file);
     // A first-use download may fail long before Stop. Retry a failed load
     // once on the same source. Never re-run a partially recognized take.
     if (retry) return start();
     if (voices) target.onSpeakerProgress(voices);
     if (phase) forward(phase);
-    for (const part of windows) forward(part);
+    for (const part of windows) {
+      target.onWaveform(part);
+      if (!pending) target.onProgress(part);
+    }
     if (recognized) forward(recognized);
-    return result;
-  };
+    // A cancelled or failed final pass still owns its confirmed prefix.
+    return pending ? result.finally(publish) : result;
+  }
+  return {settle,finish};
 }

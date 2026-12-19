@@ -184,7 +184,7 @@ export async function recordVoice(signal,languageName,onStart) {
   $('recorder').hidden=false;
   $('choose').classList.add('capturing');
   $('cancelRecording').focus({preventScroll:true});
-  let started;
+  let started,settle;
   const peaks=Array(40).fill(0);
   function onLevel(seconds,peak) {
     const time=clock(seconds);
@@ -220,10 +220,15 @@ export async function recordVoice(signal,languageName,onStart) {
       };
       onLevel(0,0);
       finish.focus({preventScroll:true});
-      onStart(controls.audio);
+      settle=onStart(controls.audio);
     }});
     if (!signal.aborted) {
       const file=new File([wave],recordingName(started),{type:wave.type,lastModified:started.getTime()});
+      finish.disabled=pause.disabled=true;
+      $('recordStatus').textContent=strings.finishingRecording;
+      $('recorder').classList.add('paused');
+      await settle();
+      signal.throwIfAborted();
       return {file,warning};
     }
   } catch (error) {

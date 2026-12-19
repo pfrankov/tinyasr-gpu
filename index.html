@@ -30,11 +30,11 @@
   <link rel="modulepreload" href="./live-audio.js">
   <link rel="modulepreload" href="./microphone.js">
   <link rel="modulepreload" href="./speaker-text.js">
+  <link rel="modulepreload" href="./timing.js">
   <link rel="modulepreload" href="./live-transcript.js">
   <link rel="modulepreload" href="./parallelism.js">
   <link rel="modulepreload" href="./read-ahead.js">
   <link rel="modulepreload" href="./languages.js">
-  <link rel="modulepreload" href="./timing.js">
   <link rel="modulepreload" href="./dictionary.js">
   <link rel="modulepreload" href="./choices.js">
   <link rel="modulepreload" href="./assets.js">
@@ -350,7 +350,7 @@
           </button>
         </div>
         <div class="reading">
-          <p id="waiting" data-text="waiting"></p>
+          <div id="waiting" data-text="waiting"></div>
           <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
           <article id="text" tabindex="0" data-label="readHint"></article>
         </div>
