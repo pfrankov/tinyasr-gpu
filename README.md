@@ -24,7 +24,7 @@ When you drag in a file, open the file picker or start recording, the app downlo
 
 ### Record your voice
 
-Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. The app can check the latest audio every 128 ms on a fast device. It briefly waits for more speech when the last word is uncertain. Short words can still arrive together. [See the word latency measurements](docs/verification.md#word-latency).
+Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. The app can check the latest audio every 128 ms on a fast device. It briefly waits for more speech when the last word is uncertain. Short words can still arrive together. [See the word latency measurements](docs/verification.md#time-to-readable-words).
 
 Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
 

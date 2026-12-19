@@ -328,7 +328,7 @@ During a take, the recognizer reuses filter-bank frames and convolution results 
 
 #### Time to readable words
 
-The December 19 comparison starts from [1e036ee](https://github.com/pfrankov/tinyasr-gpu/commit/1e036eeb5b18384f4a4de6045e2dcbf9efca5d70), the version with fast word previews. The MacBook Pro M4 Pro ran Chrome 159.0.8154.110. The Windows desktop with an RTX 4090 ran Chrome 158.0.8127.36. [Reproduction steps](benchmarks.md#live-load) cover both the real-time and fixed-input tests. Each comparison pairs identical PCM on the same computer. Local FFmpeg builds produced different PCM hashes across machines.
+The December 19 comparison covers [the earlier preview engine](https://github.com/pfrankov/tinyasr-gpu/commit/1e036eeb5b18384f4a4de6045e2dcbf9efca5d70) and [the recording changes](https://github.com/pfrankov/tinyasr-gpu/commit/c8e27d61a1166c19109fefae17a8d56bab78a478). The MacBook Pro M4 Pro ran Chrome 159.0.8154.110. The Windows desktop with an RTX 4090 ran Chrome 158.0.8127.36. [Reproduction steps](benchmarks.md#live-load) cover both the real-time and fixed-input tests. Each comparison pairs identical PCM on the same computer. Local FFmpeg builds produced different PCM hashes across machines.
 
 All times below are **before → after** in milliseconds. The [word test](benchmarks.md#word-latency) ran four pairs per language and backend on the Mac, three on Windows. It pooled the matching words in the two clips. Each build matched 59 of 61 hand-marked words. The first appearance uses the first frame at half opacity. The stable measurement starts at the same spoken word ending and waits until the word stays correct. Stop includes final speaker grouping. The browser had already loaded both models.
 
@@ -346,6 +346,10 @@ The separate load test uses three pairs per input. Each row shows the mean per t
 
 | Computer | Backend | Input | CPU ms | CPU instructions | GPU ms | GPU workgroups | Speech drafts |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | WebGPU | Speech | 2,425 → 1,806 (−25.5%) | −42.6% | 1,756 → 1,759 (+0.1%) | −22.0% | 103.8 → 109.8 |
+| MacBook Pro M4 Pro | WebGPU | Room noise | 1,913 → 408 (−78.7%) | −84.9% | 2,119 → 351 (−83.5%) | −93.9% | 123.3 → 10.0 |
+| MacBook Pro M4 Pro | WebGPU | Speech with pauses | 4,210 → 2,721 (−35.4%) | −69.5% | 3,981 → 2,389 (−40.0%) | −66.5% | 238.0 → 137.3 |
+| MacBook Pro M4 Pro | WebGPU | Hidden previews | 5,191 → 598 (−88.5%) | −94.6% | 3,651 → 320 (−91.2%) | −97.5% | 229.7 → 0.0 |
 | MacBook Pro M4 Pro | WASM CPU | Speech | 8,415 → 8,293 (−1.4%) | −0.5% | — | — | 29.3 → 29.2 |
 | MacBook Pro M4 Pro | WASM CPU | Room noise | 8,350 → 3,516 (−57.9%) | −59.0% | — | — | 30.7 → 9.0 |
 | MacBook Pro M4 Pro | WASM CPU | Speech with pauses | 18,319 → 14,303 (−21.9%) | −21.9% | — | — | 56.0 → 44.0 |
@@ -357,11 +361,20 @@ The separate load test uses three pairs per input. Each row shows the mean per t
 
 The largest reduction came from skipping drafts while hidden. On the Mac's CPU the change in continuous speech was small. On Windows, continuous speech used 35.9% less Chrome CPU time. The application produced 17.4% more drafts in the same time. GPU compute time increased 10.8% even though the total workgroup count fell 15.7%. Workgroups vary in size and cost. The separately sampled board power rose from 24.85 to 26.56 W for those short clips.
 
-The Mac WebGPU timing and fixed-input checks appear separately. A competing GPU workload interrupted the real-time load test on that machine. Interrupted pairs are excluded.
+On the Mac with WebGPU, Chrome used 35.4% less CPU time and GPU compute took 40.0% less time on the recording with pauses. For continuous speech, Chrome ran 42.6% fewer CPU instructions and used 25.5% less CPU time. GPU compute time stayed within 0.2% as the app produced more drafts. The fixed schedule below holds the number of drafts constant.
+
+A separate GPU job sometimes occupied the Mac. We repeated affected measurements in idle periods, allowing a separate start and warm-up for each take. The screening rule excluded a take if six of eight consecutive half-second samples showed both GPU power above 12 W and GPU activity above 75%. The results include three complete pairs per input. Other desktop activity can still affect the machine's power and temperature.
 
 #### Longer conversation and power readings
 
-The [96-second test](benchmarks.md#live-load) alternated two speakers with quiet stretches. It ran twice per version in reverse order on the second pair, without GPU timing hooks. On Windows, mean CPU time in Chrome fell from 7.39 to 3.95 seconds per take. Average GPU utilization fell from 18.7% to 12.7%. Board power averaged 21.13 → 20.17 W. The average GPU temperature stayed near 44 °C. The median time after Stop rose from 90 to 140 ms.
+The [96-second test](benchmarks.md#live-load) alternated two speakers with quiet stretches on WebGPU. Each pair ran both builds, reversing their order on the next pair. The Mac completed four pairs and Windows completed two. These runs used external sensor readings without GPU timing hooks. The table shows means per take except for the median time after Stop.
+
+| Computer | Chrome CPU time | GPU activity | GPU power | GPU temperature | Stop to result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | 13.38 → 6.16 s | 15.8 → 12.8% | 1.57 → 1.04 W | 53.3 → 55.4 °C | 22.5 → 53.5 ms |
+| Windows RTX 4090 | 7.39 → 3.95 s | 18.7 → 12.7% | 21.13 → 20.17 W | 44.0 → 44.0 °C | 90 → 140 ms |
+
+**Lower browser work did not establish a cooler laptop.** On the Mac, CPU time in Chrome fell 53.9%, CPU instructions fell 65.8% and the process energy counter fell 59.4%. The machine-wide readings moved in different directions. GPU power fell 34%, but CPU power rose from 3.60 to 4.76 W. Mean power for the entire chip rose from 7.38 to 8.07 W. The average CPU temperature rose from 48.8 to 51.1 °C. The Mac ran other applications throughout. The readings include both the initial four runs and the four repeats prompted by this discrepancy.
 
 The [measurements by take](recording-power.csv) include half-second samples averaged over each take, excluding one second at either end. Apple readings cover the machine and NVIDIA readings cover the board. Other applications share both. They cannot predict the temperature of another laptop. The [individual runs](live-efficiency.jsonl) include the input and output hashes, word delays, CPU time, GPU work and fixed-schedule results.
 
@@ -381,7 +394,9 @@ The GPU handles incomplete matrix tiles in groups of 16 rows, retaining the orig
 
 On the Mac, all 356 clips in the Russian FLEURS development split produced identical segment hashes within each backend, including words, times and score margins. The corpus covers 3,883.56 seconds with 6,501 reference words. Both the previous and new versions made 385 word errors (5.92% WER, 2.15% CER). Each clip supplied an incomplete draft before the remaining samples arrived. This checks final accuracy independently of display timing.
 
-An additional Windows test used 31 Russian and 34 English words synthesized individually with the macOS Milena and Samantha voices. Word endings came from the last audible 5 ms interval of each isolated word. The builds matched the same 61 words and produced identical final results. Across two pairs per language, first appearance improved from 138 to 113 ms on WebGPU and 823 to 780 ms on CPU. Some early readings took longer to settle. WebGPU stable P90 rose from 946 to 1,415 ms on this synthetic input. CPU first appearance P90 rose from 1,806 to 1,840 ms.
+An additional check used 31 Russian and 34 English words synthesized individually with the macOS Milena and Samantha voices. Word endings came from the last 5 ms interval above −48 dBFS peak in each isolated word. The builds matched the same 61 words and produced identical final results within each backend. With two pairs per language, the Windows median first appearance improved from 138 to 113 ms on WebGPU and from 823 to 780 ms on CPU. WebGPU stable P90 rose from 946 to 1,415 ms on this synthetic input. On the Mac CPU, first appearance rose from 453 to 481 ms and the stable median improved from 563 to 539 ms.
+
+For a separate stress test on the Mac, we attenuated the ordinary speech clips to approximately −45 dBFS RMS and mixed them with the room noise. One pair per language and backend matched the same 34 of 61 words. Both CPU and WebGPU returned exactly the same final results as their earlier builds. Recognition was poor in this mix. The trial confirms parity on this input and gives no assurance that very quiet speech will be recognized. Median first appearance was 186 → 191 ms on WebGPU and 753 → 845 ms on CPU.
 
 The accelerated Web Audio test covered one hour of English input. It produced a 115,200,044-byte WAV and two speakers. Re-uploading the WAV reproduced the timestamped TXT exactly. The separate browser checks use a virtual microphone. No physical microphone or private recording was used.
 
