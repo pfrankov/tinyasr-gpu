@@ -245,6 +245,11 @@ struct State {
     out: Row,
 }
 
+// The predictor depends on the emitted token sequence alone. Keep a
+// bounded path for one live take (less than 800 KiB of recurrent state).
+#[derive(Default)]
+pub(crate) struct History(Vec<State>);
+
 #[derive(Default)]
 pub(crate) struct Decoded {
     pub text: String,
@@ -381,6 +386,14 @@ impl Decoder {
     }
 
     pub fn decode(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
+        self.decode_with_history(ep, None)
+    }
+
+    pub(crate) fn decode_with_history(
+        &mut self,
+        ep: &[f32],
+        mut saved: Option<&mut History>,
+    ) -> Result<Decoded, &'static str> {
         #[cfg(any(target_arch = "wasm32", test))]
         if self.refine {
             return self.beam_four(ep);
@@ -388,7 +401,15 @@ impl Decoder {
         if ep.is_empty() || !ep.len().is_multiple_of(D) || !ep.iter().all(|v| v.is_finite()) {
             return Err("Invalid encoder output");
         }
-        let mut state = self.initial_state();
+        let mut state = if let Some(history) = saved.as_deref_mut() {
+            if history.0.is_empty() {
+                history.0.push(self.initial_state());
+            }
+            history.0[0].clone()
+        } else {
+            self.initial_state()
+        };
+        let mut emitted = 0;
         let mut result = Decoded::default();
         let mut logits = vec![0.; self.ids.len()];
         let mut joined = [0.; D];
@@ -421,7 +442,24 @@ impl Decoder {
             };
             if token != 0 {
                 result.append(token, &self.pieces[token], t, margin);
-                self.advance(&mut state, token);
+                emitted += 1;
+                // Re-evaluate the joiner and every score even on a hit.
+                // A changed token invalidates every following state.
+                if let Some(hit) = saved
+                    .as_ref()
+                    .and_then(|h| h.0.get(emitted))
+                    .filter(|s| s.ctx[5] == token)
+                {
+                    state.clone_from(hit);
+                } else {
+                    self.advance(&mut state, token);
+                    if let Some(history) = saved.as_deref_mut() {
+                        history.0.truncate(emitted);
+                        if emitted < 128 {
+                            history.0.push(state.clone());
+                        }
+                    }
+                }
             }
             run = if step == 0 { run + 1 } else { 0 };
             if run == limit {
@@ -494,6 +532,32 @@ mod tests {
             logits: matrix(4),
             durations: None,
         }
+    }
+
+    #[test]
+    fn live_history_rechecks_margins_and_discards_a_divergent_suffix() {
+        // The sign of each input frame selects one of the two visible
+        // tokens. The model emits three tokens per nonblank frame.
+        let mut d = model();
+        d.logits.rows.fill(0.);
+        d.logits.rows[D] = 2.;
+        d.logits.rows[2 * D] = -2.;
+        let mut history = History::default();
+        let a = d
+            .decode_with_history(&[1.; 3 * D], Some(&mut history))
+            .unwrap();
+        assert_eq!(history.0.len(), 10);
+        let mut changed = [0.25; 2 * D];
+        changed[D] = -1.;
+        let b = d.decode_with_history(&changed, Some(&mut history)).unwrap();
+        let exact = d.decode(&changed).unwrap();
+        assert_ne!(a.margins[0], b.margins[0]);
+        assert_eq!(
+            (b.text, b.frames, b.margins),
+            (exact.text, exact.frames, exact.margins)
+        );
+        assert_eq!(history.0.len(), 7);
+        assert_eq!(history.0[4].ctx[5], 8);
     }
 
     #[test]

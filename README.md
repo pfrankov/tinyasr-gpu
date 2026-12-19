@@ -28,6 +28,8 @@ Choose **Record** and allow [microphone access](https://developer.mozilla.org/en
 
 Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
 
+During quiet stretches the app checks for changes in the sound before asking the model for another draft. Switch to another tab and it keeps recording and processing complete phrases. Return to see the latest words. [See how much work this saves](docs/verification.md#live-efficiency).
+
 Speaker names appear beside the timestamps as soon as the app distinguishes two voices. If the estimate briefly drops back to one, the labels stay in place. The app can still refine the last phrase and speaker assignments as it hears more speech. A single-speaker recording stays unlabeled.
 
 Pause and resume as needed. **Finish recording** releases the microphone, completes the last phrase and finalizes the speaker groups. Playback, word review, search, **Improve** and TXT export work just as they do for uploaded audio. On first use the browser downloads the models while it records. If they are still loading when you finish, processing continues from the buffered audio. To have the models ready before a meeting, choose **Download now** for the language you plan to use.

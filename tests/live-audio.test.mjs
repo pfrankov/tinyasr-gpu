@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {LiveAudio, liveReader} from '../web/live-audio.js';
 import {playbackPart, playbackWave} from '../web/soundtrack.js';
 import {liveSpeech} from '../web/live-asr.js';
@@ -50,6 +51,134 @@ test('pausing releases a waiting preview once without ending the recording', asy
   audio.finish();
 });
 
+test('a steady noise floor limits speculative work without starving a faint voice',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const reads=[],sent=[];
+  const signal=Promise.withResolvers();
+  const pcm=n=>Float32Array.from({length:n},(_,i)=>.002*Math.sin(i*Math.PI/8));
+  const run=liveSpeech(port,{
+    infer:data=>data.length,
+    commit:n=>sent.push(n),
+    preview(parts) {
+      reads.push(parts[0].part);
+      if (parts[0].part===10*16000+2048) signal.resolve();
+    }
+  });
+  const write=async block=>{
+    audio.write(block);
+    await new Promise(r=>setTimeout(r,5));
+  };
+  const floor=pcm(16000);
+  await write(floor);
+  for(let i=0;i<9;i++) await write(floor);
+  const idle=reads.slice();
+  // Similar power, different frequency. A volume threshold alone misses it.
+  await write(Float32Array.from({length:2048},(_,i)=>.002*Math.sin(i*Math.PI/3)));
+  const timer=setTimeout(()=>signal.resolve(),800);
+  await signal.promise;
+  clearTimeout(timer);
+  const wav=audio.finish();
+  await run;
+  // Long, nonzero signals still get a bounded check for masked speech.
+  assert.ok(idle.length<=5,'repeated background work: '+idle);
+  assert.ok(idle.at(-1)>=8*16000,'quiet input went unexamined for too long');
+  assert.equal(reads.at(-1),162048);
+  assert.deepEqual(sent,[162048]);
+  assert.equal(wav.size,44+162048*2);
+});
+
+test('soft speech over a fan wakes previews even when total volume barely changes',async t=>{
+  const bytes=await readFile(new URL('./fixtures/ru.wav',import.meta.url));
+  const sample=new Int16Array(bytes.buffer,bytes.byteOffset+44,(bytes.length-44)/2);
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const read=liveReader(port);
+  const active=[];
+  let seed=1771;
+  for(let packet=0;packet<75;packet++){
+    const chunk=Float32Array.from({length:2048},(_,i)=>{
+      const at=packet*2048+i;
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      const angle=2*Math.PI*at/16000;
+      const noise=118*(seed/2147483648-1)+49*Math.sin(100*angle)+37*Math.cos(173*angle);
+      return (noise+.03*(sample[at-32000]??0))/32768;
+    });
+    audio.write(chunk);
+    const {preview}=await read(audio.length,0,0);
+    if (preview) active.push(audio.length/16000);
+  }
+  const talk=active.filter(s=>s>3 && s<6.25);
+  assert.ok(talk.length>=20 && talk[0]<3.5,'missed soft speech: '+talk);
+  assert.ok(active.length<45,'the fan kept previews awake');
+});
+
+test('a stationary low-frequency rumble does not run the model on most mic blocks',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const read=liveReader(port);
+  let seed=19818,value=0,updates=0;
+  for (let i=0;i<125;i++) {
+    audio.write(Float32Array.from({length:2048},()=>{
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      value=.86*value+60*(seed/2147483648-1);
+      return value/32768;
+    }));
+    if ((await read(audio.length,0,0)).preview) updates++;
+  }
+  assert.ok(updates<60,'too many drafts during a steady rumble: '+updates);
+  audio.write(new Float32Array(2048).fill(.1));
+  assert.equal((await read(audio.length,0,0)).preview,true);
+});
+
+test('microphone dither stays idle until a quiet voiced onset at the same peak level',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const read=liveReader(port);
+  const idle=[];
+  let seed=44354,filtered=0;
+  for (let i=0;i<64;i++) {
+    audio.write(Float32Array.from({length:2048},()=>{
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      const noise=seed/2147483648-1;
+      filtered=.85*filtered+3*noise;
+      const sample=i<32 ? (i<16?1:11)*noise : Math.max(-11,Math.min(11,filtered));
+      return sample/32768;
+    }));
+    if ((await read(audio.length,0,0)).preview) idle.push(i);
+  }
+  const tone=Float32Array.from({length:2048},(_,i)=>11*Math.sin(i*.06)/32768);
+  audio.write(tone);
+  assert.deepEqual(idle,[],'almost silent broadband noise caused regular drafts');
+  assert.equal((await read(audio.length,0,0)).preview,true,'quiet voiced onset was missed');
+  assert.equal(audio.finish().size,44+65*2048*2);
+});
+
+test('a very soft onset after silence is not discarded by an absolute volume gate',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const previews=[],ready=Promise.withResolvers();
+  const run=liveSpeech(port,{
+    infer:pcm=>pcm.length,
+    commit:n=>assert.equal(n,18048),
+    preview:parts=>{previews.push(parts[0].part);ready.resolve();}
+  });
+  audio.write(new Float32Array(16000));
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.write(Float32Array.from({length:2048},(_,i)=>.00035*Math.sin(i*.06)));
+  const timer=setTimeout(()=>ready.resolve(),500);
+  await ready.promise;
+  clearTimeout(timer);
+  audio.finish();
+  await run;
+  assert.deepEqual(previews,[18048]);
+});
+
 test('fast speech previews keep up with a new word even late in a phrase',async t=>{
   const audio=new LiveAudio();
   const {port,close}=audio.connect();
@@ -62,7 +191,7 @@ test('fast speech previews keep up with a new word even late in a phrase',async 
     commit:samples=>commits.push(samples),
     preview(parts) {
       previews.push(parts.at(-1).part);
-      if (previews.length===1) audio.write(spoken(4096)); // two 128 ms microphone blocks
+      if (previews.length===1) audio.write(spoken(2048)); // one 128 ms microphone block
       else audio.finish();
     }
   });
@@ -70,8 +199,8 @@ test('fast speech previews keep up with a new word even late in a phrase',async 
   // Stop also wakes the old, slow policy. It must not be needed to see the word.
   const timer=setTimeout(()=>audio.finish(),1000);
   try { await run; } finally { clearTimeout(timer); }
-  assert.deepEqual(previews,[first,first+4096]);
-  assert.deepEqual(commits,[first+4096]);
+  assert.deepEqual(previews,[first,first+2048]);
+  assert.deepEqual(commits,[first+2048]);
 });
 
 test('a consumer without previews only processes confirmed audio',async t=>{
@@ -139,6 +268,58 @@ test('the last short recording reports the same minimum as a file',async t=>{
     cut(){throw Error('At least 160 ms');},
     infer(){throw Error('Unexpected inference');}
   }),/160 ms/);
+});
+
+for (const [reason,subscribe,sample] of [
+  ['quiet input',true,0],
+  ['no speaker listener',false,.1]
+]) test('only complete voice observations run before EOF with '+reason,async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect(subscribe);
+  t.after(close);
+  const full=Promise.withResolvers(),calls=[],drafts=[];
+  const run=liveVoices(port,8,batch=>{
+    const count=batch.pcm.length/160000;
+    calls.push([count,batch.last]);
+    full.resolve();
+    return {activity:new Uint8Array(count),support:new Uint16Array(count),vectors:new Float32Array(count)};
+  },snapshot=>drafts.push(snapshot.duration));
+  audio.write(new Float32Array(12*16000).fill(sample));
+  await full.promise;
+  audio.finish();
+  const result=await run;
+  assert.deepEqual(drafts,[]);
+  assert.deepEqual(calls,[[1,160000],[1,148800]]);
+  assert.deepEqual(result.packets.map(p=>p.length),[160000,148800]);
+});
+
+test('a hidden recorder keeps full speech cuts and refreshes immediately on return',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const commits=[],drafts=[],first=Promise.withResolvers(),visible=Promise.withResolvers();
+  audio.previewEnabled=false;
+  const run=liveSpeech(port,{
+    cut:pcm=>Math.min(13*16000,pcm.length),
+    infer:pcm=>pcm.length,
+    commit:n=>{commits.push(n);first.resolve();},
+    preview:parts=>{
+      drafts.push([audio.previewEnabled,parts[0].at,parts[0].part]);
+      if (audio.previewEnabled) visible.resolve();
+    }
+  });
+  audio.write(new Float32Array(18*16000).fill(.1));
+  await first.promise;
+  audio.write(new Float32Array(16000).fill(.12));
+  await new Promise(r=>setTimeout(r,20));
+  audio.previewEnabled=true;
+  const timer=setTimeout(()=>visible.resolve(),700);
+  await visible.promise;
+  clearTimeout(timer);
+  audio.finish();
+  await run;
+  assert.deepEqual(commits,[13*16000,6*16000]);
+  assert.deepEqual(drafts,[[true,13*16000,6*16000]]);
 });
 
 test('the speaker grid covers intermediate lengths without gaps or duplicate padding',()=>{

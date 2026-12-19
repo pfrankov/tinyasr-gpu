@@ -80,24 +80,26 @@ fn finish_linear(p: Params, row: u32, col: u32, sums: vec4f) {
     store(p, i, y);
 }
 
-// Share the input and packed weights across a 64×32 workgroup tile.
-// Each lane accumulates four rows and four output columns in f32.
-@compute @workgroup_size(8, 16)
-fn linear(@builtin(workgroup_id) block: vec3u, @builtin(local_invocation_id) lid: vec3u) {
-    let p = windows[block.z];
-    if block.y*64 >= p.rows { return; }
+// Each lane produces four columns in up to four rows, 16 rows apart.
+// The caller passes a constant row count so short tiles can omit unused
+// loads and accumulators while retaining the same f32 operation order.
+fn linear_tile(p: Params, block: vec3u, lid: vec3u, count: u32) {
     let row = block.y*64 + lid.y;
     let col = block.x*32 + lid.x*4;
     let lane = lid.y*8 + lid.x;
-    var s0 = vec4f(0.);
-    var s1 = vec4f(0.);
-    var s2 = vec4f(0.);
-    var s3 = vec4f(0.);
+    var s0: vec4f;
+    var s1: vec4f;
+    var s2: vec4f;
+    var s3: vec4f;
     for (var base = 0u; base < p.k; base += 16) {
         let first = block.y*64 + lane/4;
         let src = p.x + min(base+(lane%4)*4,p.k-4);
-        tile_x[lane] = read4(src + min(first,p.rows-1)*p.k);
-        tile_x[lane+128] = read4(src + min(first+32,p.rows-1)*p.k);
+        if lane < count*64 {
+            tile_x[lane] = read4(src + min(first,p.rows-1)*p.k);
+        }
+        if lane+128 < count*64 {
+            tile_x[lane+128] = read4(src + min(first+32,p.rows-1)*p.k);
+        }
         let wk = base + lid.y;
         var packed = vec2u(0u);
         if wk < p.k && col < p.cols { packed = weights[(p.a + wk*p.cols + col)/4]; }
@@ -106,23 +108,38 @@ fn linear(@builtin(workgroup_id) block: vec3u, @builtin(local_invocation_id) lid
         for (var j = 0u; j < 4; j++) {
             let offset = lid.y*4 + j;
             let x0 = tile_x[offset];
-            let x1 = tile_x[offset+64];
-            let x2 = tile_x[offset+128];
-            let x3 = tile_x[offset+192];
+            var x1: vec4f;
+            if count > 1 { x1 = tile_x[offset+64]; }
+            var x2: vec4f;
+            if count > 2 { x2 = tile_x[offset+128]; }
+            var x3: vec4f;
+            if count > 3 { x3 = tile_x[offset+192]; }
             for (var k = 0u; k < 4; k++) {
                 let w = unpack_weight(packed_w[(j*4+k)*8 + lid.x]);
                 s0 = fma(vec4f(x0[k]), w, s0);
-                s1 = fma(vec4f(x1[k]), w, s1);
-                s2 = fma(vec4f(x2[k]), w, s2);
-                s3 = fma(vec4f(x3[k]), w, s3);
+                if count > 1 { s1 = fma(vec4f(x1[k]), w, s1); }
+                if count > 2 { s2 = fma(vec4f(x2[k]), w, s2); }
+                if count > 3 { s3 = fma(vec4f(x3[k]), w, s3); }
             }
         }
         workgroupBarrier();
     }
     finish_linear(p, row, col, s0);
-    finish_linear(p, row+16, col, s1);
-    finish_linear(p, row+32, col, s2);
-    finish_linear(p, row+48, col, s3);
+    if count > 1 { finish_linear(p, row+16, col, s1); }
+    if count > 2 { finish_linear(p, row+32, col, s2); }
+    if count > 3 { finish_linear(p, row+48, col, s3); }
+}
+
+@compute @workgroup_size(8, 16)
+fn linear(@builtin(workgroup_id) block: vec3u, @builtin(local_invocation_id) lid: vec3u) {
+    let p = windows[block.z];
+    if block.y*64 >= p.rows { return; }
+    // Keep the branch uniform across the workgroup, outside both barriers.
+    let remaining = p.rows - block.y*64;
+    if remaining <= 16 { linear_tile(p, block, lid, 1); }
+    else if remaining <= 32 { linear_tile(p, block, lid, 2); }
+    else if remaining <= 48 { linear_tile(p, block, lid, 3); }
+    else { linear_tile(p, block, lid, 4); }
 }
 
 @compute @workgroup_size(64)

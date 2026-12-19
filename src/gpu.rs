@@ -11,7 +11,7 @@ use crate::{
     graph::{Op, Plan, Step},
     weights::{POS_CENTER, Weights},
 };
-use batch::{Batch, STRIDE};
+use batch::{BINDING_BYTES, Batch};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
@@ -420,7 +420,7 @@ impl Program {
                         layout: Some(&pl),
                         module: &shader,
                         entry_point: Some(entry),
-                        // Every tile and active score lane is assigned before its barrier.
+                        // Every shared value we read was written before the barrier.
                         // Avoid the redundant SPIR-V clear loop, which MoltenVK 1.4.2
                         // translates to an undeclared gl_WorkGroupSize.
                         compilation_options: w::PipelineCompilationOptions {
@@ -462,7 +462,7 @@ impl Program {
         let params = make_buffer(
             &device,
             "Parameters",
-            (slots * STRIDE) as u64,
+            (slots * BINDING_BYTES) as u64,
             Usage::UNIFORM | Usage::COPY_DST,
         );
         let readback = make_buffer(
@@ -542,16 +542,38 @@ impl Gpu {
             .await
     }
 
-    pub async fn encode(&mut self, plan: &Plan, features: &[f32]) -> Result<Vec<f32>, String> {
+    pub async fn encode(
+        &mut self,
+        plan: &Plan,
+        features: &[f32],
+        keep: Option<usize>,
+    ) -> Result<Vec<f32>, String> {
         let scopes = error_scopes(&self.device);
-        let batch = Batch::new(std::slice::from_ref(plan));
+        let (batch, offset) = if let Some(keep) = keep {
+            let (batch, offset) = Batch::live(plan, keep);
+            // Growing the workspace discards its old activations. Seed the
+            // new arena from the full window in this same submission.
+            if keep > 0 && self.needs_workspace(batch.size) {
+                Batch::live(plan, 0)
+            } else {
+                (batch, offset)
+            }
+        } else {
+            (Batch::new(std::slice::from_ref(plan)), 0)
+        };
         self.workspace(batch.size)?;
-        let bytes = self.submit(&batch, &[features], &self.readback, 0, None)?;
+        let bytes = self.submit(&batch, &[&features[offset..]], &self.readback, 0, None)?;
         let values = self.download(bytes, scopes).await?;
         if values.iter().all(|v| *v == 0.) || values.iter().any(|v: &f32| !v.is_finite()) {
             return Err("Invalid encoder values from GPU".into());
         }
         Ok(values)
+    }
+
+    fn needs_workspace(&self, elements: usize) -> bool {
+        self.scratch
+            .as_ref()
+            .is_none_or(|(b, _)| b.size() < (4 * elements) as u64)
     }
 
     fn workspace(&mut self, elements: usize) -> Result<(), String> {
@@ -560,7 +582,7 @@ impl Gpu {
         if bytes > device.limits().max_storage_buffer_binding_size {
             return Err("GPU storage binding too small for encoder workspace".into());
         }
-        if self.scratch.as_ref().is_none_or(|(b, _)| b.size() < bytes) {
+        if self.needs_workspace(elements) {
             // Do not grow the allocation for every one-frame difference.
             let bytes = bytes
                 .next_multiple_of(4 << 20)
@@ -588,7 +610,7 @@ impl Gpu {
                         resource: w::BindingResource::Buffer(w::BufferBinding {
                             buffer: &self.params,
                             offset: 0,
-                            size: w::BufferSize::new(STRIDE as u64),
+                            size: w::BufferSize::new(BINDING_BYTES as u64),
                         }),
                     },
                 ],
@@ -645,7 +667,7 @@ impl Gpu {
             for i in range {
                 let op = &batch.program[i];
                 pass.set_pipeline(&self.pipelines[op.name]);
-                pass.set_bind_group(0, group, &[(i * STRIDE) as u32]);
+                pass.set_bind_group(0, group, &[(i * batch.stride) as u32]);
                 pass.dispatch_workgroups(op.groups[0], op.groups[1], op.groups[2]);
             }
         };

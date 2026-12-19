@@ -1,6 +1,10 @@
 //! The same bounded upload, dynamic uniforms and readback as the ASR
 //! encoder. A whole batch is a single flat input with one readback.
-use super::{Batch, Gpu, Program, STRIDE, batch::Kernel, error_scopes, tune, w};
+use super::{
+    Batch, Gpu, Program,
+    batch::{ALIGNMENT, Kernel, PARAM_BYTES},
+    error_scopes, tune, w,
+};
 use crate::{
     graph::Plan,
     speaker::{
@@ -47,7 +51,8 @@ fn batch(plan: &Plan<Op>, count: usize) -> Batch {
         })
         .collect();
     let mut program = Vec::with_capacity(plan.steps.len());
-    let mut uniforms = vec![0; plan.steps.len() * STRIDE];
+    let stride = ALIGNMENT;
+    let mut uniforms = vec![0; plan.steps.len() * stride];
     for (i, s) in plan.steps.iter().enumerate() {
         let (m, n) = (s.out.rows, s.out.cols);
         let mut params = [0u32; 16];
@@ -116,7 +121,8 @@ fn batch(plan: &Plan<Op>, count: usize) -> Batch {
             }
         };
         params[15] = count as u32;
-        uniforms[i * STRIDE..i * STRIDE + 64].copy_from_slice(bytemuck::cast_slice(&params));
+        uniforms[i * stride..i * stride + PARAM_BYTES]
+            .copy_from_slice(bytemuck::cast_slice(&params));
         program.push(Kernel {
             name,
             groups: groups.map(|v| v as u32),
@@ -126,6 +132,7 @@ fn batch(plan: &Plan<Op>, count: usize) -> Batch {
     Batch {
         program,
         uniforms,
+        stride,
         size,
         outputs: vec![(offsets[out.id], out.len() * count)],
     }

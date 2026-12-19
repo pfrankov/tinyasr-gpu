@@ -4,6 +4,8 @@
 
 [Personal dictionary, automatic corrections and beam 4](recognition.md) covers both browser decoders, Russian word error rates, [review selection on full recordings and human-referenced clips](recognition.md#word-review-results) and the cost of word review on one-hour files.
 
+[Microphone CPU and GPU measurements](#live-efficiency) cover continuous speech, quiet input, pauses and background recording. [Earlier word latency results](#word-latency) describe the introduction of 128 ms previews.
+
 **December 18, 2026** · [File selection to full text, speaker labels and first search](startup.md) · [Browser SDK, time to text, speaker analysis and search](web-performance.md) · [Individual SDK calls](web-runs.csv). The earlier browser tables below document the previous releases. Native results remain separate.
 
 Measurements from December 16–17, 2026 and the separately identified reference runs. See [how to run the benchmarks](benchmarks.md), [individual runs (CSV)](benchmarks.csv), [how to recalculate the tables](benchmarks.md#recalculate-the-results) and [test scenarios](scenarios.md).
@@ -314,6 +316,74 @@ node tests/microphone.mjs --public
 node tests/microphone-live.mjs --public
 node tests/microphone-hour.mjs --public
 ```
+
+<a id="live-efficiency"></a>
+### CPU and GPU work during microphone recording
+
+The [recording source](../web/live-audio.js) stores every sample. Each 128 ms microphone message contains two 64 ms intervals for the signal check. During speech, the recognizer can update as often as every 128 ms. On quiet, steady input it waits for changes in level or frequency content. It rechecks such audio after two seconds for speech and eight for speaker grouping. Digital silence and noise-like signals below −66 dBFS peak can stay idle. An extremely faint whisper in that range may have to wait for a louder sound, a complete window, Pause or Stop. Every confirmed segment includes its original audio.
+
+The app disables drafts while the tab is hidden. Complete speech windows and speaker observations continue. Returning to the tab requests an immediate update. The SDK also skips provisional speaker grouping if no listener consumes it. When recognition falls at least one microphone block behind, the view shows accumulated words immediately and animates only the newest one.
+
+During a take, the recognizer reuses filter-bank frames and convolution results only where their complete inputs still match. It keeps at most 128 predictor states for matching token sequences. Attention still sees the whole current phrase. The model recomputes word scores on every pass. These caches last for one take. They never enter the personal dictionary.
+
+#### Time to readable words
+
+The December 19 comparison starts from [1e036ee](https://github.com/pfrankov/tinyasr-gpu/commit/1e036eeb5b18384f4a4de6045e2dcbf9efca5d70), the version with fast word previews. The MacBook Pro M4 Pro ran Chrome 159.0.8154.110. The Windows desktop with an RTX 4090 ran Chrome 158.0.8127.36. [Reproduction steps](benchmarks.md#live-load) cover both the real-time and fixed-input tests. Each comparison pairs identical PCM on the same computer. Local FFmpeg builds produced different PCM hashes across machines.
+
+All times below are **before → after** in milliseconds. The [word test](benchmarks.md#word-latency) ran four pairs per language and backend on the Mac, three on Windows. It pooled the matching words in the two clips. Each build matched 59 of 61 hand-marked words. The first appearance uses the first frame at half opacity. The stable measurement starts at the same spoken word ending and waits until the word stays correct. Stop includes final speaker grouping. The browser had already loaded both models.
+
+| Computer | Backend | First median | First P90 | Stable median | Stable P90 | Stop to result, median |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | WebGPU | 167.5 → 153.5 | 416 → 411 | 183.0 → 163.0 | 462 → 436 | 50.0 → 37.5 |
+| MacBook Pro M4 Pro | WASM CPU | 607.0 → 476.0 | 1,163 → 1,225 | 621.5 → 481.0 | 1,262 → 1,283 | 574.0 → 559.5 |
+| Windows RTX 4090 | WebGPU | 276.0 → 221.0 | 695 → 567 | 276.0 → 221.0 | 695 → 567 | 141.5 → 120.5 |
+
+The median first appearance improved on all three paths. Some words can still take longer, particularly on CPU. On the Mac's CPU, first appearance P90 rose by 62 ms across both clips. It improved from 1,262 to 1,156 ms in Russian and rose from 1,144 to 1,225 ms in English. The inference interval still depends on the cost of the last update.
+
+#### Work during recording
+
+The separate load test uses three pairs per input. Each row shows the mean per take. Speech pools the 13.4 s Russian and 16 s English clips. Room noise lasts 16 s. The two 32 s inputs cover alternating speech and pauses, and continuous speech with the preview switched off. The last case models the hidden-tab policy while Chrome stays in the foreground. CPU time covers the isolated Chrome instance. GPU timestamps cover both models' compute passes. Times can overlap.
+
+| Computer | Backend | Input | CPU ms | CPU instructions | GPU ms | GPU workgroups | Speech drafts |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| MacBook Pro M4 Pro | WASM CPU | Speech | 8,415 → 8,293 (−1.4%) | −0.5% | — | — | 29.3 → 29.2 |
+| MacBook Pro M4 Pro | WASM CPU | Room noise | 8,350 → 3,516 (−57.9%) | −59.0% | — | — | 30.7 → 9.0 |
+| MacBook Pro M4 Pro | WASM CPU | Speech with pauses | 18,319 → 14,303 (−21.9%) | −21.9% | — | — | 56.0 → 44.0 |
+| MacBook Pro M4 Pro | WASM CPU | Hidden previews | 19,295 → 2,786 (−85.6%) | −86.6% | — | — | 56.3 → 0.0 |
+| Windows RTX 4090 | WebGPU | Speech | 1,733 → 1,110 (−35.9%) | — | 2,551 → 2,826 (+10.8%) | −15.7% | 65.0 → 76.3 |
+| Windows RTX 4090 | WebGPU | Room noise | 837 → 227 (−72.9%) | — | 3,045 → 557 (−81.7%) | −88.9% | 78.3 → 10.0 |
+| Windows RTX 4090 | WebGPU | Speech with pauses | 2,838 → 1,396 (−50.8%) | — | 5,887 → 4,839 (−17.8%) | −53.6% | 137.7 → 110.7 |
+| Windows RTX 4090 | WebGPU | Hidden previews | 3,406 → 292 (−91.4%) | — | 5,911 → 648 (−89.0%) | −95.7% | 138.0 → 0.0 |
+
+The largest reduction came from skipping drafts while hidden. On the Mac's CPU the change in continuous speech was small. On Windows, continuous speech used 35.9% less Chrome CPU time. The application produced 17.4% more drafts in the same time. GPU compute time increased 10.8% even though the total workgroup count fell 15.7%. Workgroups vary in size and cost. The separately sampled board power rose from 24.85 to 26.56 W for those short clips.
+
+The Mac WebGPU timing and fixed-input checks appear separately. A competing GPU workload interrupted the real-time load test on that machine. Interrupted pairs are excluded.
+
+#### Longer conversation and power readings
+
+The [96-second test](benchmarks.md#live-load) alternated two speakers with quiet stretches. It ran twice per version in reverse order on the second pair, without GPU timing hooks. On Windows, mean CPU time in Chrome fell from 7.39 to 3.95 seconds per take. Average GPU utilization fell from 18.7% to 12.7%. Board power averaged 21.13 → 20.17 W. The average GPU temperature stayed near 44 °C. The median time after Stop rose from 90 to 140 ms.
+
+The [measurements by take](recording-power.csv) include half-second samples averaged over each take, excluding one second at either end. Apple readings cover the machine and NVIDIA readings cover the board. Other applications share both. They cannot predict the temperature of another laptop. The [individual runs](live-efficiency.jsonl) include the input and output hashes, word delays, CPU time, GPU work and fixed-schedule results.
+
+#### Identical GPU inputs
+
+The [fixed schedule](benchmarks.md#live-load) feeds both versions the same 16 growing windows. It removes a source of variation in live runs, where faster inference can fit more drafts into the same recording. The times are medians of ten runs of all 16 windows. Each row compares SHA-256 hashes of the projections within the same backend and checkpoint. The Amharic checkpoint exercises a second encoder on the same PCM. This checks numerical parity, with no claim about recognition quality in Amharic.
+
+| Computer and checkpoint | GPU compute per run | Workgroups per run | Matching projections |
+| --- | ---: | ---: | ---: |
+| MacBook Pro M4 Pro · en-ru-uk | 190.55 → 173.38 ms | 959,436 → 713,900 | 16/16 |
+| MacBook Pro M4 Pro · am | 231.18 → 210.17 ms | 1,254,487 → 842,372 | 16/16 |
+| Windows with RTX 4090 · en-ru-uk | 101.81 → 93.72 ms | 959,436 → 713,900 | 16/16 |
+
+The GPU handles incomplete matrix tiles in groups of 16 rows, retaining the original accumulation order. One live Russian window now uploads 118,528 bytes of operator parameters for 463 dispatches, down from 355,584 bytes. The [device check](../tests/live-encoder.mjs) covers a change to earlier samples, a file batch between previews, two consecutive takes and GPU loss during an update.
+
+#### Recognition and recording checks
+
+On the Mac, all 356 clips in the Russian FLEURS development split produced identical segment hashes within each backend, including words, times and score margins. The corpus covers 3,883.56 seconds with 6,501 reference words. Both the previous and new versions made 385 word errors (5.92% WER, 2.15% CER). Each clip supplied an incomplete draft before the remaining samples arrived. This checks final accuracy independently of display timing.
+
+An additional Windows test used 31 Russian and 34 English words synthesized individually with the macOS Milena and Samantha voices. Word endings came from the last audible 5 ms interval of each isolated word. The builds matched the same 61 words and produced identical final results. Across two pairs per language, first appearance improved from 138 to 113 ms on WebGPU and 823 to 780 ms on CPU. Some early readings took longer to settle. WebGPU stable P90 rose from 946 to 1,415 ms on this synthetic input. CPU first appearance P90 rose from 1,806 to 1,840 ms.
+
+The accelerated Web Audio test covered one hour of English input. It produced a 115,200,044-byte WAV and two speakers. Re-uploading the WAV reproduced the timestamped TXT exactly. The separate browser checks use a virtual microphone. No physical microphone or private recording was used.
 
 <a id="word-latency"></a>
 ### Word latency during recording

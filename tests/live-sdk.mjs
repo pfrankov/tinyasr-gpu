@@ -23,7 +23,14 @@ try {
     const verify=(ok,message)=>{if (!ok) throw Error(message);};
     const settings={diarization:true,wordScores:true,dictionary:['тридцать минут | полчаса'],signal:limit};
     const workers=new Map();
+    let speakerDrafts=0;
     window.Worker=class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message',({data})=>{
+          if (data.type==='partial' && data.turns) speakerDrafts++;
+        });
+      }
       postMessage(data,...rest) {
         workers.set(this,data.type||'speech');
         super.postMessage(data,...rest);
@@ -80,6 +87,21 @@ try {
       const file=await asr.transcribe(wav,settings);
       verify(JSON.stringify(done.segments)===JSON.stringify(file.segments),'different final speech, scores or timing');
       verify(JSON.stringify(done.diarization.turns)===JSON.stringify(file.diarization.turns),'different speaker turns');
+      // A UI may show live text but display the speakers only after Stop.
+      const prior=speakerDrafts;
+      verify(prior>0,'missing speaker previews with a listener');
+      const speechOnly=new LiveAudio();
+      const direct=asr.transcribe(speechOnly,{...settings,onPartial() {
+        if (speechOnly.wave) return;
+        speechOnly.write(sample);
+        speechOnly.finish();
+      }});
+      speechOnly.write(sample);
+      const complete=await direct;
+      verify(speakerDrafts===prior,'computed speaker drafts with no listener');
+      const replay=await asr.transcribe(speechOnly.wave,settings);
+      verify(JSON.stringify(complete.diarization.turns)===JSON.stringify(replay.diarization.turns),
+        'omitting speaker drafts changed final turns');
       const cancelled=new AbortController();
       const next=new LiveAudio();
       const aborted=asr.transcribe(next,{...settings,signal:AbortSignal.any([cancelled.signal,limit]),

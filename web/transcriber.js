@@ -311,7 +311,9 @@ export class Transcriber {
             // Unlike the file feature worker this reader belongs only to
             // diarization. Release it immediately if speaker inference fails.
             reader = new Worker(runtime.worker);
-            const {port,close} = file.connect();
+            // Without a listener only complete speaker observations
+            // and the final partial window have a consumer.
+            const {port,close} = file.connect(Boolean(onSpeakerProgress));
             closeVoice = () => { close(); reader.terminate(); };
             reader.postMessage({type:'live-voices', live:port}, [port]);
           }

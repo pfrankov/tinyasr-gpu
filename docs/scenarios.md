@@ -66,12 +66,16 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 ## Microphone recording
 
-For the live view, see the [visual regression scenarios in Russian](live-transcript.ru.md) and the [word latency benchmark](benchmarks.md#word-latency).
+For the live view, see the [regression scenarios in Russian](live-transcript.ru.md), [word latency](benchmarks.md#word-latency) and [processor measurements](benchmarks.md#live-load).
 
 | Action | Expected result |
 | --- | --- |
 | Open the app, focus **Record** and then activate it. Cancel while permission is pending, then allow the late request. | Only activation requests audio access. Cancellation returns to the input controls. A late stream closes without starting a recording or downloading models. |
 | Deny permission, disconnect the input, or stop an empty take. | The page explains the problem in the interface language. Choosing a file and retrying remain available. |
+| Leave a steady fan audible, then speak softly and pause. | The timer advances throughout. Provisional work drops during the steady input. A change in sound wakes the draft, and Pause flushes the unfinished phrase. |
+| Let another microphone block arrive while the current phrase is being recognized. | Accumulated words appear immediately. Only the latest word fades in. Timely updates retain their usual short stagger. |
+| Switch tabs during a conversation, continue for 30 seconds, return and finish. | The hidden view skips new drafts. Complete windows still run. The clock, words and speakers catch up on return. The WAV and final transcript cover the entire conversation. |
+| In the SDK request live speech and diarization without an `onSpeakerProgress` listener. | Speech drafts continue. Speaker grouping runs at the end. Final speaker turns match recognition of the WAV. |
 | Use a fresh profile and delay the WebAssembly response. Grant microphone access for English. | Speech, both speaker models and both search files start downloading during runtime preparation. Each file is requested once. |
 | Start a recording. Speak, pause for a few seconds and resume. Drag a file over the page during capture. | The timer, waveform and text follow the audio. The last phrase can change. The pause adds no samples. The file cannot replace an unfinished take. |
 | Start alone, then let a second person speak. Scroll up and select **Jump to latest**. | A single voice has no labels. Once two voices are detected, a count and speaker names appear during recording. Reading earlier lines suspends automatic scrolling until you return to the end. |

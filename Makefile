@@ -100,6 +100,7 @@ test-web: standalone
 # These checks require a hardware WebGPU adapter and a pinned Russian pack.
 test-gpu: web
 	TINYASR_MODELS_DIR="$${TINYASR_MODELS_DIR:-.cache}" node tests/gpu-flow.mjs
+	node tests/live-encoder.mjs
 	node tests/gpu-batch.mjs
 	node tests/speaker-batch.mjs
 

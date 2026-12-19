@@ -119,7 +119,56 @@ pub struct Plan<T = Op> {
     pub sizes: Vec<usize>,
 }
 
+// Only the local convolutional front end can reuse a prefix. Attention and
+// the token scores are always evaluated on the complete current window.
+#[derive(Default)]
+pub(crate) struct Prefix {
+    pub frames: Vec<f32>,
+    pub embedded: Vec<f32>, // CPU only. WebGPU keeps these in the device arena.
+}
+
+impl Prefix {
+    pub fn reusable(&self, features: &[f32]) -> usize {
+        // The FFT reflects at the right edge, so compare actual input bits
+        // even when two windows start at the same sample.
+        let common = features
+            .iter()
+            .zip(&self.frames)
+            .take_while(|(a, b)| a.to_bits() == b.to_bits())
+            .count()
+            / crate::fbank::BINS;
+        // Three convolutions read 2i..=2i+8 and ConvNeXt includes up to
+        // three rows on either side. Row i is unchanged if 2i+14 < common.
+        common.saturating_sub(13) / 2
+    }
+}
+
+pub(crate) struct Front<'a> {
+    pub steps: std::borrow::Cow<'a, [Step]>,
+    pub offset: usize,
+    pub keep: usize,
+    pub overlap: usize,
+}
+
 impl Plan {
+    pub fn front(&self, keep: usize) -> Front<'_> {
+        // Recompute three rows of left context, discarding them before
+        // joining the fresh embeddings to those already available.
+        let skip = keep.saturating_sub(3);
+        let steps = if skip == 0 {
+            std::borrow::Cow::Borrowed(&self.steps[..self.front_end])
+        } else {
+            let frames = self.steps[0].x.rows - 2 * skip;
+            std::borrow::Cow::Owned(self.specialize(frames, self.front_end).steps)
+        };
+        Front {
+            steps,
+            offset: 2 * skip * crate::fbank::BINS,
+            keep,
+            overlap: keep - skip,
+        }
+    }
+
     pub fn new(index: &Index, frames: usize) -> Self {
         let input = Tensor {
             id: 0,
@@ -153,7 +202,11 @@ impl Plan {
     // Replay the shape changes for this window using the preallocated slots.
     // A reshape can fold adjacent frames, but never changes their storage.
     pub fn window(&self, frames: usize) -> Self {
-        let mut steps = self.steps.clone();
+        self.specialize(frames, self.steps.len())
+    }
+
+    fn specialize(&self, frames: usize, count: usize) -> Self {
+        let mut steps = self.steps[..count].to_vec();
         let mut live = vec![Tensor::default(); self.sizes.len()];
         let mut sizes = vec![0; live.len()];
         live[0] = Tensor {
@@ -557,7 +610,7 @@ fn specialize_all_lengths() {
         // Both architectures must give the exact file projection when the
         // microphone window grows, is cut back, or no longer shares a prefix.
         let bank = crate::fbank::Fbank::new();
-        let mut cache = crate::cpu::Prefix::default();
+        let mut cache = Prefix::default();
         let mut pcm: Vec<_> = (0..crate::audio::WINDOW)
             .map(|i| (i as f32 * 0.031).sin() * 0.25)
             .collect();

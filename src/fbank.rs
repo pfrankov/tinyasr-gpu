@@ -32,6 +32,30 @@ pub struct Fbank {
     tw: Vec<(f32, f32)>,
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+#[derive(Default)]
+pub(crate) struct FrameCache {
+    pcm: Vec<f32>,
+    frames: Vec<f32>,
+}
+
+#[cfg(any(target_arch = "wasm32", test))]
+impl FrameCache {
+    pub fn update(&mut self, bank: &Fbank, pcm: Vec<f32>) -> &[f32] {
+        let common = pcm
+            .iter()
+            .zip(&self.pcm)
+            .take_while(|(x, y)| x.to_bits() == y.to_bits())
+            .count();
+        // Frame i ends at i*SHIFT + (LEN+SHIFT)/2. Reflected samples
+        // change as a window grows, so keep only fully covered frames.
+        let keep = common.saturating_sub((LEN - SHIFT) / 2) / SHIFT;
+        self.pcm = pcm;
+        bank.fill(&self.pcm, keep, &mut self.frames);
+        &self.frames
+    }
+}
+
 fn mel_scale(f: f64) -> f64 {
     1127.0 * (1.0 + f / 700.0).ln()
 }
@@ -140,11 +164,19 @@ impl Fbank {
     }
 
     pub fn features(&self, x: &[f32]) -> Vec<f32> {
-        let mut out = vec![0.0; Self::num_frames(x.len()) * BINS];
-        for (group, rows) in out.as_chunks_mut::<BINS>().0.chunks_mut(4).enumerate() {
-            self.four_frames(x, group * 4, rows);
-        }
+        let mut out = Vec::new();
+        self.fill(x, 0, &mut out);
         out
+    }
+
+    fn fill(&self, x: &[f32], keep: usize, out: &mut Vec<f32>) {
+        out.resize(Self::num_frames(x.len()) * BINS, 0.);
+        for (group, rows) in out.as_chunks_mut::<BINS>().0[keep..]
+            .chunks_mut(4)
+            .enumerate()
+        {
+            self.four_frames(x, keep + group * 4, rows);
+        }
     }
 
     // Only bins 0 through Nyquist have consumers. Combining the first
@@ -199,6 +231,26 @@ impl Fbank {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_features_match_complete_frames_at_both_edges() {
+        let bank = Fbank::new();
+        let mut input: Vec<_> = (0..24000).map(|i| (i as f32 * 0.02).cos()).collect();
+        let mut cache = FrameCache::default();
+        for n in [
+            2560, 2799, 2800, 2801, 4097, 14080, 21014, 21014, 21013, 4101, 24000,
+        ] {
+            input[n / 2] += 0.0125;
+            let exact = bank.features(&input[..n]);
+            let live = cache.update(&bank, input[..n].to_vec());
+            assert_eq!(live.len(), exact.len());
+            assert!(
+                live.iter()
+                    .zip(exact)
+                    .all(|(x, y)| x.to_bits() == y.to_bits())
+            );
+        }
+    }
 
     #[test]
     fn real_fft_preserves_all_used_bins_including_nyquist() {

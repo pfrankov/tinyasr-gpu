@@ -1,16 +1,8 @@
 use crate::{
-    graph::{Act, Op, Plan, Step},
+    graph::{Act, Op, Plan, Prefix, Step},
     weights::{POS_CENTER, Weights, softmax},
 };
 use wide::f32x4;
-
-// Only the local convolutional front end is reusable. Every attention
-// layer still sees the entire phrase on every pass.
-#[derive(Default)]
-pub(crate) struct Prefix {
-    frames: Vec<f32>,
-    embedded: Vec<f32>,
-}
 
 impl Prefix {
     fn extend(
@@ -20,37 +12,21 @@ impl Prefix {
         features: Vec<f32>,
         slots: &mut [Vec<f32>],
     ) {
-        use crate::fbank::BINS;
-        // A growing or shortened window can change the reflected samples
-        // in its last filter-bank frames. Check the actual values.
-        let common = features
-            .iter()
-            .zip(&self.frames)
-            .take_while(|(a, b)| a.to_bits() == b.to_bits())
-            .count()
-            / BINS;
-        // Three convolutions at total stride 2 read frames 2i..=2i+8.
-        // ConvNeXt reads three neighboring rows on each side, so an output
-        // row is immutable when 2i+14 < common. Include left context when
-        // recomputing the suffix and discard those overlapping rows below.
-        let keep = common.saturating_sub(13) / 2;
-        let skip = keep.saturating_sub(3);
-        self.frames = features;
-        let offset = 2 * skip * BINS;
-        let tail;
-        let front = if skip > 0 {
-            tail = plan.window((self.frames.len() - offset) / BINS);
-            &tail
+        // After a GPU loss the device prefix has no CPU counterpart.
+        let keep = if self.embedded.is_empty() {
+            0
         } else {
-            plan
+            self.reusable(&features)
         };
-        slots[0].extend_from_slice(&self.frames[offset..]);
-        run(&front.steps[..plan.front_end], slots, weights);
+        let front = plan.front(keep);
+        self.frames = features;
+        slots[0].extend_from_slice(&self.frames[front.offset..]);
+        run(&front.steps, slots, weights);
         let link = plan.steps[plan.front_end - 1].out;
         let part = &mut slots[link.id];
-        self.embedded.truncate(keep * link.cols);
+        self.embedded.truncate(front.keep * link.cols);
         self.embedded
-            .extend_from_slice(&part[(keep - skip) * link.cols..]);
+            .extend_from_slice(&part[front.overlap * link.cols..]);
         debug_assert_eq!(self.embedded.len(), link.len());
         part.clone_from(&self.embedded);
     }

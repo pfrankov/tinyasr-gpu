@@ -1,15 +1,15 @@
 import {clock} from './export.js';
 import {strings} from './i18n.js';
 import {maxWaveSamples, waveRate} from './soundtrack.js';
-import {LiveAudio} from './live-audio.js';
+import {LiveAudio,micBlock} from './live-audio.js';
 
 // This function is a self-contained AudioWorklet module. A data URL also
 // works from the standalone file, with no additional request or object URL.
-function installCapture() {
+function installCapture(size) {
   registerProcessor('capture',class extends AudioWorkletProcessor {
     constructor() {
       super();
-      this.block=new Float32Array(2048);
+      this.block=new Float32Array(size);
       this.used=0;
       this.port.onmessage=({data})=>{
         this.paused=data==='pause';
@@ -17,7 +17,7 @@ function installCapture() {
         if (this.used) this.port.postMessage(this.block.subarray(0,this.used),[this.block.buffer]);
         if (this.paused) {
           this.used=0;
-          this.block=new Float32Array(2048);
+          this.block=new Float32Array(size);
           this.port.postMessage('paused');
         } else {
           this.done=true;
@@ -34,7 +34,7 @@ function installCapture() {
         this.block[this.used++]=samples[i];
         if (this.used===this.block.length) {
           this.port.postMessage(this.block,[this.block.buffer]);
-          this.block=new Float32Array(2048);
+          this.block=new Float32Array(size);
           this.used=0;
         }
       }
@@ -57,6 +57,10 @@ async function capture({signal, onReady, onLevel}) {
   const context=new AudioContext({sampleRate:waveRate});
   let stream,track,source,worklet,finished=false,closing=false,watchdog,warning;
   const audio=new LiveAudio();
+  const visibility=()=>{
+    audio.previewEnabled=!document.hidden;
+    if (audio.previewEnabled && audio.length) onLevel(audio.length/waveRate);
+  };
   const {promise,resolve,reject}=Promise.withResolvers();
   const cancel=()=>{
     stopTracks(stream);
@@ -78,7 +82,7 @@ async function capture({signal, onReady, onLevel}) {
       if (finished || signal.aborted) stopTracks(input);
       else stream=input;
     });
-    const url='data:text/javascript,'+encodeURIComponent('('+installCapture.toString()+')()');
+    const url='data:text/javascript,'+encodeURIComponent('('+installCapture.toString()+')('+micBlock+')');
     const setup=Promise.all([permission,context.resume(),context.audioWorklet.addModule(url)]);
     await Promise.race([setup,promise]);
     signal.throwIfAborted();
@@ -98,9 +102,10 @@ async function capture({signal, onReady, onLevel}) {
         warning=strings.recordingLimit;
         return resolve();
       }
-      let peak=0;
-      for (const sample of data) peak=Math.max(peak,Math.abs(sample));
       audio.write(data);
+      if (!audio.previewEnabled) return;
+      let peak=0;
+      for (let i=0;i<data.length;i++) peak=Math.max(peak,Math.abs(data[i]));
       onLevel(audio.length/waveRate,peak);
     };
     const interrupt=()=>{
@@ -125,6 +130,8 @@ async function capture({signal, onReady, onLevel}) {
       resolve();
     };
     source.connect(worklet);
+    document.addEventListener('visibilitychange',visibility);
+    visibility();
     onReady({audio,finish,pause(paused) {
       if (closing) return;
       if (!paused && track.muted) return interrupt();
@@ -137,6 +144,7 @@ async function capture({signal, onReady, onLevel}) {
     return {wave:audio.finish(),warning};
   } finally {
     finished=true;
+    document.removeEventListener('visibilitychange',visibility);
     clearTimeout(watchdog);
     signal.removeEventListener('abort',cancel);
     context.onstatechange=null;
@@ -185,13 +193,17 @@ export async function recordVoice(signal,languageName,onStart) {
   $('choose').classList.add('capturing');
   $('cancelRecording').focus({preventScroll:true});
   let started,settle;
+  const meter=$('recordWave');
   const peaks=Array(40).fill(0);
   function onLevel(seconds,peak) {
     const time=clock(seconds);
     if (time!==$('recordTime').textContent) $('recordTime').textContent=time;
+    if (peak===undefined) return;
+    const height=Math.min(25,Math.round(32*Math.sqrt(peak)));
+    if (meter.hasAttribute('d') && peaks.every(h=>h===height)) return;
     peaks.shift();
-    peaks.push(Math.min(25,Math.round(32*Math.sqrt(peak))));
-    $('recordWave').setAttribute('d',peaks.map((h,i)=>'M'+(3+i*6)+' '+(28-h)+'v'+(2*h+.1)).join(''));
+    peaks.push(height);
+    meter.setAttribute('d',peaks.map((h,i)=>'M'+(3+i*6)+' '+(28-h)+'v'+(2*h+.1)).join(''));
   }
   try {
     const {wave,warning}=await capture({signal,onLevel,onReady(controls){
@@ -241,7 +253,7 @@ export async function recordVoice(signal,languageName,onStart) {
     finish.onclick=pause.onclick=null;
     $('recorder').hidden=true;
     $('choose').classList.remove('capturing');
-    $('recordWave').removeAttribute('d');
+    meter.removeAttribute('d');
     $('recordStatus').textContent='';
   }
 }

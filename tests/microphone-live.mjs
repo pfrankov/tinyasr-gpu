@@ -14,6 +14,7 @@ const live=process.argv.includes('--public');
 const standalone=process.argv.includes('--standalone');
 const cold=process.argv.includes('--cold');
 const long=process.argv.includes('--long');
+const background=process.argv.includes('--background');
 const dir=await mkdtemp(join(tmpdir(),'tinyasr-live-'));
 const input=join(dir,'conversation.wav');
 let browser,site;
@@ -92,6 +93,26 @@ try {
   if (!cold) {
     assert.match(await el('liveText').innerText(),/wonderful night/i);
     assert.ok(await el('liveSpeakerCount').isHidden());
+  }
+  if (background) {
+    // Simulate visibility only. The real microphone worklet continues to
+    // receive the second reader while the recording view is not visible.
+    const hide=await p.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+      return performance.now();
+    });
+    const waitHidden=ms=>p.waitForFunction(t=>performance.now()>=t,hide+ms);
+    await waitHidden(1200); // let the in-flight observation finish
+    const previous=await el('liveText').textContent();
+    await waitHidden(6500);
+    assert.equal(await el('liveText').textContent(),previous,'background drafts continued');
+    await p.evaluate(()=>{
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await el('liveText').filter({hasText:/utterly alone/i}).waitFor({timeout:4000});
+    await el('liveSpeakerCount').filter({hasText:'2 speakers'}).waitFor({timeout:4000});
   }
   await until(21);
   await el('liveSpeakerCount').filter({hasText:'2 speakers'}).waitFor({timeout:cold?60000:6000});

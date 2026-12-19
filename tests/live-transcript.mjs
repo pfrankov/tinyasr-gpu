@@ -223,6 +223,26 @@ export async function checkLiveTranscript(browser,url) {
       assert.equal(liveWords.after,'','a late word came back after cancellation');
       assert.equal(liveWords.sentence,'Готово.','a silent pause lost the sentence ending');
       assert.equal(liveWords.silence,'','stale words survived the last empty hypothesis');
+      const backlog=await page.evaluate(async()=>{
+        const {liveTranscript}=await import('./live-transcript.js');
+        const stop=new AbortController();
+        const text='Уже можно читать этот ответ';
+        const words=Array.from(text.matchAll(/\S+/gu),(m,i)=>({
+          from:m.index,to:m.index+m[0].length,start:i*.4,end:i*.4+.35
+        }));
+        const asr={transcribe(_,cb) {
+          cb.onPartial([{start:0,end:2,text,words}]);
+          return new Promise(()=>{});
+        }};
+        liveTranscript(asr,{length:3*16000},{signal:stop.signal});
+        await new Promise(requestAnimationFrame);
+        const body=document.querySelector('#liveText bdi');
+        const state=[body.textContent,...Array.from(body.querySelectorAll('.live-word'),e=>e.textContent)];
+        stop.abort();
+        return state;
+      });
+      assert.deepEqual(backlog,['Уже можно читать этот ответ','ответ'],
+        'waiting words should be immediately readable when the mic is ahead');
       await page.emulateMedia({reducedMotion:'reduce'});
       const quiet=await page.evaluate(async()=>{
         const {liveTranscript}=await import('./live-transcript.js');

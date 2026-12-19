@@ -372,8 +372,9 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     }
     let setup = 0;
     if (live) {
-      const extractor=FeatureExtractor.create();
+      const extractor=FeatureExtractor.create(previews);
       engine.set_live(previews);
+      decoder.set_live(previews);
       try {
         await liveSpeech(live,{
           cut:pcm=>FeatureExtractor.cut(pcm,language),
@@ -391,6 +392,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         });
       } finally {
         engine.set_live(false);
+        decoder.set_live(false);
         extractor.free();
       }
     } else if (engine.backend !== 'CPU' && (long || beam === 4)) {

@@ -110,6 +110,16 @@ export async function checkMicrophone(browser,url) {
   assert.deepEqual(requests,[]);
   await start();
   await p.evaluate(()=>grant());
+  await p.evaluate(()=>{
+    const wave=document.getElementById('recordWave');
+    let last;
+    window.duplicateDraws=0;
+    new MutationObserver(()=>{
+      const path=wave.getAttribute('d');
+      if (path===last) window.duplicateDraws++;
+      last=path;
+    }).observe(wave,{attributes:true,attributeFilter:['d']});
+  });
   await el('finishRecording').waitFor();
   assert.ok(await el('language').isDisabled() && await el('backend').isDisabled());
   await el('recordTime').filter({hasText:'00:01'}).waitFor();
@@ -129,6 +139,25 @@ export async function checkMicrophone(browser,url) {
   await el('pauseRecording').click();
   assert.equal(await p.evaluate(()=>prompts.at(-1).track.enabled),true);
   await el('recordTime').filter({hasText:'00:02'}).waitFor();
+  // Only the display goes idle when leaving the tab. Use the audio
+  // clock so a stalled or paused recorder cannot satisfy the assertion.
+  const background=await p.evaluate(()=>{
+    Object.defineProperty(document,'hidden',{value:true,configurable:true});
+    document.dispatchEvent(new Event('visibilitychange'));
+    return {time:document.getElementById('recordTime').textContent,
+      until:prompts.at(-1).device.currentTime+1.3};
+  });
+  await p.waitForFunction(t=>prompts.at(-1).device.currentTime>=t,background.until);
+  assert.equal(await el('recordTime').textContent(),background.time);
+  await p.evaluate(()=>{
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  assert.notEqual(await el('recordTime').textContent(),background.time,'hidden audio was lost');
+  assert.equal(await p.evaluate(()=>prompts.at(-1).track.enabled),true);
+  // After the 40 bars fill with the same tone, only the clock should change.
+  await el('recordTime').filter({hasText:'00:10'}).waitFor();
+  assert.equal(await p.evaluate(()=>duplicateDraws),0,'redrew an identical microphone meter');
   await p.setViewportSize({width:670,height:355});
   for(const id of ['finishRecording','recordTime','pauseRecording','cancelRecording']) {
     const {y,height}=await el(id).boundingBox();

@@ -6,11 +6,20 @@ import {createHash} from 'node:crypto';
 import {chromium} from 'playwright';
 import {serve} from './serve.mjs';
 import {spec,stubAppModels} from '../tests/pinned.mjs';
+import {extraInputs,installMeter} from './live-load.mjs';
 
-const [backend='webgpu',runs='1']=process.argv.slice(2);
-if (!['webgpu','cpu'].includes(backend) || !/^[1-5]$/.test(runs)) {
-  throw Error('Usage: node scripts/benchmark-live-words.mjs webgpu|cpu [1..5]');
+const [backend='webgpu',runs='1',mode]=process.argv.slice(2);
+const {LIVE_CASE,LIVE_PAIR}=process.env;
+const firstPair=LIVE_PAIR===undefined ? 1 : Number(LIVE_PAIR);
+const lastPair=LIVE_PAIR===undefined ? Number(runs) : firstPair;
+const sustained=mode==='--sustained';
+const profile=mode==='--load'||sustained;
+const gpuTiming=mode==='--load' && backend==='webgpu';
+if (!['webgpu','cpu'].includes(backend) || !/^[1-5]$/.test(runs) || (mode && !profile)) {
+  throw Error('Usage: node scripts/benchmark-live-words.mjs webgpu|cpu [1..5] [--load|--sustained]');
 }
+if (!Number.isInteger(firstPair) || firstPair<1 || firstPair>Number(runs))
+  throw Error('LIVE_PAIR must identify a pair in the requested run count');
 const clips=[
   {language:'ru',parts:[
     {file:'tests/fixtures/ru.wav',ms:5400,
@@ -85,10 +94,10 @@ function decode({file,ms,start=0}) {
   return pcm;
 }
 
-async function run(page,{language,pcm},url) {
+async function run(page,{language,pcm,background},url) {
   await stubAppModels(page,spec(language));
   await page.goto(url);
-  return page.evaluate(async({backend,language,encoded})=>{
+  return page.evaluate(async({backend,language,encoded,profile,background,gpuTiming})=>{
     const {Transcriber,LiveAudio}=await import('./transcriber.js');
     const {liveTranscript}=await import('./live-transcript.js');
     const el=id=>document.getElementById(id);
@@ -126,13 +135,28 @@ async function run(page,{language,pcm},url) {
     try {
       const upload=await asr.transcribe(control.finish(),options);
       if(!upload.diarization) throw Error('Missing speaker reference');
+      if (upload.diarization.backend.toLowerCase()!==backend) throw Error('Unexpected reference speaker backend');
       el('choose').classList.add('capturing');
       el('recorder').hidden=el('recordMeter').hidden=el('finishRecording').hidden=false;
       await document.fonts.ready;
-      observer.observe(root,{childList:true,subtree:true,characterData:true});
+      if (!profile) observer.observe(root,{childList:true,subtree:true,characterData:true});
       const audio=new LiveAudio();
+      // The older build keeps computing drafts when hidden and ignores
+      // this flag. Both pages stay foregrounded to isolate the policy.
+      if (background) audio.previewEnabled=false;
+      let drafts=0,voiceUpdates=0;
+      const source=profile ? {transcribe(file,opts){
+        return asr.transcribe(file,{...opts,
+          onPartial(parts) { drafts++;opts.onPartial(parts); },
+          onSpeakerProgress(event) {
+            if(event.type==='analyzing') voiceUpdates++;
+            opts.onSpeakerProgress(event);
+          }
+        });
+      }} : asr;
+      if (profile) await window.measureCPU();
       start=performance.now();
-      const live=liveTranscript(asr,audio,{...options,signal:abort.signal},()=>false);
+      const live=liveTranscript(source,audio,{...options,signal:abort.signal},()=>false);
       let late=0;
       for(let i=0;i<pcm.length;i+=2048) {
         const end=Math.min(i+2048,pcm.length);
@@ -148,9 +172,13 @@ async function run(page,{language,pcm},url) {
       await live.settle();
       const result=await live.finish(wav,{onAudio(){},onWaveform(){},onProgress(){},onSpeakerProgress(){},onLiveTurns(){}});
       const done=now();
+      const load=profile ? {...await window.measureCPU(),drafts,voiceUpdates,
+        startedAtMs:Math.round(performance.timeOrigin+start),wallMs:done} : {};
+      if(gpuTiming) Object.assign(load,await window.measureGPU(performance.timeOrigin+start));
+      if(result.diarization?.backend.toLowerCase()!==backend) throw Error('Unexpected live speaker backend');
       if(exact(result)!==exact(upload)) throw Error('Live and file results differ');
-      if(!frames.length) throw Error('No live frames');
-      return {frames,changes,done,stopMs:done-stop,late,engine:result.backend,
+      if(!profile && !frames.length) throw Error('No live frames');
+      return {frames,changes,done,stopMs:done-stop,late,load,engine:result.backend,
         computeMs:Math.round(result.computeMs),final:result.text,output:exact(result)};
     } finally {
       observer.disconnect();
@@ -158,21 +186,32 @@ async function run(page,{language,pcm},url) {
       abort.abort();
       asr.close();
     }
-  },{backend,language,encoded:pcm.toString('base64')});
+  },{backend,language,profile,background,gpuTiming,encoded:pcm.toString('base64')});
 }
 
 const sites=[];
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
 try {
   const {BASELINE_DIR,CANDIDATE_DIR='dist'}=process.env;
-  if (BASELINE_DIR) sites.push({version:'before',...await serve(0,{directory:BASELINE_DIR})});
-  sites.push({version:'after',...await serve(0,{directory:CANDIDATE_DIR})});
-  for(const clip of clips){
-    clip.pcm=Buffer.concat(clip.parts.map(decode));
+  const session=profile ? await browser.newBrowserCDPSession() : null;
+  if (BASELINE_DIR) sites.push({version:'before',directory:BASELINE_DIR,...await serve(0,{directory:BASELINE_DIR})});
+  sites.push({version:'after',directory:CANDIDATE_DIR,...await serve(0,{directory:CANDIDATE_DIR})});
+  for(const clip of clips) clip.pcm=Buffer.concat(clip.parts.map(decode));
+  if(sustained) {
+    // Leave GPU command recording untouched for external power sampling.
+    const meeting=extraInputs(clips[1].pcm).find(clip=>clip.name==='pauses');
+    clips.splice(0,clips.length,{name:'meeting',language:'en',pcm:Buffer.concat(Array(3).fill(meeting.pcm))});
+  } else if(profile) clips.push(...extraInputs(clips[1].pcm));
+  // A competing workload can interrupt one measurement. Re-run the
+  // entire pair in its original order, including a new warm-up for both.
+  const selected=LIVE_CASE===undefined?clips:clips.filter(c=>(c.name??'speech-'+c.language)===LIVE_CASE);
+  if (!selected.length) throw Error('Unknown LIVE_CASE for this benchmark');
+  for(const clip of selected){
     let expected;
-    for(let pair=1;pair<=Number(runs);pair++) for (const site of pair%2?sites:[...sites].reverse()) {
+    for(let pair=firstPair;pair<=lastPair;pair++) for (const site of pair%2?sites:[...sites].reverse()) {
       const page=await browser.newPage({locale:clip.language,viewport:{width:1280,height:800},reducedMotion:'no-preference'});
       try {
+        if(profile) await installMeter(page,session,site,gpuTiming);
         const d=await run(page,clip,site.url);
         const output=hash(d.output);
         expected??=output;
@@ -180,7 +219,8 @@ try {
         assert.equal(d.engine.toLowerCase(),backend);
         console.log(JSON.stringify({pair,version:site.version,browser:browser.version(),backend,language:clip.language,
           input:hash(clip.pcm),durationMs:clip.pcm.length/32,
-          ...measure(clip,d),stopMs:d.stopMs,computeMs:d.computeMs,maxInputLatenessMs:d.late,output}));
+          ...(profile?{scenario:clip.name??'speech',...d.load}:measure(clip,d)),
+          stopMs:d.stopMs,computeMs:d.computeMs,maxInputLatenessMs:d.late,output}));
       } finally {await page.close();}
     }
   }

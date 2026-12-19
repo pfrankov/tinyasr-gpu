@@ -161,13 +161,24 @@ impl Encoder {
     async fn encode(
         &mut self,
         features: Vec<f32>,
-        prefix: Option<&mut cpu::Prefix>,
+        prefix: Option<&mut graph::Prefix>,
     ) -> Result<Vec<f32>, String> {
         let plan = self.template.window(features.len() / fbank::BINS);
         #[cfg(feature = "gpu")]
+        let mut prefix = prefix;
+        #[cfg(feature = "gpu")]
         if let Some(gpu) = self.gpu.as_mut() {
-            let run = gpu::bounded(gpu.encode(&plan, &features)).await;
+            let keep = prefix.as_mut().map(|p| {
+                let rows = p.reusable(&features);
+                // Only a completed pass leaves valid device activations.
+                p.frames.clear();
+                rows
+            });
+            let run = gpu::bounded(gpu.encode(&plan, &features, keep)).await;
             if let Some(ep) = self.gpu_result(run)? {
+                if let Some(prefix) = prefix {
+                    prefix.frames = features;
+                }
                 return Ok(ep);
             }
         }

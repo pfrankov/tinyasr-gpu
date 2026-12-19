@@ -84,6 +84,7 @@ Build with `npm run standalone`. Install FFmpeg to generate the input. The app i
 ```sh
 export CHROME_CHANNEL=chrome
 REQUIRE_WEBGPU=1 node tests/microphone-live.mjs
+REQUIRE_WEBGPU=1 node tests/microphone-live.mjs --background
 CPU=1 node tests/microphone-live.mjs
 node tests/microphone-live.mjs --standalone
 node tests/microphone-live.mjs --long
@@ -91,6 +92,8 @@ node tests/microphone-live.mjs --public --cold
 ```
 
 Default runs download the weights before recording. `--cold` starts with an empty cache. Local runs use the pinned test responses. `--public` visits GitHub Pages with real downloads in a fresh profile. `--long` loops the conversation for five minutes and takes the page offline at 26 seconds.
+
+With `--background` the runner changes the document visibility signal while the second reader starts speaking. It checks that the live view stops refreshing, then shows the missing words and both labels when visible. The microphone, model workers and WAV export stay active. This simulates a visibility change without suspending the browser process.
 
 For a continuous hour, run `node tests/microphone-hour.mjs --realtime`. This uses the full English example, switches to offline mode after ten seconds and logs the recording clock, visible speaker count, last paragraph start and active worker count at checkpoints. The second reader starts around 28:18. The test compares TXT including speaker labels with a fresh upload of the WAV. Omitting `--realtime` feeds the same hour through an accelerated Web Audio clock. Use this shorter check for buffer size and exact sample coverage.
 
@@ -114,6 +117,64 @@ To reproduce the [comparison](verification.md#word-latency), set `BASELINE_DIR` 
 - `firstMs` measures the delay from the marked end to the first frame in which the correct word reaches 50% opacity. `stableMs` starts at the same boundary and ends when the word stays correct through the final result. Early predictions count as zero delay. Scores cover words shared by the reference and final transcript. A word seen only at completion uses the completion time.
 - Pool individual word delays for the median and 90th percentile. Divide the sum of `singles` by the sum of `updates` to measure how often the draft gains exactly one word. This counts text changes before the fade. Revisions that keep or reduce the word count are excluded.
 - `computeMs` includes provisional ASR passes. `stopMs` measures time from end of input to the final speech and speaker results. Check `maxInputLatenessMs` for delays feeding the audio. Each run compares all segments, word scores, timing and speaker turns against a separate WAV transcription. `input` and `output` contain SHA-256 digests of the PCM and result.
+
+<a id="live-load"></a>
+### CPU and GPU work during recording
+
+Use the same prerequisites as for [word latency](#word-latency). To reproduce the [resource comparison](verification.md#live-efficiency), build [1e036ee](https://github.com/pfrankov/tinyasr-gpu/commit/1e036eeb5b18384f4a4de6045e2dcbf9efca5d70) in a separate checkout and point `BASELINE_DIR` at its `dist`. Omit that variable for a single build. Run the commands sequentially.
+
+```sh
+export CHROME_CHANNEL=chrome
+export BASELINE_DIR=/path/to/previous/dist
+node scripts/benchmark-live-words.mjs webgpu 3 --load > load-webgpu.jsonl
+node scripts/benchmark-live-words.mjs cpu 3 --load > load-cpu.jsonl
+node scripts/benchmark-live-encoder.mjs ru 10 > fixed-webgpu.jsonl
+node tests/live-encoder.mjs webgpu ru
+node tests/live-encoder.mjs cpu ru
+```
+
+Each load run starts with a fresh page and a WAV transcription to warm the models. The timed interval covers the first request for live transcription through the last speaker and speech results, including pauses and time after Stop. PCM arrives in real time. The harness bypasses the physical microphone and audio driver. The recording view is active. Run the word timing test separately, without the [profiling hooks](../scripts/live-load.mjs).
+
+On the M4 Pro we also sampled the CPU counters macOS reports for the same Chrome processes. To include them in the load runs, build the [optional helper](../scripts/live-counters.c) and set the variable before running the two `--load` commands.
+
+```sh
+mkdir -p target
+clang -O2 scripts/live-counters.c -o target/live-counters
+export TINYASR_MAC_COUNTERS=1
+```
+
+The helper takes two snapshots with `proc_pid_rusage`. Subtracting them gives retired `instructions`, CPU `cycles` and the change in the system's process energy counter `energyNJ`. These counts help interpret changes in CPU time when clock rates vary. They do not measure the power drawn by the whole computer or isolate the energy used by the graphics chip.
+
+For a longer power check, use `node scripts/benchmark-live-words.mjs webgpu 2 --sustained > meeting.jsonl`. Each take repeats the 32-second conversation with pauses three times. Two pairs run in the order before, after, after, before. The runner verifies the same WAV output and collects browser CPU time. It leaves GPU command recording untouched so a separate sampler can observe the application.
+
+On Apple silicon, start [macmon](https://github.com/vladkens/macmon#json-output) in a separate terminal just before the sustained run. For example, `macmon pipe -i 500 -s 1000 > sensors.jsonl` captures 500 seconds. Compare the sensor timestamps with `startedAtMs` and `startedAtMs + durationMs` in Unix milliseconds. Omit the first and last second of each recording to exclude samples straddling the boundaries. Average each signal over the remaining samples, then average the two takes per build. Other applications, clock frequencies and thermal conditions affect these whole-machine readings. Record the machine and browser version with the results.
+
+On Windows with an NVIDIA GPU, start [NVIDIA System Management Interface](https://docs.nvidia.com/deploy/nvidia-smi/index.html) in a second terminal. Stop it with Ctrl+C when the benchmark exits. Convert the local timestamps to Unix milliseconds before applying the same averaging method. The power reading covers the graphics board, including other GPU clients.
+
+```powershell
+nvidia-smi --query-gpu=timestamp,power.draw,clocks.current.graphics,utilization.gpu,temperature.gpu --format=csv,noheader,nounits -lms 500 > board.csv
+```
+
+| Input | What it measures |
+| --- | --- |
+| `speech` | The same Russian and English inputs as the word timing test. |
+| `room` | 16 s of deterministic quiet noise with a 100 Hz and a 173 Hz tone. |
+| `pauses` | Both English readers with 6 s of noise between them and 10 s at the end. |
+| `background` | 32 s of English speech, with the SDK's `previewEnabled` set to false. The earlier build ignores that property and continues drafting. This compares scheduling policies. Chrome itself stays visible. |
+
+If another workload interrupts a comparison, discard both takes in that pair. Set `LIVE_CASE` to `speech-ru`, `speech-en`, `room`, `pauses`, `background` or `meeting` and `LIVE_PAIR` to the original pair number. For example, `LIVE_CASE=pauses LIVE_PAIR=2 node scripts/benchmark-live-words.mjs webgpu 3 --load` runs the second pair in reverse order, with both warm-ups. Keep the same `BASELINE_DIR` and `CANDIDATE_DIR`.
+
+For each backend, compare matching `input` digests in alternating order and verify identical `output` digests. Sum times over equal amounts of audio. Divide total time by the number of runs for cost per recording. Divide it by total recorded time for cost per second.
+
+- `cpuMs` sums the change in CPU time across processes in the isolated Chrome instance, including the renderer, browser, utility processes and GPU process. Multiple threads can run at once. This includes the overhead of the timing hooks in profiled runs.
+- WebGPU needs the adapter's `timestamp-query` feature. `gpuMs` sums the measured durations of compute passes on the speech and speaker devices. `devices` gives each worker's breakdown, including passes rounded to zero. `groups` counts dispatched workgroups. Workgroups vary in cost, and passes can overlap. Neither metric covers graphics rendering or data transfers.
+- `drafts` counts speech previews. `voiceUpdates` counts analyzed batches, including complete observations. A faster model may fit more previews into a second. Keep the timing and output checks alongside the resource numbers. These counters cannot tell you the temperature or power draw of the laptop.
+
+The [fixed schedule](../scripts/benchmark-live-encoder.mjs) isolates GPU encoder work. It requires both builds. Each sees the same 16 growing windows from 160 ms to 16 s, starting 17,600 samples into the repeated [Russian fixture](../tests/fixtures/ru.wav). Warm-up checks a SHA-256 digest of every projection against the other build. The timed pairs alternate order, clear the live cache between takes and read the timestamp queries once at the end. Take the median of the `gpuMs` array. This measurement excludes the decoder, speaker grouping, display, microphone clock and transfers.
+
+The [encoder check](../tests/live-encoder.mjs) also compares full and cached projections bit for bit, along with tokens, timestamps and score margins. It includes a shortened window, modified samples, two consecutive takes and a WebGPU file batch between live passes. It checks the parameter upload size and forces device loss during a live pass in Auto. The retry and following projection must match fresh CPU results.
+
+Both encoder commands read the pinned `.tzf.gz` archive from `TINYASR_MODELS_DIR` (default `.cache`). Use `am` instead of `ru` to exercise the Zapformer architecture.
 
 <a id="reading-latency"></a>
 ## Time to readable text

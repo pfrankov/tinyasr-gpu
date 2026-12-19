@@ -120,6 +120,9 @@ export function prepareModel(language:string, options?:RequestOptions<ModelProgr
 export function forgetModel(language:string): Promise<void>;
 /** Append-only mono 16 kHz source. Pass it to transcribe() before writing. */
 export class LiveAudio {
+  /** Disable speculative speech and speaker updates while the reader is hidden.
+   * Recording, confirmed windows and the final result continue. Defaults to true. */
+  previewEnabled: boolean;
   /** Number of accepted samples, excluding pauses. */
   readonly length: number;
   /** The PCM16 recording after finish(). */

@@ -34,7 +34,7 @@ try {
     window.run = async version => {
       const live = new LiveAudio(), { port, close } = live.connect();
       const sent = [], drafts = [], pieces = [];
-      const extractor = FeatureExtractor.create();
+      const extractor = FeatureExtractor.create(true);
       let cuts = 0, bytes = 0, cutMs = 0;
       // Supply the next 512 ms on demand and flush to fix the input schedule.
       function feed() {

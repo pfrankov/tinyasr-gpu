@@ -114,7 +114,7 @@ impl PreparedSpeech {
 #[wasm_bindgen]
 pub struct TinyASR {
     encoder: Encoder,
-    prefix: Option<crate::cpu::Prefix>,
+    prefix: Option<crate::graph::Prefix>,
     decoder: Option<Decoder>,
     #[cfg(feature = "gpu")]
     pending: Vec<Features>,
@@ -191,36 +191,48 @@ impl Encoding {
 }
 
 #[wasm_bindgen]
-pub struct TokenDecoder(Decoder, Vec<u16>, Vec<u8>);
+pub struct TokenDecoder {
+    model: Decoder,
+    frames: Vec<u16>,
+    margins: Vec<u8>,
+    history: Option<crate::decoder::History>,
+}
 
 #[wasm_bindgen]
 impl TokenDecoder {
+    pub fn set_live(&mut self, enabled: bool) {
+        self.history = enabled.then(Default::default);
+    }
+
     pub fn configure(&mut self, dictionary: &str, beam: u32) -> Result<(), JsError> {
-        self.0.configure(dictionary, beam).map_err(JsError::new)
+        self.model.configure(dictionary, beam).map_err(JsError::new)
     }
 
     pub fn decode(&mut self, encoded: Encoding) -> Result<String, JsError> {
         if encoded.projection.is_empty() {
-            self.1.clear();
-            self.2.clear();
+            self.frames.clear();
+            self.margins.clear();
             return Ok(String::new());
         }
         self.decode_projection(encoded.projection)
     }
 
     pub fn decode_projection(&mut self, projection: Vec<f32>) -> Result<String, JsError> {
-        let result = self.0.decode(&projection).map_err(JsError::new)?;
-        self.1 = result.frames;
-        self.2 = result.margins;
+        let result = self
+            .model
+            .decode_with_history(&projection, self.history.as_mut())
+            .map_err(JsError::new)?;
+        self.frames = result.frames;
+        self.margins = result.margins;
         Ok(result.text)
     }
 
     pub fn take_frames(&mut self) -> Vec<u16> {
-        std::mem::take(&mut self.1)
+        std::mem::take(&mut self.frames)
     }
 
     pub fn take_margins(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.2)
+        std::mem::take(&mut self.margins)
     }
 
     /// Read-only hypotheses for one short excerpt. Keep the projection in
@@ -240,7 +252,7 @@ impl TokenDecoder {
         }
         let range = first * crate::decoder::D..end * crate::decoder::D;
         Ok(self
-            .0
+            .model
             .alternatives(&encoded.projection[range])
             .map_err(JsError::new)?
             .into_iter()
@@ -323,7 +335,12 @@ impl TinyASR {
     pub fn take_decoder(&mut self) -> Result<TokenDecoder, JsError> {
         self.decoder
             .take()
-            .map(|decoder| TokenDecoder(decoder, Vec::new(), Vec::new()))
+            .map(|model| TokenDecoder {
+                model,
+                frames: Vec::new(),
+                margins: Vec::new(),
+                history: None,
+            })
             .ok_or_else(|| JsError::new("Decoder already in use"))
     }
 
@@ -336,7 +353,7 @@ impl TinyASR {
         let Some(gpu) = self.encoder.gpu.as_mut() else {
             return Ok(1);
         };
-        let run = crate::gpu::bounded(gpu.prepare_search(&decoder.0, limit)).await;
+        let run = crate::gpu::bounded(gpu.prepare_search(&decoder.model, limit)).await;
         Ok(self
             .encoder
             .gpu_result(run)
@@ -363,7 +380,12 @@ impl TinyASR {
         let run = if inputs.is_empty() && !windows.is_empty() {
             Ok(Vec::new())
         } else {
-            crate::gpu::bounded(gpu.recognize(&engine.template, &decoder.0, &inputs)).await
+            // A direct WASM caller may alternate batches and live windows.
+            // The file batch overwrites the device's saved front-end rows.
+            if let Some(prefix) = &mut self.prefix {
+                prefix.frames.clear();
+            }
+            crate::gpu::bounded(gpu.recognize(&engine.template, &decoder.model, &inputs)).await
         };
         let Some(results) = engine.gpu_result(run).map_err(|e| JsError::new(&e))? else {
             // Give the worker back the original windows. It can now stream
@@ -403,7 +425,7 @@ impl TinyASR {
 
     // Scope the prefix to a single microphone take, even on a warm worker.
     pub fn set_live(&mut self, enabled: bool) {
-        self.prefix = enabled.then(crate::cpu::Prefix::default);
+        self.prefix = enabled.then(crate::graph::Prefix::default);
     }
 
     pub async fn encode(&mut self, window: Features) -> Result<Encoding, JsError> {
@@ -494,7 +516,7 @@ impl AudioFile {
             .map(|stream| {
                 Self(
                     stream.with_language(language.as_deref().unwrap_or_default()),
-                    FeatureExtractor::create(),
+                    FeatureExtractor::create(false),
                     None,
                 )
             })
@@ -515,16 +537,16 @@ impl AudioFile {
 
     #[wasm_bindgen(jspi)]
     pub fn next_window(&mut self) -> Result<Option<Features>, JsError> {
-        Ok(self.next_pcm()?.map(|pcm| self.1.make(&pcm)))
+        Ok(self.next_pcm()?.map(|pcm| self.1.make(pcm)))
     }
 
     #[wasm_bindgen(jspi)]
-    pub fn excerpt(self, start: f64, end: f64) -> Result<Features, JsError> {
+    pub fn excerpt(mut self, start: f64, end: f64) -> Result<Features, JsError> {
         if self.2.is_some() {
             return Err(JsError::new("Use the presentation audio for review"));
         }
         let pcm = self.0.excerpt(start, end).map_err(|e| JsError::new(&e))?;
-        Ok(self.1.make(&pcm))
+        Ok(self.1.make(pcm))
     }
 
     #[wasm_bindgen(jspi)]
@@ -538,12 +560,12 @@ impl AudioFile {
 }
 
 #[wasm_bindgen]
-pub struct FeatureExtractor(Fbank);
+pub struct FeatureExtractor(Fbank, Option<crate::fbank::FrameCache>);
 
 #[wasm_bindgen]
 impl FeatureExtractor {
-    pub fn create() -> Self {
-        Self(Fbank::new())
+    pub fn create(live: bool) -> Self {
+        Self(Fbank::new(), live.then(Default::default))
     }
 
     /// Match the file decoder's low-energy boundary on a growing PCM window.
@@ -553,21 +575,20 @@ impl FeatureExtractor {
             .map_err(JsError::new)
     }
 
-    pub fn extract(&self, x: Vec<f32>) -> Result<Features, JsError> {
+    pub fn extract(&mut self, x: Vec<f32>) -> Result<Features, JsError> {
         if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&x.len())
             || !crate::audio::finite(&x)
         {
             return Err(JsError::new("Invalid PCM window"));
         }
-        Ok(self.make(&x))
+        Ok(self.make(x))
     }
 }
 
 impl FeatureExtractor {
-    fn make(&self, x: &[f32]) -> Features {
+    fn make(&mut self, x: Vec<f32>) -> Features {
         Features {
             samples: x.len(),
-            frames: self.0.features(x),
             // Each 100 ms of audio adds just one byte to the navigation strip.
             levels: x
                 .chunks(crate::audio::RATE / 10)
@@ -576,6 +597,10 @@ impl FeatureExtractor {
                     (power.sqrt().sqrt() * 375.).round() as u8
                 })
                 .collect(),
+            frames: match &mut self.1 {
+                Some(cache) => cache.update(&self.0, x).to_vec(),
+                None => self.0.features(&x),
+            },
         }
     }
 }
