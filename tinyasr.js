@@ -68,13 +68,15 @@ export class AudioFile {
      * @param {{ read(start: number, end: number): Promise<Uint8Array> }} reader
      * @param {number} len
      * @param {string | null} [language]
+     * @param {number | null} [beam]
      * @returns {Promise<AudioFile>}
      */
-    static async open(reader, len, language) {
+    static async open(reader, len, language, beam) {
         const val2 = +len;
+        const val3 = +(isLikeNone(beam) ? 0xFFFFFF : beam);
         var ptr0 = isLikeNone(language) ? 0 : passStringToWasm0(language, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         var len0 = WASM_VECTOR_LEN;
-        const ret = await (__wbg_jspi_audiofile_open ??= WebAssembly.promising(wasm.audiofile_open))(reader, val2, ptr0, len0);
+        const ret = await (__wbg_jspi_audiofile_open ??= WebAssembly.promising(wasm.audiofile_open))(reader, val2, ptr0, len0, val3);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -160,10 +162,11 @@ export class FeatureExtractor {
     }
     /**
      * @param {boolean} live
+     * @param {number | null} [beam]
      * @returns {FeatureExtractor}
      */
-    static create(live) {
-        const ret = wasm.featureextractor_create(live);
+    static create(live, beam) {
+        const ret = wasm.featureextractor_create(live, isLikeNone(beam) ? 0xFFFFFF : beam);
         return FeatureExtractor.__wrap(ret);
     }
     /**

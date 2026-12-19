@@ -23,7 +23,7 @@ const progress = $('progress');
 const transfer = $('transfer');
 const downloadLight = $('downloadLight');
 const voiceWork = $('voiceWork');
-let engine, current, segments, complete, copyTimer, preparing, wordCount, lastComputeMs, idleTimer;
+let engine, current, segments, complete, copyTimer, preparing, idleTimer;
 let preloading, leaveTimer, filePlan, microphone;
 let recordedFile;
 // A drop or Home can supersede another one while the previous job unwinds.
@@ -58,21 +58,12 @@ const quality = initQuality({
     }
   },
   replace({parts, stats}) {
-    wordCount = parts.reduce((n,p)=>n+p.words.length,0);
-    if (stats) {
-      $('statistics').textContent = $('statistics').title = statistics();
-      showEngine(stats);
-      showRate(stats.duration, stats.computeMs);
-    }
+    if (stats) showSummary(stats, parts);
     speakers.revise(parts);
   },
-  refine(file) {
-    if (current || preparing) return;
-    clearTimeout(idleTimer);
-    current = { controller:new AbortController() };
-    current.finished = improve(file,current.controller.signal);
-  },
-  stop
+  refine(recording) {
+    if (!current) transcribe(recording.file, {previous:recording});
+  }
 });
 initReader(quality.edit);
 
@@ -295,7 +286,6 @@ function showEngine({ backend, fallback, cpuWorkers }) {
 
 function append(part) {
   segments.push(identifyWindow(part,segments.length));
-  wordCount += part.words.length;
   addWindow(part);
   if (!part.text) return;
   if (!$('waiting').hidden) {
@@ -332,7 +322,7 @@ function endTransfer() {
   if (!transfer.hidden) transfer.hidden = true;
 }
 
-function handleProgress(data, voiceProgress) {
+function handleProgress(data, voiceProgress, pass) {
   if (data.type === 'download') {
     if (transfer.hidden) {
       transfer.hidden = false;
@@ -356,26 +346,34 @@ function handleProgress(data, voiceProgress) {
   }
   if (data.type === 'ready') {
     showEngine(data);
-    setTotal(data.total);
-    setStatus(strings.transcribing);
+    pass.backend = data.backend;
+    if (!pass.previous) setTotal(data.total);
+    setStatus(pass.phase);
     if (data.total > 0) progress.value = 0;
     return;
   }
   if (data.type !== 'segment') return;
-  if (segments.at(-1)?.backend !== data.backend) showEngine(data);
-  append(data);
+  if (pass.backend !== data.backend) {
+    showEngine(data);
+    pass.backend = data.backend;
+  }
+  // Keep the first document readable until the replacement is complete.
+  if (!pass.previous) {
+    append(data);
+    pass.words += data.words.length;
+  }
   if (data.end < data.processedSeconds) return;
   if (data.total > 0) progress.value = Math.min(1, data.end / data.total);
-  if (segments.length > 1 && data.computeMs - lastComputeMs < 100) return;
-  lastComputeMs = data.computeMs;
+  if (pass.lastComputeMs != null && data.computeMs - pass.lastComputeMs < 100) return;
+  pass.lastComputeMs = data.computeMs;
   showRate(data.processedSeconds, data.computeMs);
-  if (wordCount) $('statistics').textContent = statistics();
+  if (pass.words) $('statistics').textContent = statistics(pass.words);
   const done = data.total > 0 ? strings.percent(progress.value) : clock(data.end);
-  setStatus(strings.transcribing, ' · ' + done);
+  setStatus(pass.phase, ' · ' + done);
   $('windowTime').textContent = data.total > 0 ? clock(data.end) + ' / ' + clock(data.total) : '';
 }
 
-function statistics() {
+function statistics(wordCount) {
   return languageName(language.value) + ' · ' + strings.wordCount(wordCount);
 }
 
@@ -397,6 +395,18 @@ function message(error) {
   return strings.general;
 }
 
+function startProcessing(file) {
+  showRate(0, 0);
+  $('notice').hidden = $('problem').hidden = $('engine').hidden = true;
+  $('again').hidden = backend.disabled = true;
+  $('stop').hidden = progress.hidden = false;
+  progress.removeAttribute('value');
+  setStatus(file ? strings.readAudio : strings.readExample);
+  $('windowTime').textContent = '';
+  $('result').classList.remove('replacing');
+  $('result').classList.add('processing');
+}
+
 function showRecording(file) {
   if (file!==recordedFile) recordedFile=null;
   $('saveRecording').hidden=!recordedFile;
@@ -404,22 +414,17 @@ function showRecording(file) {
   speakers.reset();
   complete = false;
   segments = [];
-  wordCount = 0;
-  lastComputeMs = 0;
-  showRate(0, 0);
   resetReader();
   resetCopy();
   $('text').lang = locale(language.value);
   language.disabled = $('forget').hidden = true;
   showResult(true);
-  $('notice').hidden = $('problem').hidden = $('engine').hidden = true;
-  $('again').hidden = $('copy').disabled = $('save').disabled = backend.disabled = true;
-  $('stop').hidden = $('waiting').hidden = progress.hidden = false;
-  $('waiting').textContent = strings.waiting;
-  setStatus(file ? strings.readAudio : strings.readExample);
-  $('windowTime').textContent = '';
+  startProcessing(file);
   $('statistics').textContent = '';
   $('statistics').removeAttribute('title');
+  $('copy').disabled = $('save').disabled = true;
+  $('waiting').hidden = false;
+  $('waiting').textContent = strings.waiting;
   $('filename').textContent = file?.name ?? examples[language.value].title;
   if (!file) {
     const extension = document.createElement('span');
@@ -434,10 +439,7 @@ function showRecording(file) {
     time.textContent=' · '+started.toLocaleTimeString(ui,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     $('filename').replaceChildren(strings.recordingName,time);
   }
-  $('result').classList.remove('replacing');
-  $('result').classList.add('processing');
   $('filename').focus({ preventScroll: true });
-  progress.removeAttribute('value');
   window.scrollTo(0, 0);
 }
 
@@ -455,25 +457,27 @@ function voiceStatus(event, duration) {
   if ($('voiceValue').textContent !== value) $('voiceValue').textContent = value;
 }
 
-function finishText(data) {
-  complete = true;
+function showSummary(data, parts, phase = data.improved ? strings.improved : strings.done) {
   showEngine(data);
   showRate(data.duration, data.computeMs);
-  finishReader(data.duration);
   const length = document.createElement('span');
   length.className = 'full-length';
   length.textContent = ' · ' + clock(data.duration);
-  $('phase').textContent = strings.textReady;
+  $('phase').textContent = phase;
   $('detail').replaceChildren(length);
+  const empty = parts.filter(s => !s.text).length;
+  const words = parts.reduce((n,p)=>n+p.words.length,0);
+  if (empty === parts.length) $('waiting').textContent = strings.noSpeech;
+  else $('statistics').textContent = $('statistics').title = statistics(words) + (empty ? strings.empty + empty : '');
+}
+
+function finishText(data) {
+  complete = true;
+  finishReader(data.duration);
+  showSummary(data, segments, strings.textReady);
   $('windowTime').textContent = '';
   progress.hidden = $('stop').hidden = true;
   $('again').hidden = voiceWork.hidden = false;
-  const empty = segments.filter(s => !s.text).length;
-  if (empty === segments.length) $('waiting').textContent = strings.noSpeech;
-  else {
-    $('statistics').textContent = statistics() + (empty ? strings.empty + empty : '');
-    $('statistics').title = $('statistics').textContent;
-  }
 }
 
 function stop() {
@@ -483,7 +487,7 @@ function stop() {
   return job?.finished;
 }
 
-async function transcribe(file, live) {
+async function transcribe(file, options = {}) {
   if (preparing || microphone) return;
   if (file?.size === 0) {
     if (preloading?.source !== 'recording') cancelPreload();
@@ -499,8 +503,8 @@ async function transcribe(file, live) {
   if (current) await stop();
   if (request !== navigation) return;
   clearTimeout(idleTimer);
-  current = { controller:live?.controller ?? new AbortController() };
-  current.finished = recognize(file, current.controller.signal,live?.finish);
+  current = { controller:options.controller ?? new AbortController() };
+  current.finished = recognize(file, current.controller.signal, options);
 }
 
 // Give immediate feedback even when a movie index or a slow file takes
@@ -530,9 +534,14 @@ function previewReplacement(file) {
   };
 }
 
-async function recognize(file, signal, finishLive) {
+async function recognize(file, signal, {finish:finishLive, previous}) {
   let restore, recognized, voiceProgress, playback, beforeLabels;
-  if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
+  const pass = {previous, words:0, phase:previous ? strings.improving : strings.transcribing};
+  if (previous) {
+    quality.suspend();
+    startProcessing(file);
+    $('stop').focus({preventScroll:true});
+  } else if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
   else showRecording(file);
   try {
     if (!file) {
@@ -550,7 +559,7 @@ async function recognize(file, signal, finishLive) {
     }
     const callbacks = {
       onLiveTurns(turns) {
-        if (!wordCount) return;
+        if (!pass.words) return;
         beforeLabels=segments;
         speakers.preview(segments,turns);
       },
@@ -574,16 +583,24 @@ async function recognize(file, signal, finishLive) {
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
-          if (wordCount) quality.ready(file,segments,data,playback);
+          if (pass.words) quality.ready(file,segments,data,playback);
           voiceStatus(voiceProgress, data.duration);
           return;
         }
-        handleProgress(data, voiceProgress);
+        handleProgress(data, voiceProgress, pass);
       }
     };
+    // Run the whole file again. The player and speaker timeline already
+    // describe this exact recording and can keep their current state.
     const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
-      signal, ...quality.options(), diarization:true, ...callbacks
+      signal, ...quality.options(), beam:previous ? 4 : 1, diarization:!previous,
+      ...(previous ? {onProgress:callbacks.onProgress} : callbacks)
     }));
+    if (previous) {
+      signal.throwIfAborted();
+      quality.improved(result);
+      return;
+    }
     if (result.text) {
       speakers.ready(result.diarization, beforeLabels ?? segments);
       if (result.diarization?.speakerCount>1) beforeLabels=null;
@@ -595,6 +612,14 @@ async function recognize(file, signal, finishLive) {
     }
   } catch (error) {
     const stopped = error.name === 'AbortError';
+    if (previous) {
+      showSummary(previous.stats,previous.parts);
+      if (!stopped) {
+        $('notice').textContent = strings.improveFailed;
+        $('notice').hidden = false;
+      }
+      return;
+    }
     if (!stopped && !recognized) cancelPreload();
     if (stopped && recognized) return;
     if (restore) {
@@ -614,15 +639,20 @@ async function recognize(file, signal, finishLive) {
       $('notice').textContent = message(error);
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
-    if (wordCount) quality.ready(null,segments,undefined,playback);
+    if (pass.words) quality.ready(null,segments,undefined,playback);
   } finally {
+    const restoreFocus = previous && document.activeElement === $('stop');
+    if (previous) {
+      progress.hidden = true;
+      endTransfer();
+    }
     if (beforeLabels) speakers.revise(beforeLabels);
     $('windowTime').textContent = '';
     const skipFocused = document.activeElement === $('skipVoices');
     voiceWork.hidden = true;
     if (recognized) $('phase').textContent = strings.done;
     else if (restore) restore();
-    else finishReader();
+    else if (!previous) finishReader();
     $('result').classList.remove('processing', 'replacing');
     current = null;
     quality.resume();
@@ -631,33 +661,8 @@ async function recognize(file, signal, finishLive) {
     releaseWhenIdle();
     $('stop').hidden = true;
     $('again').hidden = false;
+    if (restoreFocus) $('improve').focus({preventScroll:true});
     if (skipFocused) ($('manageSpeakers').hidden ? $('again') : $('manageSpeakers')).focus({preventScroll:true});
-  }
-}
-
-// The player, visible transcript, search index and speaker work stay in
-// place during beam search. Only a complete result can replace the text.
-async function improve(file, signal) {
-  quality.suspend(true);
-  $('notice').hidden = true;
-  try {
-    const result = await recognizer().transcribe(file, {
-      ...quality.options(), signal, beam:4,
-      onProgress(event) {
-        if (event.type === 'segment') quality.progress(event.end);
-      }
-    });
-    signal.throwIfAborted();
-    quality.improved(result);
-  } catch (error) {
-    if (!signal.aborted) {
-      $('notice').textContent = strings.improveFailed;
-      $('notice').hidden = false;
-    }
-  } finally {
-    current = null;
-    quality.resume();
-    releaseWhenIdle();
   }
 }
 

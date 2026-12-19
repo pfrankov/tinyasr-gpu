@@ -11,6 +11,7 @@ import { loadFiles, loadModel, modelFor, prepareWeight } from './models.js';
 import { voiceModels } from './voice-models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
 export { suggestWords } from './suggestions.js';
+export { selectRefinedSegments } from './timing.js';
 export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
 export async function prepareModel(language, options = {}) {
@@ -327,7 +328,7 @@ export class Transcriber {
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
             {movie:movie ? file : undefined, language:this.#language});
           reader = helper('features', {input:pcm.port2,output:input.port1},
-            {playback:movie && Boolean(onAudio), diarization});
+            {playback:movie && Boolean(onAudio), diarization, beam});
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
           transfers.push(control.port1, input.port2);
         }

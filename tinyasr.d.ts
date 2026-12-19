@@ -8,7 +8,7 @@ export class AudioFile {
     async excerpt(start: number, end: number): Promise<Features>;
     async next_pcm(): Promise<Float32Array | undefined>;
     async next_window(): Promise<Features | undefined>;
-    static async open(reader: { read(start: number, end: number): Promise<Uint8Array> }, len: number, language?: string | null): Promise<AudioFile>;
+    static async open(reader: { read(start: number, end: number): Promise<Uint8Array> }, len: number, language?: string | null, beam?: number | null): Promise<AudioFile>;
     /**
      * Pairs of source offsets and lengths on the 16 kHz presentation clock.
      */
@@ -29,7 +29,7 @@ export class FeatureExtractor {
     private constructor();
     free(): void;
     [Symbol.dispose](): void;
-    static create(live: boolean): FeatureExtractor;
+    static create(live: boolean, beam?: number | null): FeatureExtractor;
     /**
      * Match the file decoder's low-energy boundary on a growing PCM window.
      */
@@ -175,11 +175,11 @@ export interface InitOutput {
     readonly audiofile_excerpt: (a: number, b: number, c: number) => [number, number, number];
     readonly audiofile_next_pcm: (a: number) => [number, number, number, number];
     readonly audiofile_next_window: (a: number) => [number, number, number];
-    readonly audiofile_open: (a: any, b: number, c: number, d: number) => [number, number, number];
+    readonly audiofile_open: (a: any, b: number, c: number, d: number, e: number) => [number, number, number];
     readonly audiofile_set_timeline: (a: number, b: number, c: number) => [number, number];
     readonly encoding_into_projection: (a: number) => [number, number];
     readonly encoding_levels: (a: number) => [number, number];
-    readonly featureextractor_create: (a: number) => number;
+    readonly featureextractor_create: (a: number, b: number) => number;
     readonly featureextractor_cut: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly featureextractor_extract: (a: number, b: number, c: number) => [number, number, number];
     readonly features_from_parts: (a: number, b: number, c: number, d: number, e: number) => [number, number, number];
