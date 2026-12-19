@@ -27,6 +27,12 @@ fn log_add(a: f32, b: f32) -> f32 {
     a.max(b) + (-(a - b).abs()).exp().ln_1p()
 }
 
+fn spoken(path: &Path, pieces: &[String]) -> bool {
+    path.text
+        .iter()
+        .any(|t| t.id != 12 && pieces[t.id].chars().any(char::is_alphanumeric))
+}
+
 // Recognition can split the evidence for speech over several spellings,
 // while the entire silence hypothesis has a single path. Decide whether
 // speech was present before selecting one spelling, without forcing text.
@@ -36,11 +42,7 @@ fn select_path<'a>(paths: &'a [Path], pieces: &[String]) -> Option<&'a Path> {
     let mut best = None;
     let mut empty = None;
     for path in paths {
-        let spoken = path
-            .text
-            .iter()
-            .any(|t| t.id != 12 && pieces[t.id].chars().any(char::is_alphanumeric));
-        let (total, winner) = if spoken {
+        let (total, winner) = if spoken(path, pieces) {
             (&mut speech, &mut best)
         } else {
             (&mut silence, &mut empty)
@@ -124,7 +126,24 @@ impl Decoder {
     pub(crate) fn beam_four(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
         let paths = self.beam_paths(ep, false)?;
         let winner = select_path(&paths, &self.pieces).ok_or("Empty token search")?;
-        Ok(self.render_path(winner))
+        let mut result = self.render_path(winner);
+        if spoken(winner, &self.pieces) {
+            // Keep the same order, ties and bounded output as beam.wgsl.
+            let mut choices: Vec<_> = paths
+                .iter()
+                .filter(|p| !std::ptr::eq(*p, winner) && spoken(p, &self.pieces))
+                .collect();
+            choices.sort_by(|a, b| b.score.total_cmp(&a.score));
+            let mut used = winner.text.len();
+            for path in choices.into_iter().take(WIDTH - 1) {
+                used += 2 + path.text.len();
+                if used > 2400 {
+                    break;
+                }
+                result.add_rival(winner.score - path.score, self.render_path(path));
+            }
+        }
+        Ok(result)
     }
 
     pub(crate) fn alternatives(&mut self, ep: &[f32]) -> Result<Vec<(Decoded, f32)>, &'static str> {
@@ -306,8 +325,14 @@ mod tests {
         d.pieces[8] = "▁текст".into();
         d.logits.rows.fill(0.);
         d.logits.bias.copy_from_slice(&[-6., 3., 2., -7.]);
-        d.configure("текст\nGitHub", 4).unwrap();
+        d.configure("", 4).unwrap();
         let x = [0.; D];
+        let before = d.decode(&x).unwrap();
+        assert_eq!(before.rivals.len(), 1);
+        assert_eq!(before.rivals[0].1.text, "текст");
+        assert!((before.rivals[0].0 - 1.).abs() < 1e-4);
+        assert_eq!(before.rivals[0].1.frames, [0; 5]);
+        d.configure("текст\nGitHub", 4).unwrap();
         let before = d.decode(&x).unwrap();
         let choices = d.alternatives(&x).unwrap();
         assert_eq!(
@@ -328,6 +353,8 @@ mod tests {
         assert!(d.alternatives(&[f32::NAN; D]).is_err());
         assert_eq!(d.decode(&x).unwrap().text, before.text);
         assert!(d.refine);
+        d.configure("", 1).unwrap();
+        assert!(d.decode(&x).unwrap().rivals.is_empty());
     }
     #[test]
     fn evidence_from_several_spellings_can_beat_a_blank_but_silence_stays_empty() {

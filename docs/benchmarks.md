@@ -78,7 +78,7 @@ To isolate audio preparation, run the following comparison without model weights
 BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
 ```
 
-For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The ordinary `BEAM=4` command scores the second decoder alone. The `--improve` option also prepares a scored first pass and runs the same selection of complete recognition windows as the app. It enables word scores and beam 4 itself. The reported compute interval covers just the second model pass. `kept` counts first-pass windows selected for missing speech.
+For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The low-level `BEAM=4` command scores the second decoder alone. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 4 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
 
 ```sh
 BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > first.jsonl
@@ -90,7 +90,18 @@ do
 done
 ```
 
-Use `CANDIDATE_DIR=/path/to/old/dist` with the second command to measure the earlier decoder on the same files. [See the results and limitations](improve/).
+Use `CANDIDATE_DIR=/path/to/old/dist` with the second command to measure an earlier decoder. To compare complete Improve versions, run the third command in each checkout. The ranking table is served from the pinned repository data in local tests.
+
+Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains transcripts and word timings. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
+
+```sh
+node scripts/benchmark-batches.mjs .cache/test 1 ru --candidates > .cache/paths.jsonl
+node scripts/benchmark-ranking.mjs .cache/paths.jsonl ru .cache/ranking
+for pass in base dictionary context memory model all
+do
+  native/.venv/bin/tinyasr-ru score .cache/test/references.tsv ".cache/ranking/$pass.jsonl"
+done
+```
 
 ### Use local weights
 
@@ -239,12 +250,16 @@ To include the real network in a first visit, run `PAGE_LANGUAGE=en node tests/l
 
 Use a fresh browser profile. In the Network panel, keep the network log and select the recording language. Wait for the total download size to appear. Open the picker without choosing a file, or drag a single file over the page without dropping it. The app requests all missing files together. A Hugging Face redirect and the final CDN response belong to the same download.
 
-| Recording language | Speech | Speakers | Search | Total with empty cache |
-| --- | ---: | ---: | ---: | ---: |
-| English | 1 | 2 | 2 | 71.6 MB |
-| Russian | 1 | 2 | 2 | 75.1 MB |
-| Ukrainian | 1 | 2 | 2 | 78.5 MB |
-| No semantic model | 1 | 2 | 0 | Depends on the speech package |
+| Recording language | Speech | Speakers | Search | Improve | Total with empty cache |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| English | 1 | 2 | 2 | 1 | 71.8 MB |
+| Russian | 1 | 2 | 2 | 1 | 75.5 MB |
+| Ukrainian | 1 | 2 | 2 | 1 | 78.8 MB |
+| German | 1 | 2 | 2 | 1 | 77.6 MB |
+| French | 1 | 2 | 2 | 1 | 77.5 MB |
+| Amharic | 1 | 2 | 0 | 0 | 66.6 MB |
+
+The frequency table for Improve uses the same low priority as search. The sample skips the picker and starts caching that table when the speech model is ready. Neither the first pass nor live previews use the ranker.
 
 Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
 

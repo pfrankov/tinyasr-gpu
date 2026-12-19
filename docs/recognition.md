@@ -50,11 +50,17 @@ The transcript, playback cues, search, clipboard copy and TXT export use the rev
 
 ### Improve a recording
 
-[Measured accuracy and speed](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
+[Ranking results](ranking/) · [Earlier second pass](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
 
 Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The app reads the current dictionary and compares up to four hypotheses per step (beam 4). The first pass and live microphone previews keep their existing single path. Both passes use the same speech model.
 
 Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
+
+For each window the decoder returns its winning text and up to three other spoken readings from the same search. Only comparisons with one differing word qualify for reranking. The app keeps the text and timing of a complete reading. It never substitutes a word from the frequency table. A weak alternative cannot create speech in a window the decoder classified as silence.
+
+The temporary dictionary collects strong readings of words of at least five characters. A repeated word or a name inside a sentence can help resolve a close decision. The ranker also looks for a matching neighbouring word in recent windows. It tracks at most 1,024 words and 512 pairs, considers at most eight previous windows for pairs and ignores future windows. It learns from acoustic output before automatic rewriting. Cancelling, completing or replacing the pass discards this state, including when the next file reuses the worker.
+
+Personal terms and their spoken forms have priority. The ranker skips mixed Latin/Cyrillic or Latin/Greek changes and accent-only differences such as `небо` and `нёбо`. The browser can use a [separate frequency table](../ranking/) for five languages. The same dynamic dictionary and phrase checks run in other languages. No previous transcript, personal terms or voice labels are sent to a server.
 
 The app then checks for phrases missing from the new reading. When a window loses at least two words, it looks for two consecutive original words that have no overlap with any new cue, even with 160 ms of timing tolerance. At least one must have a score margin of 3 or higher. A correction or substitution cannot supply this evidence. In this case the app keeps the whole original window. This lets the two readings disagree about spelling or word boundaries without splicing together different sentences.
 
@@ -249,7 +255,7 @@ CPU-only tests used a separate 64.8-second mono WAV made by repeating the [5.4-s
 
 ## Recognition quality
 
-The [current Improve comparison](improve/) covers 9,464 files in five languages. Across those recordings the first pass made 17,939 word errors, the previous button made 16,768 and the current one made 16,618. The advantage varies by input.
+The [current comparison](ranking/) isolates the effect of ranking. The [earlier Improve study](improve/) covered 9,464 files in five languages. Its first pass made 17,939 word errors and the second pass with quiet speech adjustment and missing-phrase protection made 16,618. The new ranking evaluation excludes the training files from that study.
 
 With the [updated pause detector](optimization/#browser-accuracy), individual Russian FLEURS test clips produced 931 word errors at beam 1 (6.16% WER) and 894 at beam 4 (5.92% WER). The original [dictionary and beam study](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) below used the earlier boundaries.
 

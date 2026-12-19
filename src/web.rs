@@ -195,6 +195,7 @@ pub struct TokenDecoder {
     model: Decoder,
     frames: Vec<u16>,
     margins: Vec<u8>,
+    rivals: Vec<Candidate>,
     history: Option<crate::decoder::History>,
 }
 
@@ -212,18 +213,21 @@ impl TokenDecoder {
         if encoded.projection.is_empty() {
             self.frames.clear();
             self.margins.clear();
+            self.rivals.clear();
             return Ok(String::new());
         }
         self.decode_projection(encoded.projection)
     }
 
     pub fn decode_projection(&mut self, projection: Vec<f32>) -> Result<String, JsError> {
+        self.rivals.clear();
         let result = self
             .model
             .decode_with_history(&projection, self.history.as_mut())
             .map_err(JsError::new)?;
         self.frames = result.frames;
         self.margins = result.margins;
+        self.rivals = candidates(result.rivals);
         Ok(result.text)
     }
 
@@ -233,6 +237,10 @@ impl TokenDecoder {
 
     pub fn take_margins(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.margins)
+    }
+
+    pub fn take_candidates(&mut self) -> Vec<Candidate> {
+        std::mem::take(&mut self.rivals)
     }
 
     /// Read-only hypotheses for one short excerpt. Keep the projection in
@@ -273,12 +281,40 @@ pub struct Reading {
 }
 
 #[wasm_bindgen(getter_with_clone)]
+pub struct Candidate {
+    pub text: String,
+    pub frames: Vec<u16>,
+    pub margins: Vec<u8>,
+    pub gap: f32,
+}
+
+fn candidates(paths: Vec<(f32, crate::decoder::Decoded)>) -> Vec<Candidate> {
+    paths
+        .into_iter()
+        .map(|(gap, p)| Candidate {
+            text: p.text,
+            frames: p.frames,
+            margins: p.margins,
+            gap,
+        })
+        .collect()
+}
+
+#[wasm_bindgen(getter_with_clone)]
 pub struct Segment {
     pub samples: usize,
     pub levels: Vec<u8>,
     pub text: String,
     pub frames: Vec<u16>,
     pub margins: Vec<u8>,
+    rivals: Vec<Candidate>,
+}
+
+#[wasm_bindgen]
+impl Segment {
+    pub fn take_candidates(&mut self) -> Vec<Candidate> {
+        std::mem::take(&mut self.rivals)
+    }
 }
 
 #[wasm_bindgen]
@@ -339,6 +375,7 @@ impl TinyASR {
                 model,
                 frames: Vec::new(),
                 margins: Vec::new(),
+                rivals: Vec::new(),
                 history: None,
             })
             .ok_or_else(|| JsError::new("Decoder already in use"))
@@ -412,6 +449,7 @@ impl TinyASR {
                         text: result.text,
                         frames: result.frames,
                         margins: result.margins,
+                        rivals: candidates(result.rivals),
                     }
                 })
                 .collect(),

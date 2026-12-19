@@ -4,6 +4,7 @@ import { chromium, webkit, firefox } from 'playwright';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
 import { spec, stubModel } from './pinned.mjs';
+import {rankModelFor} from '../web/rank-models.js';
 
 const { server,url } = await serve(0,{sdk:true});
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
@@ -40,6 +41,13 @@ try {
   assert.match(first,/Стоит уделить полчаса и прогуляться по необычной деревне/);
   if(process.env.REQUIRE_WEBGPU==='1') assert.match(await page.locator('#status').textContent(),/WebGPU/);
   assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
+  await page.evaluate(async()=>{
+    const {prepareModel}=await import('./tinyasr.mjs');
+    await prepareModel('ru',{beam:4});
+  });
+  const offline=[url,url+'tinyasr.mjs',model.url,rankModelFor('ru').url];
+  assert.deepEqual(traffic,offline);
+  await page.unroute(rankModelFor('ru').url);
   await page.unroute(model.url);
   await page.context().setOffline(true);
   const prepared = await page.evaluate(async()=>{
@@ -182,7 +190,7 @@ try {
   assert.ok(data.steps.includes('segment')&&!data.steps.includes('download'));
   const s=data.r.segments[0];
   assert.deepEqual(s.words.map(w=>s.text.slice(w.from,w.to)),first.match(/\p{L}+/gu));
-  assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
+  assert.deepEqual(traffic,offline);
   assert.deepEqual(faults,[]);
   console.log(browser.version(),'One-file module, example embed, lazy weights, offline CPU, word offsets and cancellation passed.');
 } finally {

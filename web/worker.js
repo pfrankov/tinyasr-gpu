@@ -7,6 +7,7 @@ import { liveSpeech } from './live-asr.js';
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
 import { applyDictionary } from './dictionary.js';
+import { createRanker, takeCandidates } from './rerank.js';
 import { readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
 import { voiceModel, liveVoiceReader } from './voice-worker.js';
@@ -41,8 +42,9 @@ function decode({ encoded, encodeStart, encodeEnd }) {
   const decodeStart = stamp();
   const text = decoder.decode(encoded);
   const decodeEnd = stamp();
-  const margins = config.wordScores ? decoder.take_margins() : undefined;
-  return { samples, levels, text, margins, frames:decoder.take_frames(), encodeStart, encodeEnd, decodeStart, decodeEnd };
+  const margins = config.wordScores || config.rank ? decoder.take_margins() : undefined;
+  const rivals = config.rank ? takeCandidates(decoder) : undefined;
+  return { samples, levels, text, margins, rivals, frames:decoder.take_frames(), encodeStart, encodeEnd, decodeStart, decodeEnd };
 }
 
 async function assist({ port, model, language, wasm }) {
@@ -57,6 +59,7 @@ async function assist({ port, model, language, wasm }) {
       const part = decode(await encode(input));
       const transfers = [part.frames.buffer,part.levels.buffer];
       if (part.margins) transfers.push(part.margins.buffer);
+      if (part.rivals) for (const other of part.rivals) transfers.push(other.frames.buffer,other.margins.buffer);
       port.postMessage(part, transfers);
     } catch (error) { fail(error); }
   };
@@ -235,10 +238,11 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
       let remaining = results.reduce((n, item) => n + item.samples, 0);
       for (const item of results) {
         const {samples, levels, text, frames} = item;
-        const margins = config.wordScores ? item.margins : undefined;
+        const margins = config.wordScores || config.rank ? item.margins : undefined;
+        const rivals = config.rank ? takeCandidates(item) : undefined;
         item.free();
         remaining -= samples;
-        emit({samples, levels, text, frames, margins, remaining}, actual);
+        emit({samples, levels, text, frames, margins, rivals, remaining}, actual);
       }
     }
     if (inputError) throw inputError;
@@ -294,7 +298,7 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores }) {
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable }) {
   if (!engine) await init({ module_or_path: wasm });
   const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language, beam);
   try {
@@ -322,7 +326,12 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       self.postMessage({ type: 'loading' });
       await loadSpeech(model, { language, backend, cpuWorkers }, prepared);
     }
-    configure({terms:spelling?.terms ?? '',beam,wordScores});
+    const frequency=useTable ? await new Promise(resolve=>{
+      port.onmessage=({data})=>resolve(data);
+      port.postMessage({ranking:true});
+    }) : null;
+    const rank=beam===4 && !live ? createRanker(segmenter,spelling,frequency) : null;
+    configure({terms:spelling?.terms ?? '',beam,wordScores,rank:Boolean(rank)});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);
       if (size > 1 && !helpers.length && !cpuModel) cpuModel = await requestModel(true);
@@ -343,7 +352,15 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     function format(part, at) {
       const start=at/16000, end=(at+part.samples)/16000;
       const words=wordTimes(part.text,part.frames,segmenter,start,end,part.margins);
-      return {start,end,...applyDictionary({text:part.text,words},spelling,segmenter)};
+      if (!rank) return {start,end,...applyDictionary({text:part.text,words},spelling,segmenter)};
+      // Both parallel paths drain in recording order. Each window updates
+      // the lexicon exactly once, regardless of batch or helper count.
+      const t=stamp();
+      const choices=part.rivals.map(c=>({...c,words:wordTimes(c.text,c.frames,segmenter,start,end,c.margins)}));
+      const selected=rank({text:part.text,frames:part.frames,words},choices);
+      time.add(t,stamp());
+      const cues=wordScores ? selected.words : wordTimes(selected.text,selected.frames,segmenter,start,end);
+      return {start,end,...applyDictionary({text:selected.text,words:cues},spelling,segmenter)};
     }
     function emit(part, actual = options()) {
       const { levels } = part;

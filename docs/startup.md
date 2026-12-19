@@ -104,6 +104,6 @@ Both machines used the same WebAssembly and worker files. The benchmark builds u
 | Baseline worker | <code>b6e958f679611994814a4dd9a6aea4208c6e6cb45d44abc68a95302935739e74</code> |
 | Candidate worker | <code>f87c56417952f53a9a89795c6d260e7780799eecdd2009fe64e1812a91097e3e</code> |
 
-The [speech catalog](../native/tinyasr_cuda/checkpoint.json), [speaker manifest](../web/voice-models.js) and [search manifest](../web/search-models.js) identify the pinned model files.
+The [speech catalog](../native/tinyasr_cuda/checkpoint.json), [speaker manifest](../web/voice-models.js) and [search manifest](../web/search-models.js) identify the files measured here. This study predates the separate [Improve word tables](ranking/). See the [current cold download totals](benchmarks.md#parallel-model-downloads).
 
 </details>

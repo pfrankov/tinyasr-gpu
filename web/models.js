@@ -1,5 +1,6 @@
 import catalog from './catalog.js';
 import { check, download, downloadSpeech, selectModel, unpack } from './weights.js';
+import {rankModelFor} from './rank-models.js';
 
 export const languages = Object.freeze(catalog.models.flatMap(m => m.languages));
 export const modelFor = language => selectModel(catalog, language);
@@ -78,7 +79,11 @@ export async function cacheState(key) {
 }
 
 export async function forgetModel(language) {
-  return forgetWeights(modelFor(language).gzipSha256, 'recent');
+  const speech=modelFor(language);
+  await Promise.all([
+    forgetWeights(speech.gzipSha256,'recent'),
+    ...speech.languages.map(rankModelFor).filter(Boolean).map(f=>forgetWeights(f.sha256,f.name))
+  ]);
 }
 
 export async function forgetWeights(key, group) {
@@ -87,6 +92,13 @@ export async function forgetWeights(key, group) {
 
 export function loadModel(language, options = {}) {
   return loadWeights(modelFor(language), options);
+}
+
+export async function loadRanking(language, options) {
+  const file=rankModelFor(language);
+  if (!file) return;
+  const raw=await loadWeights(file,options);
+  return raw.subarray(512); // Verified attribution header, then the filter.
 }
 
 // A file gesture only needs to fill missing slots. Do not read every
@@ -215,7 +227,7 @@ function acquire(spec, {signal, onProgress, saveOnly, headStart}) {
         if (!item.saveOnly) item.finish(raw.slice());
       }
     }
-    const priority = saveOnly && spec.name.startsWith('search-') ? 'low' : 'auto';
+    const priority = saveOnly && /^(search|rank)-/.test(spec.name) ? 'low' : 'auto';
     fetchAndSave(spec, job.controller.signal, data => {
       job.latest = data;
       for (const item of job.clients) item.progress(data);

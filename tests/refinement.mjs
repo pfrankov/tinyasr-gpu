@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
 import { spec, stubAppModels, stubSearch, voiceUrls, waitForResult } from './pinned.mjs';
+import {rankModelFor} from '../web/rank-models.js';
 
 const published=process.argv.includes('--public');
 const {server,url}=published?{url:'https://pfrankov.github.io/tinyasr-gpu/'}:await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -40,6 +41,7 @@ try {
   const el=id=>page.locator('#'+id);
   await el('example').click();
   await waitForResult(page,{timeout:300000});
+  assert.equal(downloads.filter(u=>u===rankModelFor('en').url).length,1,'prepare ranking for offline Improve');
   if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   await el('manageSpeakers').click();
   const timing=await el('speakerTiming').innerText();
@@ -97,7 +99,7 @@ try {
   assert.deepEqual(await snapshot(),before);
   assert.ok(await el('stop').isHidden() && await el('progress').isHidden());
   assert.ok(await el('again').isVisible() && await el('improve').isEnabled());
-  const modelCount=()=>downloads.filter(x=>x===spec('en').url || voiceUrls.includes(x)).length;
+  const modelCount=()=>downloads.filter(x=>x===spec('en').url || x===rankModelFor('en').url || voiceUrls.includes(x)).length;
   const count=modelCount();
   await el('improve').click();
   await page.waitForSelector('#improve[data-mode="undo"]',{timeout:300000});

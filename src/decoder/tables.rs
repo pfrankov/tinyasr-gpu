@@ -114,11 +114,39 @@ impl Decoder {
     }
 
     pub(crate) fn render(&self, records: &[u32], frames: usize) -> Result<Decoded, String> {
+        let header = *records.first().ok_or("Missing GPU search header")?;
+        let count = header >> 16;
+        if count > 3 || (count > 0 && !self.refine) {
+            return Err("Invalid GPU alternative count".into());
+        }
+        let mut used = (header & 0xffff) as usize;
+        let mut main = self.render_tokens(records, frames, used)?;
+        for _ in 0..count {
+            let rest = &records[used..];
+            if rest.len() < 2 {
+                return Err("Missing GPU alternative".into());
+            }
+            let gap = f32::from_bits(rest[0]);
+            if !gap.is_finite() || gap < 0. {
+                return Err("Invalid GPU search score".into());
+            }
+            let n = rest[1] as usize;
+            main.add_rival(gap, self.render_tokens(&rest[1..], frames, n)?);
+            used += n + 1;
+        }
+        Ok(main)
+    }
+
+    fn render_tokens(
+        &self,
+        records: &[u32],
+        frames: usize,
+        used: usize,
+    ) -> Result<Decoded, String> {
         let mut out = Decoded::default();
         let mut previous = 0;
         // A zero sentinel means the GPU did not finish. An empty, completely
         // processed recording has a one and emits no tokens.
-        let used = records[0] as usize;
         if used == 0 || used > records.len() || used > token_stride(frames, self.refine) {
             return Err("Incomplete GPU token search".into());
         }
@@ -194,6 +222,43 @@ mod tests {
             "тест тест тест тест тест тест"
         );
         assert!(d.render(&[8, 1, 1, 1, 1, 1, 1, 1], 1).is_err());
+    }
+
+    #[test]
+    fn refinement_reads_only_complete_ranked_paths_and_ignores_stale_tail() {
+        let mut d = model();
+        let records = [
+            (1 << 16) | 2,
+            1,
+            0.625f32.to_bits(),
+            2,
+            (15 << 25) | (2 << 16) | 2,
+            0xffff_ffff,
+        ];
+        assert!(d.render(&records, 3).is_err());
+        d.configure("", 4).unwrap();
+        let main = d.render(&records, 3).unwrap();
+        assert_eq!(main.text, "тест");
+        assert_eq!(main.rivals.len(), 1);
+        let (gap, other) = &main.rivals[0];
+        assert_eq!(*gap, 0.625);
+        assert_eq!(other.text, "🌙");
+        assert_eq!(other.frames, [2, 2]);
+        assert_eq!(other.margins, [15, 15]);
+        assert!(d.render(&records[..4], 3).is_err());
+        for (at, v) in [
+            (0, 4 << 16 | 2),
+            (2, f32::NAN.to_bits()),
+            (2, (-1f32).to_bits()),
+            (3, 0),
+            (3, 99),
+            (4, 3 << 16 | 1),
+        ] {
+            let mut broken = records;
+            broken[at] = v;
+            assert!(d.render(&broken, 3).is_err());
+        }
+        assert!(d.render(&[1, 1, 1, 1], 3).unwrap().rivals.is_empty());
     }
 
     #[test]

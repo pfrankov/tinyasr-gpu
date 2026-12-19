@@ -6,6 +6,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
 import { spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
+import {rankModelFor} from '../web/rank-models.js';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
 const { server, url } = await serve();
@@ -23,7 +24,7 @@ try {
     viewport:{width:1366,height:840}
   });
   page.setDefaultTimeout(45000);
-  const searchUrls = await offlineSearch(page, language);
+  const searchUrls = [...await offlineSearch(page, language),rankModelFor(language).url];
   page.on('pageerror', e=>issues.push(e.message));
   page.on('request', r=>{
     const u = r.url();

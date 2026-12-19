@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {MAX_SAVED_WORDS} from '../web/suggestions.js';
+import {rankModelFor} from '../web/rank-models.js';
 import { serve } from '../scripts/serve.mjs';
 import { catalog, spec, stubModel, stubSpeakers, voiceUrls, waitForResult } from './pinned.mjs';
 
@@ -110,13 +111,16 @@ try {
   }
   for (const {model,codes} of models) {
     const before = requests.length;
+    const expected = [model.url];
     for (const tag of codes) {
       await page.locator('#language').selectOption(tag);
       const text = await transcribe(tag,'auto');
       const cpu = await transcribe(tag,'cpu');
       console.log(JSON.stringify({tag,text,cpu}));
       assert.deepEqual(cpu,text,tag);
-      assert.deepEqual(requests.slice(before),[model.url],tag);
+      const rank=rankModelFor(tag);
+      if (quality && rank) expected.push(rank.url);
+      assert.deepEqual(requests.slice(before),expected,tag);
       assert.deepEqual([...voices].sort(),[...voiceUrls].sort(),tag);
       assert.deepEqual(faults,[]);
     }

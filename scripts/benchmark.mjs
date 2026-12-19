@@ -19,7 +19,7 @@ const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
 const recognition=await recognitionOptions(language);
 const kind = ({chromium,firefox,webkit})[process.env.BROWSER ?? 'chromium'];
 const cpuWorkers = process.env.CPU_WORKERS ? Number(process.env.CPU_WORKERS) : undefined;
-const {server,url} = await serve(0,{sdk:true});
+const {server,url} = await serve(0,{sdk:true,directory:process.env.CANDIDATE_DIR});
 const browser = await kind.launch(kind===chromium ?
   {channel:process.env.CHROME_CHANNEL,args:['--mute-audio']} : {});
 try {

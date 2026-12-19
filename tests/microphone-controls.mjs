@@ -8,11 +8,12 @@ import {chromium} from 'playwright';
 import {serve} from '../scripts/serve.mjs';
 import {spec, voiceUrls} from './pinned.mjs';
 import {searchModelFor} from '../web/search-models.js';
+import {rankModelFor} from '../web/rank-models.js';
 
 export async function checkMicrophone(browser,url) {
   const p=await browser.newPage({locale:'en-US',viewport:{width:320,height:568},reducedMotion:'no-preference'});
   p.setDefaultTimeout(10000);
-  const expected=[spec('en').url,...voiceUrls,...searchModelFor('en').files.map(f=>f.url)].sort();
+  const expected=[spec('en').url,...voiceUrls,...searchModelFor('en').files.map(f=>f.url),rankModelFor('en').url].sort();
   const requests=[],errors=[];
   // A slow WASM download must not delay any of the model requests once
   // permission is granted. The standalone HTML already embeds the runtime.

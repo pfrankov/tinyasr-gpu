@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, reply, archive, stubSpeakers, stubSearch, voiceUrls, waitForResult } from './pinned.mjs';
+import { spec, reply, archive, stubSpeakers, stubAuxiliary, voiceUrls, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
@@ -24,7 +24,7 @@ try {
   let requests = 0;
   const permit = Promise.withResolvers();
   await stubSpeakers(page);
-  const searchUrls = await stubSearch(page,'ru');
+  const auxiliary = await stubAuxiliary(page,'ru');
   await page.route(model.url, async route => {
     requests++;
     await permit.promise;
@@ -46,7 +46,7 @@ try {
     data.items.add(new File(['local'], 'voice.wav', { type:'audio/wav' }));
     return data;
   });
-  const downloads = [model.url,...voiceUrls,...searchUrls].map(url=>page.waitForRequest(url));
+  const downloads = [model.url,...voiceUrls,...auxiliary].map(url=>page.waitForRequest(url));
   await Promise.all([...downloads,at('.brand').dispatchEvent('dragenter',{dataTransfer:dt})]);
   await at('#language').dispatchEvent('dragenter',{dataTransfer:dt});
   await at('.brand').dispatchEvent('dragleave',{dataTransfer:dt});
@@ -178,7 +178,7 @@ try {
   assert.equal(await at('#text p span').textContent(),text);
   assert.ok(await at('#save').isEnabled());
   await page.unroute(model.url);
-  for (const link of [...voiceUrls,...searchUrls]) await page.unroute(link);
+  for (const link of [...voiceUrls,...auxiliary]) await page.unroute(link);
   await page.context().setOffline(true);
   // Improve after eviction reopens only speech from the browser cache.
   await at('#improve').click();

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, stubSearch, offlineAfterDownload, waitForResult } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
 const model = spec('ru');
 
 const EXPECTED = 'Стоит уделить полчаса и прогуляться по необычной деревне.';
@@ -17,12 +17,12 @@ const hardware = process.env.REQUIRE_WEBGPU === '1';
 
 async function open({standalone=false, patch='', locale='ru-RU'}={}) {
   const page = await browser.newPage({ locale, acceptDownloads: true });
-  const search = await stubSearch(page,locale.startsWith('ru')?'ru':'en');
+  const auxiliary = await stubAuxiliary(page,locale.startsWith('ru')?'ru':'en');
   page.setDefaultTimeout(45000);
   page.on('pageerror', e => faults.push(e.message));
   page.on('request', req => {
     const uri = req.url();
-    if (!(uri === model.url || voiceUrls.includes(uri) || search.includes(uri) || uri.startsWith('file:') || uri.startsWith('blob:') || (!standalone && uri.startsWith(url))) || req.method() !== 'GET') {
+    if (!(uri === model.url || voiceUrls.includes(uri) || auxiliary.includes(uri) || uri.startsWith('file:') || uri.startsWith('blob:') || (!standalone && uri.startsWith(url))) || req.method() !== 'GET') {
       faults.push(`Unexpected request: ${req.method()} ${uri.slice(0, 100)}`);
     }
   });

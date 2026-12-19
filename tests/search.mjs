@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { searchModelFor } from '../web/search-models.js';
+import {rankModelFor} from '../web/rank-models.js';
 import { fixture, reply, spec, stubAppModels, voiceUrls, waitForResult } from './pinned.mjs';
 
 const published = process.argv.includes('--public');
@@ -115,7 +116,7 @@ async function run(code) {
     if (allowed.includes(u)) {
       requests.push(u);
       if (req.headers().referer || req.headers().cookie) failures.push('Identifying header');
-    } else if (![model.url,...voiceUrls].includes(u)) failures.push('Unexpected connection to '+new URL(u).hostname);
+    } else if (![model.url,rankModelFor(code)?.url,...voiceUrls].includes(u)) failures.push('Unexpected connection to '+new URL(u).hostname);
   });
   const release = Promise.withResolvers();
   if (!network) {

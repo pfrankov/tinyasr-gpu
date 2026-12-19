@@ -18,9 +18,9 @@ Use **Dictionary** to save names and technical terms in this browser. For exampl
 
 The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 
-**Improve** transcribes the entire recording again, comparing up to four alternatives at each step. The first pass uses one. Watch the same progress bar and speed display while you read or listen. **Stop** keeps the current text. **Undo improvement** brings it back after completion. See [how the second pass works](docs/recognition.md#improve-a-recording).
+**Improve** transcribes the whole recording again. It compares alternative readings using clear words and phrases from earlier in the recording, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording) and [accuracy, size and timing](docs/ranking/).
 
-When you drag in a file, open the file picker or start recording, the app downloads missing speech, speaker and search models in parallel. It uses the recording language you selected. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Russian, Ukrainian, English, French and German also have a small word frequency table for **Improve** (128.5–384.5 KiB). The first pass and live captions do not wait for it. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
 ### Record your voice
 
@@ -83,7 +83,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en')` and `prepareSpeakerModels()` to start downloads early, or `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
+Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en', { beam: 4 })` to cache speech and ranking data for offline use, and `prepareSpeakerModels()` to cache speaker models. Call `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 
 ### Native builds
 

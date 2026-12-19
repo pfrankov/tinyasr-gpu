@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { check, selectModel, download } from '../web/weights.js';
 import { voiceModels } from '../web/voice-models.js';
 import { searchModelFor } from '../web/search-models.js';
+import { rankModelFor } from '../web/rank-models.js';
 
 export const catalog = JSON.parse(await readFile(new URL('../native/tinyasr_cuda/checkpoint.json', import.meta.url)));
 export const spec = code => selectModel(catalog, code);
@@ -31,7 +32,8 @@ export async function voiceWeights(model) {
 
 export async function fixture(model, name = model.name) {
   const dir = process.env.TINYASR_MODELS_DIR;
-  const data = dir ? await readFile(join(dir, name)) : Buffer.from(await download(model));
+  const data = model.name.startsWith('rank-') ? await readFile(new URL('../ranking/'+name.slice(5)+'.bin',import.meta.url))
+    : dir ? await readFile(join(dir, name)) : Buffer.from(await download(model));
   await check(data, model.size, model.sha256);
   return data;
 }
@@ -52,7 +54,18 @@ export async function stubSearch(page, code) {
   return files.map(f=>f.url);
 }
 
-export function stubModel(page, model) {
+export async function stubRanking(page,code) {
+  const rank=rankModelFor(code);
+  if (rank) await page.route(rank.url,async route=>reply(route,await fixture(rank)));
+}
+
+export async function stubAuxiliary(page,code) {
+  await stubRanking(page,code);
+  return [...await stubSearch(page,code),rankModelFor(code)?.url].filter(Boolean);
+}
+
+export async function stubModel(page, model) {
+  for (const code of model.languages) await stubRanking(page,code);
   return page.route(model.url, async route => reply(route, await archive(model)));
 }
 
@@ -84,6 +97,7 @@ export async function offlineAfterDownload(page, model) {
   await page.locator('#prepare').click();
   await ready.waitFor({timeout:180000});
   await page.unroute(model.url);
+  await page.unroute(rankModelFor(en?'en':'ru').url);
   for (const url of voiceUrls) await page.unroute(url);
   for (const file of searchModelFor(en?'en':'ru').files) await page.unroute(file.url);
   await page.context().setOffline(true);

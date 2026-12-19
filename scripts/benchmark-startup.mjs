@@ -9,6 +9,7 @@ import { serve } from './serve.mjs';
 import { archive, fixture, spec, voiceWeights, waitForResult } from '../tests/pinned.mjs';
 import { voiceModels } from '../web/voice-models.js';
 import { searchModelFor } from '../web/search-models.js';
+import { rankModelFor } from '../web/rank-models.js';
 
 const [code='ru', lead='3000', rate='100', repeats='2'] = process.argv.slice(2);
 assert.ok(['en','ru'].includes(code), 'Expected ru or en');
@@ -16,10 +17,10 @@ const leadMs=Number(lead), mbps=Number(rate), pairs=Number(repeats);
 assert.ok(Number.isInteger(leadMs) && leadMs >= 0 && leadMs <= 30000);
 assert.ok(Number.isFinite(mbps) && mbps >= 10 && mbps <= 1000);
 assert.ok(Number.isInteger(pairs) && pairs >= 1 && pairs <= 8);
-const speech=spec(code), search=searchModelFor(code).files;
-const files=[speech, ...voiceModels, ...search];
+const speech=spec(code), auxiliary=[...searchModelFor(code).files,rankModelFor(code)];
+const files=[speech, ...voiceModels, ...auxiliary];
 process.env.TINYASR_MODELS_DIR ||= '.cache';
-const buffers=await Promise.all([archive(speech),...voiceModels.map(voiceWeights),...search.map(f=>fixture(f))]);
+const buffers=await Promise.all([archive(speech),...voiceModels.map(voiceWeights),...auxiliary.map(f=>fixture(f))]);
 const source=resolve(code==='ru'?'web/example.opus':'web/example-en.opus');
 const phrase=code==='ru'?'девочка осталась сиротой':'crying girl';
 
@@ -147,7 +148,12 @@ async function measure(browser, site, pair) {
       const hit=await page.locator('#text p.found time').textContent();
       assert.equal(hit,code==='ru'?'57:56':'12:38');
       const t=await page.evaluate(()=>times);
-      assert.deepEqual(t.requests.sort(),cache==='empty'?[0,1,2,3,4]:[]);
+      const inventory=await page.evaluate(async language=>{
+        const api=await import('./transcriber.js');
+        return Boolean(api.rankModelFor?.(language));
+      },code);
+      const required=inventory?files:files.slice(0,-1);
+      assert.deepEqual(t.requests.sort(),cache==='empty'?required.map((_,i)=>i):[]);
       assert.deepEqual(failures,[]);
       assert.ok(t.start<=t.file && t.file<t.first && t.first<=t.text && t.text<=t.ready);
       const ms=x=>Math.round(x*10)/10;

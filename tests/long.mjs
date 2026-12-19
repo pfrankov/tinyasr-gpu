@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, stubSearch, offlineAfterDownload, waitForResult } from './pinned.mjs';
+import { spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
+import {rankModelFor} from '../web/rank-models.js';
 const en=process.env.PAGE_LANGUAGE==='en';
 const language=en?'en':'ru';
 const model=spec(language);
@@ -30,7 +31,7 @@ try {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.lastCopy=text;}}});
   });
   const problems=[];
-  const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubSearch(page, language) : [])];
+  const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubAuxiliary(page, language) : [rankModelFor(language).url])];
   const requested=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{

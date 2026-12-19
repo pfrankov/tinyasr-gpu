@@ -7,12 +7,14 @@ import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { searchModelFor } from '../web/search-models.js';
 import { voiceModels } from '../web/voice-models.js';
+import {rankModelFor} from '../web/rank-models.js';
 import { archive, fixture, reply, spec, voiceWeights, waitForResult } from './pinned.mjs';
 
 async function session(browser, url, code, action, complete = false) {
   const page = await browser.newPage({locale:'en-US',reducedMotion:'reduce'});
   const speech = spec(code), search = searchModelFor(code)?.files ?? [];
-  const files = [speech, ...voiceModels, ...search];
+  const rank=rankModelFor(code);
+  const files = [speech, ...voiceModels, ...search, rank].filter(Boolean);
   const gates = files.map(()=>Promise.withResolvers());
   const requests = [], failures = [];
   page.setDefaultTimeout(15000);
@@ -94,6 +96,7 @@ async function session(browser, url, code, action, complete = false) {
     const trace = await page.evaluate(()=>weights);
     assert.equal(trace.find(r=>r.url===speech.url).priority,'high');
     for (const f of search) assert.equal(trace.find(r=>r.url===f.url).priority,'low');
+    if (rank) assert.equal(trace.find(r=>r.url===rank.url).priority,'low');
     if (!complete) {
       if (picker) await target('audio').dispatchEvent('cancel');
       else if (action==='drag' && !search.length) {
@@ -142,8 +145,10 @@ async function session(browser, url, code, action, complete = false) {
       for (const [i,f] of search.entries()) gates[i+1+voiceModels.length].resolve(await fixture(f));
       await page.locator('.find[aria-busy=false]').waitFor();
       assert.ok(await target('retrySearch').isHidden());
+      // Neither transcription nor search waits for the ranking table.
+      if (rank) gates.at(-1).resolve(await fixture(rank));
       if (delayedCache) {
-        await page.waitForFunction(()=>window.saving===5);
+        await page.waitForFunction(count=>window.saving===count,files.length);
         await page.evaluate(()=>persist.resolve());
       }
       await target('again').click();

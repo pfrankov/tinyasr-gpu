@@ -79,6 +79,7 @@ test-web: standalone
 	node tests/cache.mjs
 	node tests/browser.mjs --standalone
 	node tests/sdk.mjs
+	node tests/ranking-io.mjs
 	node tests/live-sdk.mjs
 	node tests/personal.mjs
 	CPU=1 node tests/personal.mjs

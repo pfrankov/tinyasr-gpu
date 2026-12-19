@@ -8,17 +8,17 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve, basename } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
-import { spec } from '../tests/pinned.mjs';
+import { spec, stubRanking } from '../tests/pinned.mjs';
 import { recognitionOptions } from './recognition-options.mjs';
 
 const [directory,runs='3',language='ru',option]=process.argv.slice(2);
-const improve=option==='--improve';
+const improve=option==='--improve', capture=option==='--candidates';
 const count=Number(runs);
-if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !improve)) {
-  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve]');
+if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !improve && !capture)) {
+  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve|--candidates]');
 }
 const pack=spec(language);
-const recognition=await recognitionOptions(language,improve?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env);
+const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env);
 const weights=resolve(process.env.TINYASR_MODELS_DIR || '.cache',pack.name+'.gz');
 const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
 assert.ok(Array.isArray(manifest.files) && manifest.files.length>0 && manifest.files.length<=10000);
@@ -43,6 +43,7 @@ const {server,url}=await serve(0,{directory:process.env.CANDIDATE_DIR});
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
 try {
   const page=await browser.newPage();
+  if (improve) await stubRanking(page,language);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   // Initialize the actual adapter in a new headless process before using it.
@@ -53,7 +54,7 @@ try {
   }));
   await page.goto(url+'bench');
   await page.locator('input').setInputFiles([weights,...files]);
-  const width=await page.evaluate(async ({language,pack,recognition,improve})=>{
+  const width=await page.evaluate(async ({language,pack,recognition,improve,capture})=>{
     const {default:init,AudioFile,TinyASR}=await import('./tinyasr.js');
     const {applyDictionary,dictionaryPlan}=await import('./dictionary.js');
     const {wordTimes,selectRefinedSegments}=await import('./timing.js');
@@ -71,6 +72,8 @@ try {
     const decoder=model.take_decoder();
     const spelling=dictionaryPlan(language,recognition.dictionary);
     const segmenter=new Intl.Segmenter(locale(language),{granularity:'word'});
+    const ranking=improve || capture ? await import('./rerank.js') : null;
+    const bits=improve ? await (await import('./models.js')).loadRanking(language,{signal:new AbortController().signal}) : null;
     const limit=gpuWindowLimit(navigator.hardwareConcurrency,navigator.deviceMemory);
     async function configure(beam) {
       decoder.configure(spelling?.terms??'',beam);
@@ -80,7 +83,8 @@ try {
     }
     async function pass(beam,width) {
       const rows=[],batch=[],owners=[];
-      let milliseconds=0,groups=0;
+      let milliseconds=0,groups=0,rankMs=0;
+      let previousFile,rank;
       async function submit() {
         const started=performance.now();
         const result=await model.recognize(batch,decoder);
@@ -93,7 +97,24 @@ try {
           if (spelling || recognition.wordScores) {
             const start=dest.samples/16000, end=(dest.samples+r.samples)/16000;
             const words=wordTimes(text,r.frames,segmenter,start,end,recognition.wordScores?r.margins:undefined);
-            const part=applyDictionary({start,end,text,words},spelling,segmenter);
+            const main={start,end,text,words};
+            let selected=main;
+            if (ranking && beam===4) {
+              const t=performance.now();
+              const rivals=ranking.takeCandidates(r).map(c=>({
+                start,end,text:c.text,gap:c.gap,words:wordTimes(c.text,c.frames,segmenter,start,end,c.margins)
+              }));
+              if (improve) {
+                if (previousFile!==dest) {
+                  rank=ranking.createRanker(segmenter,spelling,bits);
+                  previousFile=dest;
+                }
+                selected=rank(main,rivals);
+                if (selected!==main) dest.reranked++;
+                rankMs+=performance.now()-t;
+              } else dest.windows.push({main,rivals});
+            }
+            const part=applyDictionary(selected,spelling,segmenter);
             text=part.text;
             if (recognition.wordScores) dest.segments.push(part);
           }
@@ -107,6 +128,8 @@ try {
       }
       for (const file of audio) {
         const row={file:file.name,text:[],samples:0,parts:0,empty_parts:0};
+        if (beam===4 && capture) row.windows=[];
+        if (beam===4 && improve) row.reranked=0;
         if (recognition.wordScores) row.segments=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
@@ -120,14 +143,14 @@ try {
         } finally {input.free();}
       }
       if (batch.length) await submit();
-      return {rows,groups,milliseconds};
+      return {rows,groups,milliseconds:milliseconds+rankMs,rankMs};
     }
     // The first version already exists when Improve is clicked. Compute
     // it once, outside the repeated second-pass model timings.
-    const first=improve?(await pass(1,await configure(1))).rows:null;
+    const first=improve||capture?(await pass(1,await configure(1))).rows:null;
     const width=await configure(recognition.beam);
     window.run=async()=>{
-      const {rows,groups,milliseconds}=await pass(recognition.beam,width);
+      const {rows,groups,milliseconds,rankMs}=await pass(recognition.beam,width);
       if (recognition.wordScores) {
         // Replay the app's decision step outside model timing. Start each
         // pass with an empty, in-memory vocabulary and keep file boundaries.
@@ -138,6 +161,10 @@ try {
           if (first) {
             const old=first[i].segments;
             row.segments=selectRefinedSegments(old,row.segments);
+            if (capture) for (const [j,w] of row.windows.entries()) {
+              w.first=old[j];
+              w.kept=row.segments[j]===old[j];
+            }
             row.kept=row.segments.filter((s,j)=>s===old[j]).length;
             row.text=row.segments.map(s=>s.text).filter(Boolean);
             row.empty_parts=row.parts-row.text.length;
@@ -157,16 +184,16 @@ try {
           delete row.segments;
         }
       }
-      return {groups,milliseconds,rows:rows.map(({text,samples,...meta})=>({
+      return {groups,milliseconds,rankMs,rows:rows.map(({text,samples,...meta})=>({
         ...meta,duration_s:samples/16000,text:text.join(' ')
       }))};
     };
     window.release=()=>{decoder.free(); model.free();};
     return width;
-  },{language,pack,recognition,improve});
+  },{language,pack,recognition,improve,capture});
   let reference;
   for (let i=0;i<=count;i++) {
-    const {rows,groups,milliseconds}=await page.evaluate(()=>window.run());
+    const {rows,groups,milliseconds,rankMs}=await page.evaluate(()=>window.run());
     assert.equal(rows.length,files.length);
     let samples=0,nonempty=0,parts=0,emptyParts=0,emptyFiles=0;
     for (const [j,row] of rows.entries()) {
@@ -188,7 +215,7 @@ try {
     }
     assert.equal(digest,reference,'Transcript changed after warm-up');
     console.error(JSON.stringify({run:i,warmup:i===0,browser:browser.version(),dataset:manifest.dataset,
-      ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0)}:{}),
+      ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0),rankMs,reranked:rows.reduce((n,row)=>n+row.reranked,0)}:{}),
       beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
       language,inputSha256,width,files:rows.length,parts,emptyParts,emptyFiles,groups,audio_s:samples/16000,
       nonempty_s:nonempty/16000,compute_s:milliseconds/1000,realtime_x:(nonempty/16000)/(milliseconds/1000),sha256:digest}));

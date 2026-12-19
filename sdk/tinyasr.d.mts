@@ -106,8 +106,8 @@ export interface TranscriptionOptions extends RequestOptions {
   vocabulary?: readonly VocabularyEntry[];
   /** Confirmed whole words or phrases to substitute once per match. */
   replacements?: readonly {from:string; to:string}[];
-  /** Default 1. Width 4 searches more token paths and lifts quiet
-   * speech in completed file windows before feature extraction. */
+  /** Default 1. Width 4 lifts quiet file windows, compares final paths
+   * with earlier speech and uses the selected language's word table where available. */
   beam?: 1 | 4;
   /** Include relative logit margins for manual review. */
   wordScores?: boolean;
@@ -120,8 +120,11 @@ export interface TranscriptionOptions extends RequestOptions {
   onAudio?: (audio:Blob, partialSeconds?:number) => void;
 }
 export function modelFor(language:string): Model;
+/** Fixed, language-specific word evidence for the optional second pass. */
+export function rankModelFor(language:string): Readonly<Pick<Model,'name'|'url'|'size'|'sha256'>> | undefined;
 export function modelState(language:string): Promise<'saved'|'session'|'missing'>;
-export function prepareModel(language:string, options?:RequestOptions<ModelProgress>): Promise<Model>;
+/** Pass beam: 4 to prepare both the speech model and its word frequency table for offline use. */
+export function prepareModel(language:string, options?:RequestOptions<ModelProgress> & {beam?:1|4}): Promise<Model>;
 export function forgetModel(language:string): Promise<void>;
 /** Append-only mono 16 kHz source. Pass it to transcribe() before writing. */
 export class LiveAudio {

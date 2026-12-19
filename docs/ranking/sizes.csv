@@ -1,0 +1,11 @@
+asset,before,after,added,added_gzip
+dist/tinyasr_bg.wasm,2369936,2386333,16397,5141
+dist/worker.js,82069,86523,4454,1346
+dist/transcriber.js,18196,19192,996,264
+dist/rank-models.js,0,902,902,634
+dist/models.js,10085,10514,429,155
+dist/file-models.js,2991,3137,146,46
+dist/i18n.js,30466,30785,319,50
+dist/app.js,30738,31133,395,154
+sdk/tinyasr.mjs,1207859,1221177,13318,7722
+instant-voice-to-text.html,8114971,8129997,15026,7660

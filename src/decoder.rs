@@ -259,9 +259,21 @@ pub(crate) struct Decoded {
     pub frames: Vec<u16>,
     #[cfg(any(target_arch = "wasm32", test))]
     pub margins: Vec<u8>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub rivals: Vec<(f32, Decoded)>,
 }
 
 impl Decoded {
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn add_rival(&mut self, gap: f32, path: Decoded) {
+        if !path.text.is_empty()
+            && self.text != path.text
+            && !self.rivals.iter().any(|(_, other)| other.text == path.text)
+        {
+            self.rivals.push((gap, path));
+        }
+    }
+
     fn append(&mut self, id: usize, piece: &str, _frame: usize, _margin: u8) {
         if id == 12 {
             return; // EOU updates decoder state but has no printable characters.

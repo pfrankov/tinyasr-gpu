@@ -102,6 +102,15 @@ fn choose_live(bucket:u32) {
     beams[win].available=size;
     beams[win].which=0u;
 }
+fn write_path(path:PathState,offset:u32) {
+    var node=path.head;
+    for(var word=path.length;word>0u;word--){
+        let e=beams[win].history[node];
+        tokens[offset+word]=e.y;
+        node=e.x;
+    }
+    tokens[offset]=path.length+1u;
+}
 fn publish(n:u32) {
     let b=n%5u;
     if params.kind==0u {choose_live(b);}
@@ -110,25 +119,38 @@ fn publish(n:u32) {
     var mass=vec2f(-1e30);
     var high=vec2f(-1e30);
     var selected=vec2u(0u);
+    var spoken=Ranking(vec4f(-1e30),vec4u(0xffffffffu));
     for(var k=0u;k<count;k++){
         var h=beams[win].buckets[b].paths[k];
         if params.kind==0u {h=beams[win].live[k];}
         let speech=h.spoken;
         mass[speech]=add_mass(mass[speech],h.score);
+        if speech!=0u {spoken=insert(spoken,h.score,k);}
         if h.score>high[speech] {high[speech]=h.score;selected[speech]=k;}
     }
     let k=selected[select(0,1,mass.y>mass.x)];
     var winner_path=beams[win].buckets[b].paths[k];
     if params.kind==0u {winner_path=beams[win].live[k];}
     if winner_path.length>2400u {beams[win].stage=3u;return;}
-    var node=winner_path.head;
     let offset=win*2401u;
-    for(var word=winner_path.length;word>0u;word--){
-        let e=beams[win].history[node];
-        tokens[offset+word]=e.y;
-        node=e.x;
+    write_path(winner_path,offset);
+    // Use the unused tail of this window's readback. A rival always
+    // includes its score gap and complete timed tokens. Never cross into
+    // the next window or turn a silence decision into speech.
+    if winner_path.spoken!=0u {
+        var used=winner_path.length+1u;
+        for(var rank=1u;rank<4u;rank++){
+            let id=spoken.ids[rank];
+            if id==0xffffffffu {break;}
+            var p=beams[win].buckets[b].paths[id];
+            if params.kind==0u {p=beams[win].live[id];}
+            if used+2u+p.length>2401u {break;}
+            tokens[offset+used]=bitcast<u32>(winner_path.score-p.score);
+            write_path(p,offset+used+1u);
+            used+=p.length+2u;
+            tokens[offset]=(rank<<16u)|(winner_path.length+1u);
+        }
     }
-    tokens[offset]=winner_path.length+1u;
     beams[win].stage=2u;
 }
 fn next_task(n:u32)->vec4u {

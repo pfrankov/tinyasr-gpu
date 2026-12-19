@@ -1,6 +1,6 @@
 # Benchmark results and verification
 
-[Improve on completed recordings](improve/) compares first-pass recognition, the previous second pass and the current button. It includes word and character errors and separates model time from the wait for visible text.
+[Ranking on completed recordings](ranking/) compares the temporary dictionary, neighbouring words and the learned ranker. The [earlier Improve study](improve/) measured quiet speech and missing-phrase protection. Both distinguish model time from the wait for visible text.
 
 [CUDA streaming, slow input and long-recording accuracy](optimization/) includes the 0.3.2 comparison and [reproduction steps](optimization/reproduce.md).
 
@@ -495,7 +495,7 @@ Text-only SHA-256 digests use one UTF-8 `filename<TAB>text<LF>` line per file, s
 ## Verification scope and limits
 
 - We checked the interface language, initial audio language and sample for `ru-RU`, `en-US`, `en-GB` and `fr-FR`. Opening the page did not fetch audio or weights. After the English hour in Chrome we selected Russian and transcribed a Russian WAV. The UI stayed in English and the app reused the speech package. Russian and English use separate search files.
-- The [parallel download check](benchmarks.md#parallel-model-downloads) passed in Chrome 159, Playwright WebKit 27.2 and Firefox 162 on macOS, and Chrome 158 and Edge 159 on Windows. We held the responses until all five requests were in flight, then released speech first. The transcript and literal matches were available while speaker and search files were still pending. Connection reuse and transfer times depend on the browser and network.
+- The earlier [parallel download check](benchmarks.md#parallel-model-downloads) passed in Chrome 159, Playwright WebKit 27.2 and Firefox 162 on macOS, and Chrome 158 and Edge 159 on Windows. We held the responses until all five requests of that build were in flight, then released speech first. The transcript and literal matches were available while speaker and search files were still pending. The new [ranking measurement](ranking/#first-download) includes a sixth file for Russian.
 - Tests covered the system theme and manual overrides, reduced motion, dropping files on the header, text and footer, busy-state handling, repeated jobs and keeping the previous result when a replacement file fails.
 - With a simulated clock, the standalone page released six workers after one idle minute. We then sought to 30:00 while paused, exported all 277 paragraphs and ran another file offline. Chrome, WebKit and Firefox postponed cleanup when a new job started.
 - The player regression tests use real metadata and paused seeks. They simulate Play, Pause and clock progression. The video tests additionally use native playback with the media element muted. Tests covered highlighting, independent scrolling, returning to the current phrase, search, word clicks and the timeline. Word timings are approximate.

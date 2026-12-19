@@ -3,11 +3,12 @@ import { speechLead } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
 import { voiceModels } from './voice-models.js';
+import {rankModelFor} from './rank-models.js';
 
 // The language of the recording determines the complete download set.
 // Keep the same list for the displayed size, the picker and offline use.
 function filesFor(code) {
-  return [modelFor(code), ...voiceModels, ...(searchModelFor(code)?.files ?? [])];
+  return [modelFor(code), ...voiceModels, ...(searchModelFor(code)?.files ?? []), rankModelFor(code)].filter(Boolean);
 }
 
 const size = file => file.gzipSize ?? file.size;
@@ -26,10 +27,10 @@ export async function fileModelState(code) {
 
 // Start every file independently. Only an explicit offline download
 // waits for the whole set. A selected recording joins just what it needs.
-export async function prepareFileModels(code, signal, {missing, onSpeech, onProgress, verifyCache = false, searchOnly = false} = {}) {
+export async function prepareFileModels(code, signal, {missing, onSpeech, onProgress, verifyCache = false, auxiliaryOnly = false} = {}) {
   signal.throwIfAborted();
   const files = filesFor(code);
-  if (searchOnly) {
+  if (auxiliaryOnly) {
     // Live inference owns speech and voice weights from the first frame.
     return Promise.allSettled(files.slice(1+voiceModels.length).map(file=>
       prepareWeight(file,{signal,missing:missing?.has(file.url)})));
@@ -64,5 +65,6 @@ export async function prepareFileModels(code, signal, {missing, onSpeech, onProg
   const failed = results.findIndex(result=>result.status==='rejected');
   if (failed < 0) return;
   if (failed === 0) throw results[failed].reason;
+  if (files[failed]===rankModelFor(code)) return 'rank';
   return failed <= voiceModels.length ? 'voice' : 'search';
 }
