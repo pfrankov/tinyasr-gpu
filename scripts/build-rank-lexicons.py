@@ -2,7 +2,7 @@
 # requires-python = ">=3.12,<3.13"
 # dependencies = ["wordfreq==3.1.1"]
 # ///
-"""Reproduce the small per-language Bloom filters used by Improve."""
+"""Reproduce the small per-language Bloom filters used by both passes."""
 
 import argparse
 import hashlib
@@ -11,8 +11,9 @@ from pathlib import Path
 
 from wordfreq import get_frequency_dict
 
-SIZES = {"de": 256, "en": 128, "fr": 128, "ru": 384, "uk": 256}
-NOTICE = b"""TinyASR word membership table v1
+SIZES = {"de": 640, "en": 320, "fr": 320, "ru": 960, "uk": 640}
+PROBES = 10
+NOTICE = b"""TinyASR word membership table v2
 Bloom filter derived from Robyn Speer's wordfreq 3.1.1.
 https://pypi.org/project/wordfreq/3.1.1/
 CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/
@@ -36,10 +37,11 @@ def build(language, kib):
     # wordfreq returns decreasing frequency, with deterministic order within ties.
     words = (w for w in get_frequency_dict(language) if len(w) >= 3 and w.isalpha() and w.islower())
     bits = bytearray(kib * 1024)
-    for word in islice(words, len(bits)):
+    # Sixteen bits per entry reduce spurious hits on local token changes.
+    for word in islice(words, len(bits) // 2):
         h = fingerprint(word)
         step = (h >> 16) | 1
-        for _ in range(6):
+        for _ in range(PROBES):
             bit = h % (len(bits) * 8)
             bits[bit >> 3] |= 1 << (bit & 7)
             h = (h + step) & MASK
