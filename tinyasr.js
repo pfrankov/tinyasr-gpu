@@ -67,10 +67,14 @@ export class AudioFile {
     /**
      * @param {{ read(start: number, end: number): Promise<Uint8Array> }} reader
      * @param {number} len
+     * @param {string | null} [language]
      * @returns {Promise<AudioFile>}
      */
-    static async open(reader, len) {
-        const ret = await (__wbg_jspi_audiofile_open ??= WebAssembly.promising(wasm.audiofile_open))(reader, len);
+    static async open(reader, len, language) {
+        const val2 = +len;
+        var ptr0 = isLikeNone(language) ? 0 : passStringToWasm0(language, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        var len0 = WASM_VECTOR_LEN;
+        const ret = await (__wbg_jspi_audiofile_open ??= WebAssembly.promising(wasm.audiofile_open))(reader, val2, ptr0, len0);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }
@@ -164,12 +168,22 @@ export class FeatureExtractor {
     /**
      * Match the file decoder's low-energy boundary on a growing PCM window.
      * @param {Float32Array | number[]} pcm
+     * @param {string | null} [language]
      * @returns {number}
      */
-    static cut(pcm) {
-        const ptr0 = passArrayF32ToWasm0(pcm, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.featureextractor_cut(ptr0, len0);
+    static cut(pcm, language) {
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passArrayF32ToWasm0(pcm, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = isLikeNone(language) ? 0 : passStringToWasm0(language, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.featureextractor_cut(ptr0, len0, ptr1, len1);
         if (ret[2]) {
             throw takeFromExternrefTable0(ret[1]);
         }

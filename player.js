@@ -113,12 +113,12 @@ export function initPlayer(onPosition, adjacent, excerpt) {
     indicate(position);
   }
 
-  function seekTo(t) {
+  function seekTo(t, action = 'seek') {
     if (!duration) return;
     const seconds = clamp(t, duration);
     if (!media.error && url) media.currentTime = seconds;
     if (!url) pendingSeek = seconds;
-    indicate(seconds, 'seek');
+    indicate(seconds, action);
   }
 
   // Use the actual viewport, including the space left by a phone keyboard.

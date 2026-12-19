@@ -28,7 +28,10 @@ export async function liveSpeech(port,{cut,infer,commit,preview}) {
       const parts=[];
       let offset=0;
       do {
-        const length=cut(buffer.subarray(offset,used));
+        // Short drafts already fit. Feature extraction validates the PCM,
+        // so avoid transferring the same samples into WASM twice.
+        const left=used-offset;
+        const length=left>=2560 && left<=16*waveRate ? left : cut(buffer.subarray(offset,used));
         const at=start+offset;
         const match=cached.find(item=>item.at===at && item.length===length);
         const part=match?.part ?? await infer(buffer.subarray(offset,offset+length));

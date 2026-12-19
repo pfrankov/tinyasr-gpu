@@ -4,24 +4,27 @@ import { movieTimeline, playbackPart } from './soundtrack.js';
 import { speakerFeed, voiceReader } from './voice-worker.js';
 import { readAhead } from './read-ahead.js';
 
-export function source(port, size) {
+export function source(port, size, pipeline = false) {
   return readAhead(
     size,
     (start, end) =>
       new Promise(resolve => {
         port.onmessage = ({ data }) => resolve(data);
         port.postMessage({ start, end });
-      })
+      }),
+    pipeline
   );
 }
 
-async function openAudio({ wasm, file, size, movie }) {
+async function openAudio({ wasm, file, size, movie, language }) {
   await init({ module_or_path: wasm });
-  if (!movie) return AudioFile.open(source(file, size), size);
+  // This dedicated port can fetch another range while the codec runs.
+  // The direct reader shares a port with model requests and stays serial.
+  if (!movie) return AudioFile.open(source(file, size, true), size, language);
   const metadata = await movieAudio(movie);
   const { stream } = metadata;
   const edits = movieTimeline(metadata);
-  const audio = await AudioFile.open(readAhead(stream.size, stream.read, true), stream.size);
+  const audio = await AudioFile.open(readAhead(stream.size, stream.read, true), stream.size, language);
   if (edits) audio.set_timeline(edits);
   return audio;
 }
@@ -135,10 +138,14 @@ export function stream({ control, input, waveform }) {
         if (budget) timer = setTimeout(finish, budget);
       });
     }
-    async function next_window() {
+    async function next_window(budget) {
       if (done && !queue.length) return;
       prefetch(1);
-      if (!queue.length) await waitFor(1);
+      if (!queue.length) {
+        await waitFor(1, budget);
+        // A time limit is neither EOF nor a consumed prefetch credit.
+        if (!queue.length) return null;
+      }
       target--;
       const data = queue.shift();
       if (data.type === 'error') throw Error(data.message);

@@ -1,4 +1,5 @@
 import { workerLimit } from './parallelism.js';
+import { pairedReader } from './read-ahead.js';
 import { dictionaryPlan } from './dictionary.js';
 import { reviewSpan } from './choices.js';
 import { prepareRuntime } from './resource.js';
@@ -269,8 +270,9 @@ export class Transcriber {
             reject(error);
           }
         };
-        // File access stays with the page that owns the Blob. One request at
-        // a time, no base64, with ownership of every block moved to the worker.
+        // Only the page owns the Blob. Transfer each requested block to
+        // the worker once, even when storage reads overlap.
+        const read = pairedReader(file, controller.signal);
         const serve = port => async ({data: {start, end, weights, cachedOnly}}) => {
           try {
             let block;
@@ -279,7 +281,7 @@ export class Transcriber {
                 signal:controller.signal, cachedOnly, onProgress:cachedOnly ? undefined : onProgress
               }));
               block = bytes?.buffer;
-            } else block = await file.slice(start, end).arrayBuffer();
+            } else block = await read(start, end, segments.length > 0);
             controller.signal.throwIfAborted();
             port.postMessage(block, block ? [block] : []);
           } catch (error) {
@@ -321,7 +323,7 @@ export class Transcriber {
           filePort.port1.onmessage = serve(filePort.port1);
           preparation.push(() => filePort.port1.close());
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
-            {movie:movie ? file : undefined});
+            {movie:movie ? file : undefined, language:this.#language});
           reader = helper('features', {input:pcm.port2,output:input.port1},
             {playback:movie && Boolean(onAudio), diarization});
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
