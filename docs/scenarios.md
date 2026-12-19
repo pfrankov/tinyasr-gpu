@@ -66,7 +66,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 ## Microphone recording
 
-For the live view, see the [visual regression scenarios in Russian](live-transcript.ru.md).
+For the live view, see the [visual regression scenarios in Russian](live-transcript.ru.md) and the [word latency benchmark](benchmarks.md#word-latency).
 
 | Action | Expected result |
 | --- | --- |

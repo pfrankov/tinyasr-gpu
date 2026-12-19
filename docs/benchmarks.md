@@ -96,6 +96,25 @@ For a continuous hour, run `node tests/microphone-hour.mjs --realtime`. This use
 
 The JSON row reports the actual backend, audio duration and five wall-clock intervals. `firstMs` and `secondSpeakerMs` start when recording begins. The first excerpt has about one second of silence and the second reader enters at eight seconds. `afterStopTextMs` ends at the first confirmed text in the result view. `afterStopAllTextMs` ends when all speech segments have been committed. `afterStopReadyMs` ends when both the document and the speaker groups are ready. All three start at the finish click. `model` is the displayed ASR compute time, including draft passes. Compare it separately from user-visible latency. The runner checks scroll behavior and compares timestamped TXT with a second transcription of the downloaded WAV.
 
+### Word latency
+
+[The word benchmark](../scripts/benchmark-live-words.mjs) runs the recording view, ASR and speaker models in Chrome. Install FFmpeg. Leave `TINYASR_MODELS_DIR` unset for automatic downloads or supply the [speech and speaker models](#combined-speech-and-speaker-processing). The runner feeds the same 16 kHz PCM to each build in 2,048-sample blocks at real speed. This isolates the time from recorded speech to readable words. It excludes microphone hardware, permission and downloads. Use the virtual microphone test above for the full capture path.
+
+```sh
+npm run build
+export CHROME_CHANNEL=chrome
+node scripts/benchmark-live-words.mjs webgpu 3 > words-webgpu.jsonl
+node scripts/benchmark-live-words.mjs cpu 3 > words-cpu.jsonl
+```
+
+To reproduce the [comparison](verification.md#word-latency), set `BASELINE_DIR` to the built site from `a5fdb86` before running those two commands. The runner alternates the order of the two builds and checks equality within each language and backend. Use `CANDIDATE_DIR` for a build outside `dist`. Run one benchmark at a time with the computer awake. Each pair takes at least a minute per backend.
+
+- The 13.4 s Russian input combines the [FLEURS fixture](../tests/fixtures/ru.wav) and the first eight seconds of the Russian example. The 16 s English input combines eight seconds from the English example at 0 and 1,820 s. Both recordings change speakers.
+- The script lists approximate word endings in milliseconds, marked by listening to the clips and inspecting the waveform. It aligns visible words in order, ignoring case and punctuation. Consecutive words can blend together, so the results describe these clips and have no sample-level precision.
+- `firstMs` measures the delay from the marked end to the first frame in which the correct word reaches 50% opacity. `stableMs` starts at the same boundary and ends when the word stays correct through the final result. Early predictions count as zero delay. Scores cover words shared by the reference and final transcript. A word seen only at completion uses the completion time.
+- Pool individual word delays for the median and 90th percentile. Divide the sum of `singles` by the sum of `updates` to measure how often the draft gains exactly one word. This counts text changes before the fade. Revisions that keep or reduce the word count are excluded.
+- `computeMs` includes provisional ASR passes. `stopMs` measures time from end of input to the final speech and speaker results. Check `maxInputLatenessMs` for delays feeding the audio. Each run compares all segments, word scores, timing and speaker turns against a separate WAV transcription. `input` and `output` contain SHA-256 digests of the PCM and result.
+
 <a id="reading-latency"></a>
 ## Time to readable text
 
@@ -389,6 +408,22 @@ node scripts/benchmark-batches.mjs .cache/test 3 ru > .cache/batch-test.jsonl
 ```
 
 Replace `test` with `dev` for FLEURS development data. The [per-file runner](../scripts/corpus.mjs) makes one SDK call per WAV. The [batch runner](../scripts/benchmark-batches.mjs) packs windows across files and checks input hashes, output order, lengths and repeatability. It writes one prediction per file to stdout and timing records to stderr. Exclude the record with `warmup: true`. The duration numerator for the batch rate is `nonempty_s`.
+
+For live **quality** checks, use `--live` on short mono recordings. The runner delivers part of each recording, waits for a real draft, then supplies the remaining samples and finishes. This exercises the same PCM16 conversion as the microphone. Delivery is accelerated, so use the [word latency test](#word-latency) for timings.
+
+With `BASELINE_DIR` pointing at the earlier site's build and the new site in `dist`, compare the Russian FLEURS development split as follows. Substitute `cpu` for `webgpu` to check the CPU path.
+
+```sh
+asr=native/.venv/bin/tinyasr-ru
+"$asr" corpus fleurs-dev .cache/live-dev
+CANDIDATE_DIR="$BASELINE_DIR" node scripts/corpus.mjs webgpu .cache/live-dev/audio --live > .cache/live-before.jsonl
+node scripts/corpus.mjs webgpu .cache/live-dev/audio --live > .cache/live-after.jsonl
+"$asr" score .cache/live-dev/references.tsv .cache/live-before.jsonl
+"$asr" score .cache/live-dev/references.tsv .cache/live-after.jsonl
+"$asr" compare .cache/live-before.jsonl .cache/live-after.jsonl
+```
+
+Check that every `partialCount` is positive. For each filename the same `segmentSha256` means the complete segment JSON matched, including text, token offsets, word timing and score margins. Compare within a backend because the segment also records the backend name.
 
 For Balalaika, use the original WAV set. Its reference transcripts are machine-generated. Use FLEURS to measure word error rate against human references.
 

@@ -80,7 +80,7 @@ impl Recognizer {
         let features = self.fbank.features(pcm);
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
-        let ep = self.encoder.encode(features).await?;
+        let ep = self.encoder.encode(features, None).await?;
         let result = self.decoder.decode(&ep).map_err(String::from)?;
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -158,7 +158,11 @@ impl Encoder {
         }
     }
 
-    async fn encode(&mut self, features: Vec<f32>) -> Result<Vec<f32>, String> {
+    async fn encode(
+        &mut self,
+        features: Vec<f32>,
+        prefix: Option<&mut cpu::Prefix>,
+    ) -> Result<Vec<f32>, String> {
         let plan = self.template.window(features.len() / fbank::BINS);
         #[cfg(feature = "gpu")]
         if let Some(gpu) = self.gpu.as_mut() {
@@ -167,7 +171,7 @@ impl Encoder {
                 return Ok(ep);
             }
         }
-        Ok(cpu::encode(&plan, &self.weights, features))
+        Ok(cpu::encode(&plan, &self.weights, features, prefix))
     }
 }
 

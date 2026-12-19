@@ -114,7 +114,6 @@ pub struct Step<T = Op> {
 }
 
 pub struct Plan<T = Op> {
-    #[cfg(feature = "gpu")]
     pub front_end: usize,
     pub steps: Vec<Step<T>>,
     pub sizes: Vec<usize>,
@@ -211,7 +210,6 @@ impl Plan {
         Self {
             steps,
             sizes,
-            #[cfg(feature = "gpu")]
             front_end: self.front_end,
         }
     }
@@ -252,7 +250,7 @@ impl<T> Plan<T> {
     pub fn layout(
         input: Tensor,
         mut steps: Vec<Step<T>>,
-        _front_end: usize,
+        front_end: usize,
         isolate: impl Fn(&T) -> bool,
     ) -> Self {
         let mut last = vec![0; steps.len() + 1];
@@ -290,8 +288,7 @@ impl<T> Plan<T> {
             }
         }
         Plan {
-            #[cfg(feature = "gpu")]
-            front_end: _front_end,
+            front_end,
             steps,
             sizes,
         }
@@ -555,6 +552,43 @@ fn specialize_all_lengths() {
                 }
             }
             assert!(bound.sizes.iter().zip(&max.sizes).all(|(n, m)| n <= m));
+        }
+
+        // Both architectures must give the exact file projection when the
+        // microphone window grows, is cut back, or no longer shares a prefix.
+        let bank = crate::fbank::Fbank::new();
+        let mut cache = crate::cpu::Prefix::default();
+        let mut pcm: Vec<_> = (0..crate::audio::WINDOW)
+            .map(|i| (i as f32 * 0.031).sin() * 0.25)
+            .collect();
+        for (end, change) in [
+            (2560, 0),
+            (4095, 0),
+            (6400, 0),
+            (6703, 0),
+            (36_817, 0),
+            (36_818, 0),
+            (82_000, 0),
+            (82_000, 71_123),
+            (pcm.len(), 0),
+            (164_800, 0),
+            (8193, 1),
+            (8192, 0),
+        ] {
+            if change != 0 {
+                pcm[change] += 0.1;
+            }
+            let features = bank.features(&pcm[..end]);
+            let plan = max.window(features.len() / crate::fbank::BINS);
+            let full = crate::cpu::encode(&plan, &w, features.clone(), None);
+            let live = crate::cpu::encode(&plan, &w, features, Some(&mut cache));
+            assert_eq!(full.len(), live.len());
+            assert!(
+                full.iter()
+                    .zip(live)
+                    .all(|(x, y)| x.to_bits() == y.to_bits()),
+                "{name} at {end}"
+            );
         }
     }
 }

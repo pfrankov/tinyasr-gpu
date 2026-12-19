@@ -265,7 +265,7 @@ The [speech worker](../web/live-asr.js) revises the newest phrase. With 18 secon
 
 On an M4 Pro, Chrome 159.0.8154.110 recorded speech through its virtual microphone on WebGPU and CPU. Firefox 162.0 and Playwright WebKit 27.2 used a 48 kHz Web Audio input on CPU. The checks covered the personal dictionary, playback, search, TXT export, **Improve** and re-uploading the downloaded WAV. No physical microphone was opened.
 
-These are individual wall-clock checks with prepared model weights on the same Mac. The two readers alternate every eight seconds. The input starts with about 1.02 seconds of silence. First words and speaker labels are timed from the start of capture. The last column starts at the finish click and includes final speaker grouping. The earlier version at `69c8567` first showed text after Stop.
+These individual checks predate the [word latency improvements](#word-latency). They used prepared model weights on the same Mac. The two readers alternate every eight seconds. The input starts with about 1.02 seconds of silence. First words and speaker labels are timed from the start of capture. The last column starts at the finish click and includes final speaker grouping. The earlier version at `69c8567` first showed text after Stop.
 
 | Source and backend | First words | Second speaker label | Stop to complete result |
 | --- | ---: | ---: | ---: |
@@ -314,6 +314,46 @@ node tests/microphone.mjs --public
 node tests/microphone-live.mjs --public
 node tests/microphone-hour.mjs --public
 ```
+
+<a id="word-latency"></a>
+### Word latency during recording
+
+We compared [the earlier recording view](https://github.com/pfrankov/tinyasr-gpu/commit/a5fdb868607f94ffd24c8428f8b7015c45a27d3d) with the faster preview in Chrome 159.0.8154.110 on a MacBook Pro with an M4 Pro. The [benchmark](benchmarks.md#word-latency) fed two fixed recordings at real speed, with speaker detection enabled and the models warmed up. Each language and backend ran three pairs in alternating order. [Raw results](live-words.jsonl) include the word delays and input and output digests.
+
+The table shows **before → after**. Times are milliseconds from the approximate end of a spoken word to the first frame where the correct word reached 50% opacity. The stable median counts the time until it stayed correct. A single-word update increases the draft length by one word before animation. The combined rows pool individual observations from both languages.
+
+| Backend | Speech | Median | P90 | Stable median | Single-word updates |
+| --- | --- | ---: | ---: | ---: | ---: |
+| WebGPU | Russian | 382 → 152 | 907 → 489 | 488 → 194 | 20% → 83% |
+| WebGPU | English | 486 → 151 | 959 → 359 | 486 → 151 | 25% → 74% |
+| WebGPU | Both | 463 → 152 | 930 → 396 | 488 → 161 | 23% → 78% |
+| WASM CPU | Russian | 868 → 559 | 2452 → 1632 | 868 → 663 | 24% → 31% |
+| WASM CPU | English | 942 → 508 | 2121 → 1138 | 942 → 508 | 0% → 49% |
+| WASM CPU | Both | 935 → 521 | 2312 → 1292 | 935 → 556 | 12% → 41% |
+
+The final transcript matched 59 of 61 hand-marked words on both builds. Within each backend, the final text, word timing, score margins and speaker turns matched across builds and against recognition of each saved WAV. These clips check output parity. Short words can still arrive together and the live draft can change as more speech arrives.
+
+#### Compute and completion time
+
+The preview checks for new audio as often as every 128 ms and spaces requests farther apart when inference takes longer. More frequent drafts use more compute during recording. Active ASR time below is the mean across both clips together (29.4 s of audio) per pair. The Stop column is the median time from end of input to final speech and speaker results. The last column counts all updates that increased the word count across three runs of both clips.
+
+| Backend | Active ASR (s) | Stop to result (ms) | Updates |
+| --- | ---: | ---: | ---: |
+| WebGPU | 1.37 → 5.31 | 62 → 37 | 66 → 153 |
+| WASM CPU | 8.50 → 13.36 | 816 → 703 | 52 → 90 |
+
+The CPU reuses only convolution outputs whose entire input still matches. Attention still runs on the full phrase. The [model test](../src/graph.rs) checks bit-for-bit equality against full CPU inference when the input grows, shrinks or changes, using both supported architectures. The [recording view test](../tests/live-transcript.mjs) covers fast appends, uncertain endings, silence, cancellation and reduced motion. File uploads and SDK calls without an `onPartial` handler skip speculative ASR work.
+
+#### Recognition quality on Russian speech
+
+The [live corpus check](benchmarks.md#corpora-and-accuracy) used all 356 recordings in the Russian FLEURS development split, totaling 3,883.56 seconds and 6,501 reference words. For each recording we waited for the model to process a draft before sending the remaining samples. This accelerated check isolates the final ASR result. It does not measure real-time latency or score speaker identification.
+
+| Backend | Word errors | Word error rate | Character error rate | Identical segment digests |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 385 → 385 | 5.92% → 5.92% | 2.15% → 2.15% | 356/356 |
+| WASM CPU | 385 → 385 | 5.92% → 5.92% | 2.15% → 2.15% | 356/356 |
+
+The digests include the final text, word positions, timestamps and score margins. Error rates compare each build with the human references. The last column compares the two builds directly.
 
 ## Long files and export
 

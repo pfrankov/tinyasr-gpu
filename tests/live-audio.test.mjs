@@ -50,6 +50,53 @@ test('pausing releases a waiting preview once without ending the recording', asy
   audio.finish();
 });
 
+test('fast speech previews keep up with a new word even late in a phrase',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const previews=[],commits=[];
+  const spoken=n=>new Float32Array(n).fill(.1);
+  const first=12*16000;
+  const run=liveSpeech(port,{
+    infer:pcm=>pcm.length,
+    commit:samples=>commits.push(samples),
+    preview(parts) {
+      previews.push(parts.at(-1).part);
+      if (previews.length===1) audio.write(spoken(4096)); // two 128 ms microphone blocks
+      else audio.finish();
+    }
+  });
+  audio.write(spoken(first));
+  // Stop also wakes the old, slow policy. It must not be needed to see the word.
+  const timer=setTimeout(()=>audio.finish(),1000);
+  try { await run; } finally { clearTimeout(timer); }
+  assert.deepEqual(previews,[first,first+4096]);
+  assert.deepEqual(commits,[first+4096]);
+});
+
+test('a consumer without previews only processes confirmed audio',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const calls=[],sent=[];
+  const run=liveSpeech(port,{
+    cut:()=>12*16000,
+    infer(pcm) {
+      calls.push(pcm.length);
+      return pcm.length;
+    },
+    commit(n) { sent.push(n); }
+  });
+  audio.write(new Float32Array(9000).fill(.1));
+  audio.flush();
+  await new Promise(resolve=>setImmediate(resolve));
+  audio.write(new Float32Array(19*16000-9000).fill(.2));
+  audio.finish();
+  await run;
+  assert.deepEqual(calls,[12*16000,7*16000]);
+  assert.deepEqual(sent,calls);
+});
+
 test('only complete cuts commit, and a paused draft can be committed without another inference', async t=>{
   const audio=new LiveAudio();
   const {port,close}=audio.connect();

@@ -24,7 +24,9 @@ When you drag in a file, open the file picker or start recording, the app downlo
 
 ### Record your voice
 
-Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
+Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. The app can check the latest audio every 128 ms on a fast device. It briefly waits for more speech when the last word is uncertain. Short words can still arrive together. [See the word latency measurements](docs/verification.md#word-latency).
+
+Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
 
 Speaker names appear beside the timestamps as soon as the app distinguishes two voices. If the estimate briefly drops back to one, the labels stay in place. The app can still refine the last phrase and speaker assignments as it hears more speech. A single-speaker recording stays unlabeled.
 

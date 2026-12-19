@@ -92,7 +92,8 @@ export function suggestWords(segments: readonly Segment[], options: {
 };
 export interface TranscriptionOptions extends RequestOptions {
   /** Live input only. Replace the entire unconfirmed suffix with this draft.
-   * A segment event commits its time range and supersedes overlapping drafts. */
+   * A segment event commits its time range and supersedes overlapping drafts.
+   * Omit this callback to skip speculative speech recognition. */
   onPartial?: (segments:Segment[]) => void;
   /** Preferred spellings, optionally followed by spoken forms separated by |. */
   dictionary?: readonly string[];

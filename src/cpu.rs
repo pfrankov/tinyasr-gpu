@@ -4,17 +4,84 @@ use crate::{
 };
 use wide::f32x4;
 
-pub fn encode(plan: &Plan, weights: &Weights, features: Vec<f32>) -> Vec<f32> {
+// Only the local convolutional front end is reusable. Every attention
+// layer still sees the entire phrase on every pass.
+#[derive(Default)]
+pub(crate) struct Prefix {
+    frames: Vec<f32>,
+    embedded: Vec<f32>,
+}
+
+impl Prefix {
+    fn extend(
+        &mut self,
+        plan: &Plan,
+        weights: &Weights,
+        features: Vec<f32>,
+        slots: &mut [Vec<f32>],
+    ) {
+        use crate::fbank::BINS;
+        // A growing or shortened window can change the reflected samples
+        // in its last filter-bank frames. Check the actual values.
+        let common = features
+            .iter()
+            .zip(&self.frames)
+            .take_while(|(a, b)| a.to_bits() == b.to_bits())
+            .count()
+            / BINS;
+        // Three convolutions at total stride 2 read frames 2i..=2i+8.
+        // ConvNeXt reads three neighboring rows on each side, so an output
+        // row is immutable when 2i+14 < common. Include left context when
+        // recomputing the suffix and discard those overlapping rows below.
+        let keep = common.saturating_sub(13) / 2;
+        let skip = keep.saturating_sub(3);
+        self.frames = features;
+        let offset = 2 * skip * BINS;
+        let tail;
+        let front = if skip > 0 {
+            tail = plan.window((self.frames.len() - offset) / BINS);
+            &tail
+        } else {
+            plan
+        };
+        slots[0].extend_from_slice(&self.frames[offset..]);
+        run(&front.steps[..plan.front_end], slots, weights);
+        let link = plan.steps[plan.front_end - 1].out;
+        let part = &mut slots[link.id];
+        self.embedded.truncate(keep * link.cols);
+        self.embedded
+            .extend_from_slice(&part[(keep - skip) * link.cols..]);
+        debug_assert_eq!(self.embedded.len(), link.len());
+        part.clone_from(&self.embedded);
+    }
+}
+
+pub(crate) fn encode(
+    plan: &Plan,
+    weights: &Weights,
+    features: Vec<f32>,
+    saved: Option<&mut Prefix>,
+) -> Vec<f32> {
     let mut slots: Vec<Vec<f32>> = plan.sizes.iter().map(|&n| Vec::with_capacity(n)).collect();
-    slots[0] = features;
-    for step in &plan.steps {
+    let steps = if let Some(prefix) = saved {
+        prefix.extend(plan, weights, features, &mut slots);
+        &plan.steps[plan.front_end..]
+    } else {
+        slots[0] = features;
+        &plan.steps[..]
+    };
+    run(steps, &mut slots, weights);
+    std::mem::take(&mut slots[plan.output().id])
+}
+
+fn run(steps: &[Step], slots: &mut [Vec<f32>], weights: &Weights) {
+    for step in steps {
         let dst = step.out.id;
         let mut out = std::mem::take(&mut slots[dst]);
         out.resize(step.out.len(), 0.);
-        execute(step, &slots, &mut out, weights);
+        execute(step, slots, &mut out, weights);
         slots[dst] = out;
     }
-    std::mem::take(&mut slots[plan.output().id])
 }
 
 #[inline]

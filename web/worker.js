@@ -294,7 +294,7 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, beam, spelling, wordScores }) {
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores }) {
   if (!engine) await init({ module_or_path: wasm });
   const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language);
   try {
@@ -373,6 +373,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     let setup = 0;
     if (live) {
       const extractor=FeatureExtractor.create();
+      engine.set_live(previews);
       try {
         await liveSpeech(live,{
           cut:pcm=>FeatureExtractor.cut(pcm,language),
@@ -383,12 +384,13 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
             return part;
           },
           commit:emit,
-          preview(parts) {
+          preview:previews ? parts=>{
             const segments=parts.map(({part,at})=>({...format(part,at),backend:engine.backend}));
             self.postMessage({type:'partial',segments});
-          }
+          } : undefined
         });
       } finally {
+        engine.set_live(false);
         extractor.free();
       }
     } else if (engine.backend !== 'CPU' && (long || beam === 4)) {

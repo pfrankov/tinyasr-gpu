@@ -114,6 +114,7 @@ impl PreparedSpeech {
 #[wasm_bindgen]
 pub struct TinyASR {
     encoder: Encoder,
+    prefix: Option<crate::cpu::Prefix>,
     decoder: Option<Decoder>,
     #[cfg(feature = "gpu")]
     pending: Vec<Features>,
@@ -301,6 +302,7 @@ impl TinyASR {
         .await
         .map(|(encoder, decoder)| Self {
             encoder,
+            prefix: None,
             decoder: Some(decoder),
             #[cfg(feature = "gpu")]
             pending: Vec::new(),
@@ -399,12 +401,17 @@ impl TinyASR {
         std::mem::take(&mut self.pending)
     }
 
+    // Scope the prefix to a single microphone take, even on a warm worker.
+    pub fn set_live(&mut self, enabled: bool) {
+        self.prefix = enabled.then(crate::cpu::Prefix::default);
+    }
+
     pub async fn encode(&mut self, window: Features) -> Result<Encoding, JsError> {
         let projection = if window.silent() {
             Vec::new()
         } else {
             self.encoder
-                .encode(window.frames)
+                .encode(window.frames, self.prefix.as_mut())
                 .await
                 .map_err(|e| JsError::new(&e))?
         };

@@ -43,10 +43,17 @@ export async function checkLiveTranscript(browser,url) {
         await say([first]);
         const initial=coords('Оставим'), row=text.firstChild;
         const solo=count.hidden && !text.querySelector('[data-speaker]');
+        const active=text.getAnimations({subtree:true});
+        for(const animation of active) animation.pause();
         // A normal new prefix can revise the times of all earlier words.
         await say([{...more,words:more.words.map(w=>({...w,start:w.start+.85,end:w.end+.85}))}]);
         const retained=row===text.firstChild;
-        const incoming=text.getAnimations({subtree:true}).map(a=>a.effect.target.textContent.trim());
+        const running=text.getAnimations({subtree:true});
+        const continued=active.length>0 && active.every(a=>running.includes(a));
+        for(const animation of active) animation.play();
+        const incoming=running.filter(a=>!active.includes(a)).map(a=>({
+          word:a.effect.target.textContent.trim(),delay:a.effect.getTiming().delay
+        }));
         await say([more]);
         const before=count.hidden;
         voices(2,pair);
@@ -133,7 +140,7 @@ export async function checkLiveTranscript(browser,url) {
         answer.resolve({});
         await done;
         showResult(false);
-        return {initial,changed,solo,retained,incoming,atomic,layout,during,promoted,confirmed,
+        return {initial,changed,solo,retained,continued,incoming,atomic,layout,during,promoted,confirmed,
           tail,revised,stayed,follows,cleared,pending,newPhrase,labeled,stillVisible,noFlash,
           atStart,projected,published};
       });
@@ -141,7 +148,11 @@ export async function checkLiveTranscript(browser,url) {
       for (const frame of result.during) assert.deepEqual(frame,result.layout,'interim grouping collapsed the conversation');
       assert.deepEqual(result.changed,result.initial,'speaker names moved the first word');
       assert.ok(result.retained && result.promoted && result.atomic,'draft and speaker updates must keep their rows');
-      assert.deepEqual(result.incoming,['Хорошо,','давайте.']);
+      assert.ok(result.continued,'a fast append cut off the preceding word animations');
+      assert.deepEqual(result.incoming.map(a=>a.word),['Хорошо,','давайте.']);
+      assert.equal(result.incoming[0].delay,0);
+      assert.ok(result.incoming[1].delay>=32 && result.incoming[1].delay<=150,
+        'words arriving together should appear separately without a long queue');
       assert.equal(result.confirmed,'Оставим заявку сегодня. Хорошо, давайте.');
       for(const stage of [result.tail,result.revised]) assert.equal(stage.match(/четыре пять шесть/g)?.length,1);
       assert.ok(result.stayed,'regrouping above the viewport moved the line being read');
@@ -154,6 +165,64 @@ export async function checkLiveTranscript(browser,url) {
       assert.deepEqual(result.published,['Оставим заявку сегодня. Хорошо, давайте.',
         ...Array.from({length:12},(_,i)=>'Строка '+i),'И это продолжение.']);
       assert.equal(result.projected,result.published.length,'preview labels must accompany all confirmed words');
+      const liveWords=await page.evaluate(async()=>{
+        const {liveTranscript}=await import('./live-transcript.js');
+        const controller=new AbortController();
+        let send;
+        const asr={transcribe(_,cb){send=cb.onPartial;return new Promise(()=>{});}};
+        liveTranscript(asr,{},{signal:controller.signal});
+        const pane=document.getElementById('liveText');
+        const read=()=>Array.from(pane.querySelectorAll('bdi'),e=>e.textContent.trim()).join(' ');
+        const seen=[];
+        let end=.5;
+        async function pause() {
+          await new Promise(resolve=>setTimeout(resolve,350));
+          await new Promise(requestAnimationFrame);
+        }
+        async function speech(text,...margins) {
+          const words=Array.from(text.matchAll(/\p{L}+/gu),(m,i)=>({
+            from:m.index,to:m.index+m[0].length,start:i*.2,end:i*.2+.19,margin:6
+          }));
+          margins.forEach((margin,i)=>{words.at(i-margins.length).margin=margin;});
+          end+=.128;
+          send([{start:0,end,text,words}]);
+          await new Promise(requestAnimationFrame);
+          seen.push(read());
+        }
+        await speech('Стоит.');
+        await speech('Стоит уделить корпус.',.25);
+        await speech('Стоит уделить по-новому',.125,.5);
+        await speech('Стоит уделить полчаса',.5);
+        await speech('Стоит уделить полчаса',.75);
+        await speech('');
+        await speech('Стоит уделить полчаса сегодня');
+        await speech('Стоит уделить полчаса сегодня вечером',.25);
+        await pause();
+        const paused=read();
+        await speech('Стоит уделить полчаса сегодня вечером дома',.5);
+        controller.abort();
+        await pause();
+        const after=read(),firstTake=seen.slice();
+        const next=new AbortController();
+        liveTranscript(asr,{},{signal:next.signal});
+        end=.5;
+        await speech('Готово.');
+        await pause();
+        const sentence=read();
+        await speech('');
+        await pause();
+        const silence=read();
+        next.abort();
+        return {seen:firstTake,paused,after,sentence,silence};
+      });
+      const phrase='Стоит уделить полчаса';
+      assert.deepEqual(liveWords.seen,['Стоит','Стоит уделить','Стоит уделить','Стоит уделить',phrase,phrase,
+        phrase+' сегодня',phrase+' сегодня',phrase+' сегодня вечером'],
+        'show supported words immediately and avoid flashing uncertain endings');
+      assert.equal(liveWords.paused,phrase+' сегодня вечером','a pause stranded the last word');
+      assert.equal(liveWords.after,'','a late word came back after cancellation');
+      assert.equal(liveWords.sentence,'Готово.','a silent pause lost the sentence ending');
+      assert.equal(liveWords.silence,'','stale words survived the last empty hypothesis');
       await page.emulateMedia({reducedMotion:'reduce'});
       const quiet=await page.evaluate(async()=>{
         const {liveTranscript}=await import('./live-transcript.js');

@@ -6,8 +6,8 @@ import {waveRate} from './soundtrack.js';
 export async function liveSpeech(port,{cut,infer,commit,preview}) {
   const read=liveReader(port);
   const buffer=new Float32Array(18*waveRate);
-  const interval=8192; // four worklet blocks, 512 ms
-  let start=0, used=0, minimum=interval, cached=[], quiet=false;
+  const interval=2048; // one microphone block, 128 ms
+  let start=0, used=0, minimum=preview ? 2560 : buffer.length, cached=[], quiet=false;
   try {
     for (;;) {
       const {pcm,samples,ended}=await read(minimum,start+used,buffer.length-used);
@@ -16,6 +16,9 @@ export async function liveSpeech(port,{cut,infer,commit,preview}) {
       const final=ended && start+used===samples;
       if (!final && used<2560) continue;
       const complete=used===buffer.length;
+      // A pause can wake the reader early. If nobody consumes drafts,
+      // keep buffering until the next immutable cut or the end of the take.
+      if (!preview && !complete && !final) continue;
       // Permit one update after speech ends. During sustained silence wait
       // for new speech or the next mandatory boundary instead of re-encoding.
       const silent=pcm.length>0 && pcm.every(value=>Math.abs(value)<1/2048);
@@ -46,15 +49,15 @@ export async function liveSpeech(port,{cut,infer,commit,preview}) {
         buffer.copyWithin(0,offset,used);
         used-=offset;
         cached=cached.filter(item=>item.at>=start);
-        minimum=start+used;
+        minimum=start+(preview ? used : buffer.length);
       } else {
         cached=parts;
         preview(parts);
-        // Short prompts get the quickest updates. Space longer prefixes
-        // out to about 1.25 s and limit speculative load on slower devices.
+        // Base spacing on measured work, not phrase length. Fast passes
+        // can keep up with the mic while leaving time for speakers. Avoid
+        // charging three full passes of latency on slower devices.
         const cost=Math.ceil((performance.now()-before)*waveRate/1000);
-        const cadence=Math.min(1.25*waveRate,Math.round(used/9));
-        const next=Math.max(interval,cadence,Math.min(3*waveRate,4*cost));
+        const next=Math.max(interval,Math.min(3*waveRate,3*cost,Math.ceil(1.5*cost)+interval));
         minimum=start+Math.min(buffer.length,used+next);
       }
     }

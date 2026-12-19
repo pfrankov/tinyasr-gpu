@@ -54,15 +54,59 @@ function joinDraft(parts) {
   return joined;
 }
 
+// An unfinished recording often gets a period after each word. Wait for a
+// pause or the next word before displaying that punctuation.
+function openPhrase(part) {
+  const last=part?.words.at(-1);
+  if (last?.margin!=null && part.end-last.end<.6 && /^[.。]$/u.test(part.text.slice(last.to))) {
+    return {...part,text:part.text.slice(0,last.to)};
+  }
+  return part;
+}
+
+// The margin is the decoder's score gap, not a probability. A weak ending
+// needs a second observation, even when the preceding words are ready.
+function supportedWords(next,previous,shown) {
+  // A single frame can complete several guessed tokens. Withhold only the
+  // unsupported suffix, including an unfinished hyphenated word.
+  let count=next.words.length;
+  while (count>shown) {
+    const i=count-1;
+    const word=next.words[i], prior=previous?.words[i];
+    const join=next.text.slice(word.to,next.words[count]?.from);
+    if (!/^[-‐‑]$/u.test(join)) {
+      if (word.margin>=3 || next.end-word.end>.6) break;
+      if (prior && previous.text.slice(prior.from,prior.to)===next.text.slice(word.from,word.to)) break;
+    }
+    count--;
+  }
+  return count;
+}
+
+function settleWord() {
+  const body=this.parentNode;
+  if (!body) return;
+  this.replaceWith(this.textContent);
+  body.normalize();
+}
+
 // Slice the source at ASR offsets so punctuation and spacing stay intact.
 function write(body,{text,words},skip) {
   const first=Math.max(0,Math.min(words.length,skip));
-  body.textContent=text.slice(0,words[first]?.from);
+  const head=text.slice(0,words[first]?.from);
+  const before=body.childElementCount ? body.textContent : '';
+  // Another observation can arrive while the previous word is fading in.
+  // Extend an unchanged prefix without replacing its active spans.
+  if (before && head.startsWith(before)) {
+    if (head.length>before.length) body.append(head.slice(before.length));
+  } else body.textContent=head;
+  const gap=Math.min(55,150/Math.max(1,words.length-first-1));
   for (let i=first;i<words.length;i++) {
     const word=document.createElement('span');
     word.className='live-word';
-    word.style.animationDelay=(i-first)*22+'ms';
+    word.style.animationDelay=(i-first)*gap+'ms';
     word.textContent=text.slice(words[i].from,words[i+1]?.from);
+    word.onanimationend=word.onanimationcancel=settleWord;
     body.append(word);
   }
 }
@@ -74,6 +118,7 @@ function preview(audio) {
   const status=$('liveStatus'), count=$('liveSpeakerCount');
   const motion=matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
   let frame, draft=[], turns=[], speakerCount=0, dirty=true, failed=false;
+  let lastDraft, observed=0, release;
   let stableRows=0, stableWords=0, lastSpeaker, visibleWords=0;
   function end() {
     pane.scrollTop=pane.scrollHeight;
@@ -184,6 +229,26 @@ function preview(audio) {
   function schedule() {
     frame ||= requestAnimationFrame(draw);
   }
+  function draftSize() {
+    return draft.reduce((n,row)=>n+row.words.length,0);
+  }
+  function update(part) {
+    const shown=draftSize();
+    const next=part?.words[shown];
+    // Both revisions must agree on a substantial gap (20 acoustic frames)
+    // before starting a paragraph.
+    if (shown && next) {
+      const end=Math.max(draft.at(-1).words.at(-1).end,part.words[shown-1].end);
+      if (next.start-end>=.8) pauses.push((end+next.start)/2);
+    }
+    draft=part ? phrases(part,pauses) : [];
+    schedule();
+  }
+  function resetDraft() {
+    clearTimeout(release);
+    lastDraft=undefined;
+    observed=0;
+  }
   function message(value) {
     if (status.textContent!==value) status.textContent=value;
     status.hidden=!failed && text.childElementCount>0;
@@ -200,23 +265,35 @@ function preview(audio) {
       waiting.scrollTop=0;
     },
     partial(parts) {
-      const part=joinDraft(parts);
-      const shown=draft.reduce((n,row)=>n+row.words.length,0);
-      const next=part?.words[shown];
-      // Check only the first new word. Both revisions must agree on a
-      // substantial gap (20 acoustic frames) before starting a paragraph.
-      if (shown && next) {
-        const end=Math.max(draft.at(-1).words.at(-1).end,part.words[shown-1].end);
-        if (next.start-end>=.8) pauses.push((end+next.start)/2);
+      clearTimeout(release);
+      const raw=joinDraft(parts);
+      const part=openPhrase(raw);
+      const prior=lastDraft;
+      lastDraft=part;
+      const end=parts.at(-1)?.end ?? observed;
+      const interval=end-observed;
+      observed=end;
+      // At lower update rates the model already has substantial new
+      // context. Only judge rapid, changing hypotheses against each other.
+      let next=part;
+      if (!part && prior) next=null;
+      else if (interval<=.32 && part?.words.at(-1)?.margin!=null && part.text!==prior?.text) {
+        const shown=draftSize();
+        const count=supportedWords(part,prior,shown);
+        if (count<=shown) next=null;
+        else if (count<part.words.length) next=phrase(part,0,count);
       }
-      draft=part ? phrases(part,pauses) : [];
-      schedule();
+      if (next!==null) update(next);
+      // Silence may not yield another preview. Resolve the latest observation
+      // (including punctuation or an empty revision) without a word queue.
+      if (next!==raw) release=setTimeout(()=>update(raw),300);
     },
     progress(data) {
       if (data.type==='download') message(strings.downloading+' · '+strings.percent(data.loaded/data.total));
       if (data.type==='loading') message(strings.loading);
       if (data.type==='ready') message(strings.listening);
       if (data.type==='segment') {
+        resetDraft();
         windows.push(...phrases(data,pauses));
         pauses=pauses.filter(pause=>pause>=data.end);
         // A confirmed cut can fall inside the last draft. Leave the remaining
@@ -243,10 +320,12 @@ function preview(audio) {
       schedule();
     },
     fail(retry) {
+      resetDraft();
       failed=true;
       message(retry ? strings.liveRetry : strings.liveUnavailable);
     },
     close() {
+      resetDraft();
       cancelAnimationFrame(frame);
       resize.disconnect();
       pane.onscroll=follow.onclick=null;
