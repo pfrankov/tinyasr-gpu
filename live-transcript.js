@@ -1,6 +1,8 @@
 import {clock} from './export.js';
 import {strings,ui} from './i18n.js';
+import {micBlock} from './live-audio.js';
 import {labelSpeakers} from './speaker-text.js';
+import {waveRate} from './soundtrack.js';
 import {cueIndex} from './timing.js';
 
 const $=id=>document.getElementById(id);
@@ -169,7 +171,10 @@ function preview(audio) {
     const tail=label(draft);
     if (motion.matches && following && !document.hidden) {
       const total=tail.reduce((n,part)=>n+part.words.length,stableWords);
-      reveal=Math.max(visibleWords,total-5);
+      // When another mic block has already arrived, show the accumulated
+      // words together. Only the newest word needs a span and a fade.
+      const behind=audio.length>=Math.round(observed*waveRate)+micBlock;
+      reveal=Math.max(visibleWords,total-(behind?1:5));
     }
     for (const part of tail) add(part,true);
     while (text.childElementCount>index) text.lastChild.remove();

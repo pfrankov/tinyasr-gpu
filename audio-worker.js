@@ -73,7 +73,7 @@ export async function packets(data) {
 
 export async function features({ wasm, input, output, playback, diarization }) {
   await init({ module_or_path: wasm });
-  const fbank = FeatureExtractor.create();
+  const fbank = FeatureExtractor.create(false);
   let voices;
   // The codec can decode the next packet while this worker reads the
   // previous window for all three consumers. Only features move on to

@@ -79,15 +79,18 @@ export async function liveVoices(port, width, analyze, update) {
   let minimum = period;
   try {
     for (;;) {
-      const { samples, ended } = await read(minimum, 0, 0);
+      const { samples, ended, preview } = await read(minimum, 0, 0);
       if (!samples) throw Error('Empty recording');
       const duration = samples / 16000;
       const grid = voiceGrid(duration);
       // After a slow first download EOF may already be known. In that case
       // request exactly the file grid, without any speculative observations.
       const dense = !ended && grid.starts;
-      const windows = dense ? 1 + grid.starts.at(-1) / minStep : grid.windows;
+      let windows = dense ? 1 + grid.starts.at(-1) / minStep : grid.windows;
       const offset = i => (dense ? i * minStep : grid.starts?.[i] ?? i * grid.step) * frameStep;
+      // An idle take still needs every complete observation. Only the
+      // growing, padded last one and the provisional grouping can wait.
+      if (!ended && !preview && offset(windows-1)+size>samples) windows--;
       const packets = [];
       const before = performance.now();
       for (let i = 0; i < windows;) {
@@ -122,10 +125,12 @@ export async function liveVoices(port, width, analyze, update) {
         }
         i += count;
       }
-      const selected = dense ? grid.starts.map(at => packets[at / minStep]) : packets;
-      const result = {packets:selected, duration, step:grid.step, starts:grid.starts};
-      if (ended) return result;
-      update(result);
+      if (ended || preview) {
+        const selected = dense ? grid.starts.map(at => packets[at / minStep]) : packets;
+        const result = {packets:selected, duration, step:grid.step, starts:grid.starts};
+        if (ended) return result;
+        update(result);
+      }
       const cost = Math.ceil((performance.now() - before) * 16);
       minimum = samples + Math.max(period, Math.min(8 * 16000, 6 * cost));
     }
