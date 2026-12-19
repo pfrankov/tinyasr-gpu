@@ -150,14 +150,27 @@ impl Decoder {
         if used == 0 || used > records.len() || used > token_stride(frames, self.refine) {
             return Err("Incomplete GPU token search".into());
         }
-        for &packed in &records[1..used] {
+        // Only a complete greedy readback contains mirrored runner IDs.
+        // Ignore the whole tail if the primary path grew into it.
+        let greedy = !self.refine
+            && records.len() == token_stride(MAX_FRAMES, false)
+            && used <= records.len().div_ceil(2);
+        for (i, &packed) in records[1..used].iter().enumerate() {
             let k = (packed & 0xffff) as usize;
             let t = ((packed >> 16) & 511) as usize;
             if k == 0 || k >= self.ids.len() || t >= frames || t < previous {
                 return Err("Invalid GPU token or time".into());
             }
             let id = self.ids[k];
-            out.append(id, &self.pieces[id], t, (packed >> 25) as u8);
+            let margin = (packed >> 25) as u8;
+            if greedy {
+                let runner = records[records.len() - 1 - i] as usize;
+                if runner >= self.ids.len() || runner == k {
+                    return Err("Invalid GPU alternative token".into());
+                }
+                self.offer(&mut out, id, runner, margin);
+            }
+            out.append(id, &self.pieces[id], t, margin);
             previous = t;
         }
         Ok(out.finish())
@@ -222,6 +235,32 @@ mod tests {
             "тест тест тест тест тест тест"
         );
         assert!(d.render(&[8, 1, 1, 1, 1, 1, 1, 1], 1).is_err());
+    }
+
+    #[test]
+    fn mirrored_greedy_tokens_cannot_overwrite_the_main_path() {
+        let mut d = model();
+        d.pieces[8] = "▁текст".into();
+        let stride = token_stride(MAX_FRAMES, false);
+        let mut data = vec![0; stride];
+        data[0] = 2;
+        data[1] = 1 | (8 << 25);
+        data[stride - 1] = 2;
+        let out = d.render(&data, 1).unwrap();
+        assert_eq!(out.text, "тест");
+        assert_eq!(out.margins, [8; 4]);
+        assert_eq!(&out.substitutions[..3], &[0, 4, 5]);
+        assert_eq!(
+            String::from_utf16(&out.substitutions[3..]).unwrap(),
+            "текст"
+        );
+        data[stride - 1] = u32::MAX;
+        assert!(d.render(&data, 1).is_err());
+        data[0] = 1002;
+        data[1..1002].fill(1);
+        let dense = d.render(&data, MAX_FRAMES).unwrap();
+        assert!(dense.substitutions.is_empty());
+        assert_eq!(dense.text.split_whitespace().count(), 1001);
     }
 
     #[test]

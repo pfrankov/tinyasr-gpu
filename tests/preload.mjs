@@ -96,7 +96,7 @@ async function session(browser, url, code, action, complete = false) {
     const trace = await page.evaluate(()=>weights);
     assert.equal(trace.find(r=>r.url===speech.url).priority,'high');
     for (const f of search) assert.equal(trace.find(r=>r.url===f.url).priority,'low');
-    if (rank) assert.equal(trace.find(r=>r.url===rank.url).priority,'low');
+    if (rank) assert.equal(trace.find(r=>r.url===rank.url).priority,'high');
     if (!complete) {
       if (picker) await target('audio').dispatchEvent('cancel');
       else if (action==='drag' && !search.length) {
@@ -131,6 +131,7 @@ async function session(browser, url, code, action, complete = false) {
       await picker.setFiles('tests/fixtures/ru.wav');
       await target('transfer').waitFor();
       gates[0].resolve(await archive(speech));
+      if (rank) gates.at(-1).resolve(await fixture(rank));
       // Speech can finish while both other groups are still offline.
       await target('again').waitFor({timeout:60000});
       assert.match(await target('text').innerText(),/полчаса/);
@@ -145,8 +146,6 @@ async function session(browser, url, code, action, complete = false) {
       for (const [i,f] of search.entries()) gates[i+1+voiceModels.length].resolve(await fixture(f));
       await page.locator('.find[aria-busy=false]').waitFor();
       assert.ok(await target('retrySearch').isHidden());
-      // Neither transcription nor search waits for the ranking table.
-      if (rank) gates.at(-1).resolve(await fixture(rank));
       if (delayedCache) {
         await page.waitForFunction(count=>window.saving===count,files.length);
         await page.evaluate(()=>persist.resolve());

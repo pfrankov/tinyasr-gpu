@@ -31,9 +31,10 @@ struct Sequence {
 var<workgroup> input:array<vec4f,128>;
 var<workgroup> hidden:array<f32,512>;
 var<workgroup> tmp:array<f32,512>;
-// Biased winner and ID, plus the two highest original nonblank logits.
-// Both leading tokens may belong to the same lane.
+// Both leading raw (logit, ID) pairs may belong to the same lane.
+// Keep personal hints separate so they cannot increase a raw margin.
 var<workgroup> best:array<vec4f,256>;
+var<workgroup> biased:array<vec2f,256>;
 var<workgroup> blank:f32;
 var<workgroup> durations:array<f32,5>;
 var<workgroup> action:vec2u;
@@ -144,9 +145,14 @@ fn reuse(lane:u32, from_state:bool) {
 fn two(a:vec2f,b:vec2f)->vec2f {
     return vec2f(max(a.x,b.x),max(min(a.x,b.x),max(a.y,b.y)));
 }
-fn winner(a:vec4f, b:vec4f)->vec4f {
-    let right=b.x>a.x || (b.x==a.x && b.y<a.y);
-    return vec4f(select(a.xy,b.xy,right),two(a.zw,b.zw));
+fn leads(b:vec2f,a:vec2f)->bool {
+    return b.x>a.x || (b.x==a.x && b.y<a.y);
+}
+fn winner(a:vec4f,b:vec4f)->vec4f {
+    let right=leads(b.xy,a.xy);
+    let high=select(a,b,right);
+    let low=select(b.xy,a.xy,right);
+    return vec4f(high.xy,select(high.zw,low,leads(low,high.zw)));
 }
 fn word_margin(raw:f32,runner:f32)->u32 {
     return select(0u,u32(clamp((raw-runner)*8.+.5,0.,127.)),raw>blank);
@@ -265,24 +271,34 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         tmp[lane]=soft(features[col]+y.x);
         tmp[hi]=soft(features[col+256]+y.y);
         reuse(lane,false);
-        var v=vec4f(-1e30,0.,-1e30,-1e30);
+        var v=vec4f(-1e30,0.,-1e30,0.);
+        var hinted=v.xy;
         for (var j=lane; j<params.vocab; j+=256) {
             let raw=product(params.logits,j,params.vocab,128u)+value(params.logits_bias+j);
             var score=raw;
             if contextual {score+=bitcast<f32>(hint(prefix,j).y)/32.;}
-            if j==0u { blank=score; } else { v=winner(v,vec4f(score,f32(j),raw,-1e30)); }
+            if j==0u { blank=score; } else {
+                v=winner(v,vec4f(raw,f32(j),-1e30,0.));
+                if contextual && score>hinted.x {hinted=vec2f(score,f32(j));}
+            }
         }
         if lane<5u && params.kind!=0u {
             durations[lane]=product(params.duration,lane,5u,128u)+value(params.duration_bias+lane);
         }
         best[lane]=v;
+        if contextual {biased[lane]=hinted;}
         workgroupBarrier();
         for (var size=128u; size>0u; size/=2) {
-            if lane<size { best[lane]=winner(best[lane],best[lane+size]); }
+            if lane<size {
+                best[lane]=winner(best[lane],best[lane+size]);
+                if contextual && leads(biased[lane+size],biased[lane]) {biased[lane]=biased[lane+size];}
+            }
             workgroupBarrier();
         }
         if lane==0u {
-            let id=select(u32(best[0].y),0u,blank>=best[0].x);
+            var top=best[0].xy;
+            if contextual {top=biased[0];}
+            let id=select(u32(top.y),0u,blank>=top.x);
             var step=select(0u,1u,id==0u);
             if params.kind!=0u {
                 for (var k=step+1u; k<5u; k++) {
@@ -302,8 +318,14 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
                 bonus=bitcast<f32>(step.y)/32.;
             }
             if lane==0u {
-                let margin=word_margin(best[0].x-bonus,best[0].w);
+                let raw=result.x==u32(best[0].y);
+                let margin=select(0u,word_margin(best[0].x,best[0].z),raw);
                 tokens[offset+1+emitted]=(margin<<25u)|(position<<16u)|result.x;
+                // Reuse the unused tail in reverse. Extremely dense windows
+                // may overwrite it with primary tokens and use only those.
+                if emitted<1000u {
+                    tokens[offset+2000u-emitted]=select(0u,u32(best[0].w),raw && bonus==0.);
+                }
             }
             emitted++;
             for (var k=0u; k<5; k++) { ctx[k]=ctx[k+1]; }

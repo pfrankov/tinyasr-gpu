@@ -12,10 +12,11 @@ import { spec, stubRanking } from '../tests/pinned.mjs';
 import { recognitionOptions } from './recognition-options.mjs';
 
 const [directory,runs='3',language='ru',option]=process.argv.slice(2);
-const improve=option==='--improve', capture=option==='--candidates';
+const improve=option==='--improve', capture=option==='--candidates', acoustic=option==='--acoustic';
+const score=!capture && !acoustic;
 const count=Number(runs);
-if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !improve && !capture)) {
-  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve|--candidates]');
+if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !improve && !capture && !acoustic)) {
+  throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve|--candidates|--acoustic]');
 }
 const pack=spec(language);
 const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env);
@@ -43,7 +44,7 @@ const {server,url}=await serve(0,{directory:process.env.CANDIDATE_DIR});
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL,args:['--mute-audio']});
 try {
   const page=await browser.newPage();
-  if (improve) await stubRanking(page,language);
+  if (score) await stubRanking(page,language);
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   // Initialize the actual adapter in a new headless process before using it.
@@ -54,7 +55,7 @@ try {
   }));
   await page.goto(url+'bench');
   await page.locator('input').setInputFiles([weights,...files]);
-  const width=await page.evaluate(async ({language,pack,recognition,improve,capture})=>{
+  const width=await page.evaluate(async ({language,pack,recognition,improve,capture,score})=>{
     const {default:init,AudioFile,TinyASR}=await import('./tinyasr.js');
     const {applyDictionary,dictionaryPlan}=await import('./dictionary.js');
     const {wordTimes,selectRefinedSegments}=await import('./timing.js');
@@ -72,8 +73,8 @@ try {
     const decoder=model.take_decoder();
     const spelling=dictionaryPlan(language,recognition.dictionary);
     const segmenter=new Intl.Segmenter(locale(language),{granularity:'word'});
-    const ranking=improve || capture ? await import('./rerank.js') : null;
-    const bits=improve ? await (await import('./models.js')).loadRanking(language,{signal:new AbortController().signal}) : null;
+    const ranking=score || capture ? await import('./rerank.js') : null;
+    const bits=score ? await (await import('./models.js')).loadRanking(language,{signal:new AbortController().signal}) : null;
     const limit=gpuWindowLimit(navigator.hardwareConcurrency,navigator.deviceMemory);
     async function configure(beam) {
       decoder.configure(spelling?.terms??'',beam);
@@ -83,6 +84,7 @@ try {
     }
     async function pass(beam,width) {
       const rows=[],batch=[],owners=[];
+      const rerank=score && (beam===4 || Boolean(bits));
       let milliseconds=0,groups=0,rankMs=0;
       let previousFile,rank;
       async function submit() {
@@ -94,25 +96,30 @@ try {
         for (const [i,r] of result.entries()) {
           const dest=owners[i];
           let text=r.text;
-          if (spelling || recognition.wordScores) {
+          if (spelling || recognition.wordScores || rerank) {
             const start=dest.samples/16000, end=(dest.samples+r.samples)/16000;
-            const words=wordTimes(text,r.frames,segmenter,start,end,recognition.wordScores?r.margins:undefined);
+            const frames=r.frames,margins=recognition.wordScores||rerank?r.margins:undefined;
+            const words=wordTimes(text,frames,segmenter,start,end,margins);
             const main={start,end,text,words};
             let selected=main;
-            if (ranking && beam===4) {
+            if (rerank) {
               const t=performance.now();
+              if (previousFile!==dest) {
+                rank=ranking.createRanker(segmenter,spelling,bits);
+                previousFile=dest;
+              }
+              const rivals=beam===1?r.take_substitutions():ranking.takeCandidates(r);
+              const input={...main,frames,margins};
+              const picked=ranking.rankWindow(rank,input,rivals,segmenter);
+              if (picked!==input) dest.reranked++;
+              rankMs+=performance.now()-t;
+              selected={start,end,text:picked.text,words:recognition.wordScores?picked.words:
+                wordTimes(picked.text,picked.frames,segmenter,start,end)};
+            } else if (capture && beam===4) {
               const rivals=ranking.takeCandidates(r).map(c=>({
                 start,end,text:c.text,gap:c.gap,words:wordTimes(c.text,c.frames,segmenter,start,end,c.margins)
               }));
-              if (improve) {
-                if (previousFile!==dest) {
-                  rank=ranking.createRanker(segmenter,spelling,bits);
-                  previousFile=dest;
-                }
-                selected=rank(main,rivals);
-                if (selected!==main) dest.reranked++;
-                rankMs+=performance.now()-t;
-              } else dest.windows.push({main,rivals});
+              dest.windows.push({main,rivals});
             }
             const part=applyDictionary(selected,spelling,segmenter);
             text=part.text;
@@ -129,7 +136,7 @@ try {
       for (const file of audio) {
         const row={file:file.name,text:[],samples:0,parts:0,empty_parts:0};
         if (beam===4 && capture) row.windows=[];
-        if (beam===4 && improve) row.reranked=0;
+        if (score) row.reranked=0;
         if (recognition.wordScores) row.segments=[];
         rows.push(row);
         const reader=readAhead(file.size,(a,b)=>file.slice(a,b).arrayBuffer());
@@ -190,7 +197,7 @@ try {
     };
     window.release=()=>{decoder.free(); model.free();};
     return width;
-  },{language,pack,recognition,improve,capture});
+  },{language,pack,recognition,improve,capture,score});
   let reference;
   for (let i=0;i<=count;i++) {
     const {rows,groups,milliseconds,rankMs}=await page.evaluate(()=>window.run());
@@ -215,7 +222,8 @@ try {
     }
     assert.equal(digest,reference,'Transcript changed after warm-up');
     console.error(JSON.stringify({run:i,warmup:i===0,browser:browser.version(),dataset:manifest.dataset,
-      ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0),rankMs,reranked:rows.reduce((n,row)=>n+row.reranked,0)}:{}),
+      ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0)}:{}),
+      ...(score?{rankMs,reranked:rows.reduce((n,row)=>n+row.reranked,0)}:{}),
       beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
       language,inputSha256,width,files:rows.length,parts,emptyParts,emptyFiles,groups,audio_s:samples/16000,
       nonempty_s:nonempty/16000,compute_s:milliseconds/1000,realtime_x:(nonempty/16000)/(milliseconds/1000),sha256:digest}));

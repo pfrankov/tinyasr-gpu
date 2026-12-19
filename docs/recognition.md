@@ -48,11 +48,23 @@ The editor first looks in your dictionary, the current transcript and any saved 
 
 The transcript, playback cues, search, clipboard copy and TXT export use the revised words. Edits keep the surrounding audio timeline. Replacing one word with several divides its interval between the new words. Word times are approximate. A phrase must fit in a recognition window.
 
+### First-pass ranking
+
+The default decoder follows one acoustic path. For English, Russian, Ukrainian, French and German it keeps the runner-up token at close decisions on that path. The CPU and WebGPU implementations share the same word checks. A local alternative can change the spelling of one word in a window while keeping the original frame times. It cannot change word boundaries, transcribe silence, change capitalization or override an explicit spelling. Each completed window updates the temporary vocabulary once. Microphone drafts stay provisional and contribute no evidence until committed.
+
+The frequency table and recent phrases supply evidence for one of the model's own readings. Later tokens still reflect the original acoustic choice. A separate beam search can consider more substantial differences. See [accuracy, runtime and downloads](ranking/first-pass.md).
+
+### Demo word error rate
+
+Both one-hour demos show **WER** next to **Improve**. Select it to inspect the number of edits and the reference length. The score follows the whole current transcript, including spelling edits and any passages retained by **Improve**. Speaker names, timestamps and search highlights are excluded. Undo restores the previous version's score. The references come from [the book and audible chapter boundaries](../NOTICE.md#reference-words-for-the-two-demos). A reading difference or a different edition can contribute to WER.
+
+The browser divides the minimum number of word insertions, deletions and substitutions by the number of reference words. Both sides use Unicode NFKC normalization, lowercase text, Russian ё → е and runs of letters or numbers. Punctuation separates words. Over 100% is possible. The comparison runs in a short-lived worker outside speech timing. The app checks the exact demo audio and reference before scoring. A personal recording has no reference, even if its file name matches a demo.
+
 ### Improve a recording
 
 [Ranking results](ranking/) · [Earlier second pass](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
 
-Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The app reads the current dictionary and compares up to four hypotheses per step (beam 4). The first pass and live microphone previews keep their existing single path. Both passes use the same speech model.
+Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The app reads the current dictionary and compares up to four hypotheses per step (beam 4). Both passes use the same speech model and language data.
 
 Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
 
@@ -255,7 +267,7 @@ CPU-only tests used a separate 64.8-second mono WAV made by repeating the [5.4-s
 
 ## Recognition quality
 
-The [current comparison](ranking/) isolates the effect of ranking. The [earlier Improve study](improve/) covered 9,464 files in five languages. Its first pass made 17,939 word errors and the second pass with quiet speech adjustment and missing-phrase protection made 16,618. The new ranking evaluation excludes the training files from that study.
+See the [first-pass comparison](ranking/first-pass.md) for the current default and the [second-pass study](ranking/) for the effect of ranking complete alternatives. The [earlier Improve study](improve/) covered 9,464 files in five languages. Its first pass made 17,939 word errors and the second pass with quiet speech adjustment and missing-phrase protection made 16,618. The new ranking evaluation excludes the training files from that study.
 
 With the [updated pause detector](optimization/#browser-accuracy), individual Russian FLEURS test clips produced 931 word errors at beam 1 (6.16% WER) and 894 at beam 4 (5.92% WER). The original [dictionary and beam study](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) below used the earlier boundaries.
 

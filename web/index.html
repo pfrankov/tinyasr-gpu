@@ -309,9 +309,13 @@
             <span data-text="review"></span><b id="reviewCount"></b>
           </button>
           <span id="reviewHint"></span>
+          <button id="wer" data-title="werTitle" aria-haspopup="dialog" aria-controls="werDialog" aria-live="polite" hidden>
+            WER <span id="werBefore" hidden></span><strong id="werValue"></strong>
+          </button>
           <button id="improve" data-title="improveHint">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM19 2v6m-3-3h6"/></svg>
             <span data-text="improve"></span>
+            <span class="undo-short" data-text="undoShort" aria-hidden="true"></span>
           </button>
         </div>
         <div class="reading">
@@ -322,6 +326,15 @@
       </div>
     </section>
   </main>
+  <dialog id="werDialog" class="editor" aria-labelledby="werTitle" aria-describedby="werLine werComparison werInfo">
+    <div class="editor-title">
+      <h2 id="werTitle" data-text="werTitle"></h2>
+      <button type="button" data-dismiss data-label="close"><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </div>
+    <p id="werLine"></p>
+    <p id="werComparison"></p>
+    <p id="werInfo"></p>
+  </dialog>
   <dialog id="dictionaryDialog" class="editor" aria-labelledby="dictionaryTitle">
     <form id="dictionaryForm">
       <div class="editor-title">

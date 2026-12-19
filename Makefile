@@ -88,6 +88,7 @@ test-web: standalone
 	node tests/word-review.mjs
 	node tests/word-choices.mjs
 	node tests/refinement.mjs
+	node tests/demo-wer.mjs
 	node tests/processing.mjs
 	node tests/parallel.mjs
 	STANDALONE=1 node tests/drop.mjs

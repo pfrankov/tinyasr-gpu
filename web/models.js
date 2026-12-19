@@ -70,7 +70,9 @@ async function update(key, operation, bytes, group) {
 }
 
 export async function modelState(language) {
-  return cacheState(modelFor(language).gzipSha256);
+  const files=[modelFor(language),rankModelFor(language)].filter(Boolean);
+  const states=await Promise.all(files.map(f=>cacheState(keyFor(f))));
+  return states.includes('missing')?'missing':states.includes('session')?'session':'saved';
 }
 
 export async function cacheState(key) {
@@ -98,7 +100,7 @@ export async function loadRanking(language, options) {
   const file=rankModelFor(language);
   if (!file) return;
   const raw=await loadWeights(file,options);
-  return raw.subarray(512); // Verified attribution header, then the filter.
+  return raw?.subarray(512); // A cache-only read may find no table.
 }
 
 // A file gesture only needs to fill missing slots. Do not read every
@@ -227,7 +229,7 @@ function acquire(spec, {signal, onProgress, saveOnly, headStart}) {
         if (!item.saveOnly) item.finish(raw.slice());
       }
     }
-    const priority = saveOnly && /^(search|rank)-/.test(spec.name) ? 'low' : 'auto';
+    const priority = spec.name.startsWith('rank-') ? 'high' : saveOnly && spec.name.startsWith('search-') ? 'low' : 'auto';
     fetchAndSave(spec, job.controller.signal, data => {
       job.latest = data;
       for (const item of job.clients) item.progress(data);

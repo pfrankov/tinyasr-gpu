@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {dictionaryPlan} from '../web/dictionary.js';
-import {wordUnits} from '../web/timing.js';
+import {wordUnits,wordTimes} from '../web/timing.js';
 import {attested,createRanker} from '../web/rerank.js';
 import {rankModelFor} from '../web/rank-models.js';
 
@@ -16,21 +16,71 @@ function part(text,margin=5,gap=0) {
 }
 const start=(terms=[])=>createRanker(segmenter,dictionaryPlan('ru',terms));
 
+test('greedy alternatives change one spelling only, preserving timing, case and manual terms',async()=>{
+  const bits=(await readFile(new URL('../ranking/tables/ru.bin',import.meta.url))).subarray(512);
+  const text='🌙 Памело здесь.';
+  const times=Uint16Array.from({length:text.length},(_,i)=>10+i);
+  const margins=new Uint8Array(text.length).fill(48);
+  const i=text.indexOf('о');
+  margins[i]=4;
+  const main={text,frames:times,margins,start:0,end:2,words:wordTimes(text,times,segmenter,0,2,margins)};
+  const option=(from,to,value)=>new Uint16Array([from,to,value.length,...value.split('').map(s=>s.charCodeAt(0))]);
+  const edit=option(i,i+1,'а');
+  const rank=createRanker(segmenter,null,bits);
+  const next=rank(main,edit);
+  assert.equal(next.text,'🌙 Памела здесь.');
+  assert.deepEqual(next.words.map(w=>[w.start,w.end]),main.words.map(w=>[w.start,w.end]));
+  assert.equal(next.words[0].margin,0);
+  assert.equal(main.text,text);
+  assert.equal(rank(main,option(i,i+2,'а ')),main);
+  assert.equal(rank(main,option(i,i+1,'А')),main);
+  const distant=margins.slice();
+  distant[i]=12;
+  const ending={...main,margins:distant,words:wordTimes(text,times,segmenter,0,2,distant)};
+  assert.equal(rank(ending,edit),ending,'word endings require a close acoustic choice');
+  assert.equal(createRanker(segmenter,dictionaryPlan('ru',['Памело']),bits)(main,edit),main);
+});
+
+test('a longer first-pass spelling keeps the next word aligned and cannot change two words',async()=>{
+  const bits=(await readFile(new URL('../ranking/tables/ru.bin',import.meta.url))).subarray(512);
+  const text='Глвный вход. Глвный выход.';
+  const frames=Uint16Array.from({length:text.length},(_,i)=>8+i);
+  const margins=new Uint8Array(text.length).fill(64);
+  const a=text.indexOf('л'),b=text.lastIndexOf('л');
+  margins[a]=2;
+  margins[b]=6;
+  const main={text,frames,margins,start:0,end:2,words:wordTimes(text,frames,segmenter,0,2,margins)};
+  const patch=i=>[i,i+1,2,'л'.charCodeAt(0),'а'.charCodeAt(0)];
+  const rank=createRanker(segmenter,null,bits);
+  const selected=rank(main,Uint16Array.from([...patch(a),...patch(b)]));
+  assert.equal(selected.text,'Главный вход. Глвный выход.');
+  assert.equal(selected.frames.length,selected.text.length);
+  assert.equal(selected.margins.length,selected.text.length);
+  assert.equal(selected.frames[a+1],frames[a]);
+  assert.deepEqual(selected.words.map(w=>[w.start,w.end]),main.words.map(w=>[w.start,w.end]));
+  assert.deepEqual(selected.words.map(w=>selected.text.slice(w.from,w.to)),['Главный','вход','Глвный','выход']);
+  assert.deepEqual(selected.words[0].weak,[1,3]);
+  assert.equal(selected.words[2].margin,.75);
+});
+
 test('frequency tables are pinned, language-specific and under 1 MB',async()=>{
   for (const code of ['de','en','fr','ru','uk']) {
     const model=rankModelFor(code);
-    const bytes=await readFile(new URL('../ranking/'+code+'.bin',import.meta.url));
+    const bytes=await readFile(new URL('../ranking/tables/'+code+'.bin',import.meta.url));
     assert.ok(model.size<=1_000_000);
     assert.equal(model.size,bytes.length);
     assert.equal(createHash('sha256').update(bytes).digest('hex'),model.sha256);
     assert.match(bytes.subarray(0,512).toString(),/CC BY-SA/);
-    assert.ok(model.url.endsWith('/ranking/'+code+'.bin'));
+    assert.ok(model.url.endsWith('/ranking/tables/'+code+'.bin'));
   }
   assert.equal(rankModelFor('RU'),rankModelFor('ru'));
   assert.equal(rankModelFor('am'),undefined);
-  const bits=(await readFile(new URL('../ranking/ru.bin',import.meta.url))).subarray(512);
+  const bits=(await readFile(new URL('../ranking/tables/ru.bin',import.meta.url))).subarray(512);
   assert.equal(attested(bits,'памела'),true);
   assert.equal(attested(bits,'памело'),false);
+  assert.equal(attested(bits,'валерий'),true);
+  for (const falseHit of ['валелерий','гадарить','чтуушная','утонутт'])
+    assert.equal(attested(bits,falseHit),false,falseHit+' was a false dictionary hit');
   const rank=createRanker(segmenter,null,bits);
   const main=part('Профессор Памело Фергюсон.',0);
   const other=part('Профессор Памела Фергюсон.',0,.7);

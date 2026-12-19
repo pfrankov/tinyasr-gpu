@@ -1,8 +1,12 @@
 # Word membership tables
 
-These are language data for the optional second pass in [TinyASR GPU](../README.md). The tables stay separate from the speech checkpoints, standalone HTML and SDK. They contain no recordings or user dictionaries.
+Both recognition passes in [TinyASR GPU](../README.md) use the same table for the selected language. The tables stay separate from the speech checkpoints, standalone HTML and SDK. They contain no recordings or user dictionaries.
 
-Each file starts with a 512-byte attribution notice. The rest is a Bloom filter. We selected the most frequent lowercase alphabetic words of at least three characters from the language list, retained one entry per byte of filter capacity and applied six bit probes. Each filter reports approximate membership. It cannot supply words, identify speakers or recover the original frequency counts. A positive result may be a collision.
+Each file starts with a 512-byte attribution notice. The rest is a Bloom filter. We selected the most frequent lowercase alphabetic words of at least three characters from the language list, reserved sixteen bits per entry and applied ten bit probes. Each filter reports approximate membership. It cannot supply words, identify speakers or recover the original frequency counts. A positive result may be a collision.
+
+The [first-pass comparison](../docs/ranking/first-pass.md) covers the accuracy trade-off. The English and French filters each represent 163,840 words, the German and Ukrainian filters each represent 327,680 words, and the Russian filter represents 491,520 words. A new revision invalidates only the relevant word cache entry.
+
+The browser lookup matched all 1,474,560 listed spellings. We also tested lower-frequency words after each cutoff, up to the first 500,000 eligible words per language or the end of the list. Of 552,239 unlisted spellings, 331 returned a positive result (0.060%). Membership supplies one feature for comparing acoustic alternatives. The [transcription test](../docs/ranking/first-pass.md#accuracy) measures word errors separately.
 
 To rebuild the tables with Python 3.12 and compare the bytes, run the following commands from the repository root.
 
@@ -10,7 +14,7 @@ To rebuild the tables with Python 3.12 and compare the bytes, run the following 
 uv run scripts/build-rank-lexicons.py target/lexicons
 for code in de en fr ru uk
 do
-  cmp "target/lexicons/$code.bin" "ranking/$code.bin"
+  cmp "target/lexicons/$code.bin" "ranking/tables/$code.bin"
 done
 ```
 

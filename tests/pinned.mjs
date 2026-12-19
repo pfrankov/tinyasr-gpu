@@ -32,7 +32,7 @@ export async function voiceWeights(model) {
 
 export async function fixture(model, name = model.name) {
   const dir = process.env.TINYASR_MODELS_DIR;
-  const data = model.name.startsWith('rank-') ? await readFile(new URL('../ranking/'+name.slice(5)+'.bin',import.meta.url))
+  const data = model.name.startsWith('rank-') ? await readFile(new URL('../ranking/tables/'+name.slice(5)+'.bin',import.meta.url))
     : dir ? await readFile(join(dir, name)) : Buffer.from(await download(model));
   await check(data, model.size, model.sha256);
   return data;

@@ -119,8 +119,8 @@ try {
       console.log(JSON.stringify({tag,text,cpu}));
       assert.deepEqual(cpu,text,tag);
       const rank=rankModelFor(tag);
-      if (quality && rank) expected.push(rank.url);
-      assert.deepEqual(requests.slice(before),expected,tag);
+      if (rank) expected.push(rank.url);
+      assert.deepEqual(requests.slice(before).sort(),expected.slice().sort(),tag);
       assert.deepEqual([...voices].sort(),[...voiceUrls].sort(),tag);
       assert.deepEqual(faults,[]);
     }

@@ -30,6 +30,7 @@ test('a private run only rehearses publishing, the public branch contains only s
     mkdirSync(join(site,'fonts'));
     for(const name of ['index.html','app.js','i18n.js','examples.js','speakers.js','diarization.js',
       'quality.js','personal.js','dictionary.js','suggestions.js','timing.js',
+      'rank-models.js','demo-score.js','wer-worker.js','example.wer.json','example-en.wer.json',
       'speaker-groups.js','speaker-text.js','voice-models.js','soundtrack.js','worker.js','tinyasr_bg.wasm','example.opus',
       'search.js','search-models.js','search-worker.js','example-en.opus','LICENSE','NOTICE.md','fonts/OFL.txt',...extra]) {
       if (name!==missing) writeFileSync(join(site,name),tag);
@@ -42,7 +43,9 @@ test('a private run only rehearses publishing, the public branch contains only s
   };
   const a=makeRevision('one');
   assert.throws(()=>run('public',a,'a',[],'suggestions.js'),/Missing suggestions.js/);
-  for (const file of ['segmentation.onnx','weights.onnx.gz','speech.tzf.gz','model.safetensors','tokenizer.json'])
+  for (const asset of ['example.wer.json','example-en.wer.json','wer-worker.js'])
+    assert.throws(()=>run('public',a,'a',[],asset),error=>error.message.includes('Missing '+asset));
+  for (const file of ['segmentation.onnx','weights.onnx.gz','speech.tzf.gz','model.safetensors','tokenizer.json','ru.bin','fr.bin.gz'])
     assert.throws(()=>run('public',a,'a',[file]),/Expected only public web assets/);
   assert.equal(run('private',a,'a'),'');
   assert.equal(pages('branch','--list','gh-pages'),'');

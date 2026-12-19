@@ -18,9 +18,13 @@ Use **Dictionary** to save names and technical terms in this browser. For exampl
 
 The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 
-**Improve** transcribes the whole recording again. It compares alternative readings using clear words and phrases from earlier in the recording, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording) and [accuracy, size and timing](docs/ranking/).
+On the first pass, Russian, Ukrainian, English, French and German can use a close second choice for part of a word. The ranker checks the spelling against a small frequency table and earlier phrases in this recording. [Compare speed and accuracy](docs/ranking/first-pass.md).
 
-When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Russian, Ukrainian, English, French and German also have a small word frequency table for **Improve** (128.5–384.5 KiB). The first pass and live captions do not wait for it. The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+**Improve** transcribes the whole recording again with up to four paths, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
+
+Both one-hour demos show **WER** (word error rate) beside **Improve**. Select it to see the number of edits against the book excerpt and the previous score after improvement. Lower is better. The score follows your edits. Personal files and microphone recordings have no reference and show no score.
+
+When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Both passes reuse the same weights, including the word table where available (320.5–960.5 KiB). The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
 ### Record your voice
 
@@ -83,7 +87,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en', { beam: 4 })` to cache speech and ranking data for offline use, and `prepareSpeakerModels()` to cache speaker models. Call `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
+Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en')` to cache speech and ranking data for both passes, and `prepareSpeakerModels()` to cache speaker models. Call `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 
 ### Native builds
 

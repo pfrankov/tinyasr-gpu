@@ -1,5 +1,7 @@
 # Context and word ranking in Improve
 
+This report covers the original second-pass experiment. See [first-pass ranking and demo WER](first-pass.md) for the current behavior, downloads and results.
+
 [Try Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/) · [Run the benchmarks](../benchmarks.md#measure-the-improve-button) · [SDK example](../recognition.md#javascript) · [Earlier pass](../improve/)
 
 **Improve made 115 fewer word errors across 4,102 recordings.** The previous version made 23,515 errors on 187,067 reference words. This version made 23,400. Most of the difference came from the small frequency model. On ten meetings the difference was just four errors, too small to predict a gain on a new meeting.
@@ -43,7 +45,7 @@ The [ranking code](../../web/rerank.js) works across the speech catalog. A recor
 
 ## Size
 
-The ranker fits four numerical coefficients. Most of the additional data is the separate word table. The web app starts a low-priority request for the selected language alongside the other file downloads. The sample starts this request when speech is ready. The first transcription does not wait for it. A plain SDK call with beam 1 requests no ranking data. For offline use, run `prepareModel(language, {beam: 4})` while online.
+The ranker fits four numerical coefficients. Most of the additional data is the separate word table. In the build measured here, the app prefetched this file at low priority and the SDK first requested it for beam 4. The current SDK downloads it with the speech checkpoint. Run `prepareModel(language)` while online to prepare both passes.
 
 | Language | Entries | Download including attribution |
 | --- | ---: | ---: |
@@ -83,7 +85,7 @@ The [one-worker CPU test](cpu.csv) used an 11.04-second Russian clip containing 
 - For the [AMI Meeting Corpus](https://groups.inf.ed.ac.uk/ami/download/), use [manual annotations 1.6.2](https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip) and each [pinned mixed headset WAV](https://huggingface.co/datasets/ggfox00000/dia-AMICorpus-all/tree/a249db53de253a3a0a864c93a51d613159dfec7c/amicorpus). Take non-punctuation words with start and end times in each participant's XML. Sort by start time then participant ID. The first six meetings helped identify unsafe common-word changes. The remaining four were an additional check on new conversations. AMI audio and transcripts are credited to the AMI consortium under CC BY 4.0.
 - Run the [candidate capture and replay](../benchmarks.md#measure-the-improve-button) on the original WAVs. `base` uses the previous winner, `memory` enables both recording features, `model` enables the frequency model alone and `all` combines them. The [reference scorer](../../native/tinyasr_cuda/score.py) normalizes Unicode, case, punctuation and Russian е/ё. The scores precede the app's subsequent spelling suggestions and manual edits. We checked the replay against two complete runs of the compiled browser pipeline for each row. The [verification log](verification.csv) includes the output digest and decision counts.
 
-To reproduce the fit, capture each training split in its own directory as below. Use the [existing corpus layout](../optimization/reproduce.md) with a manifest, WAVs in `audio/` and the original `references.tsv`. Prepare the pinned `en-ru-uk.tzf.gz` in `.cache` and run from the repository root.
+To reproduce this historical fit, use the [original training code and tables](https://github.com/pfrankov/tinyasr-gpu/tree/5c320086a16ff5639418b1032eec510fcca5a031). The current version uses denser word tables with the same four coefficients. Capture each training split in its own directory as below. Use the [existing corpus layout](../optimization/reproduce.md) with a manifest, WAVs in `audio/` and the original `references.tsv`. Prepare the pinned `en-ru-uk.tzf.gz` in `.cache` and run from the repository root.
 
 ```sh
 export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"

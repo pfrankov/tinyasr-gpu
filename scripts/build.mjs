@@ -48,7 +48,7 @@ if (!process.argv.includes('--sdk')) {
   await mkdir('dist', {recursive:true});
   await cp('web','dist',{
     recursive:true,
-    filter: path => !/\.(?:onnx|tzf|safetensors)(?:\.|$)|[/\\](?:tokenizer\.json|semantic-index\.js)$/i.test(path)
+    filter: path => !/\.(?:onnx|tzf|safetensors|bin)(?:\.|$)|[/\\](?:tokenizer\.json|semantic-index\.js)$/i.test(path)
   });
   for (const name of ['tinyasr.js','tinyasr_bg.wasm','tinyasr.d.ts','tinyasr_bg.wasm.d.ts']) {
     await copyFile('target/pkg/'+name,'dist/'+name);
@@ -69,7 +69,7 @@ if (!process.argv.includes('--sdk')) {
   const html = await readFile('web/index.html','utf8');
   await writeFile('dist/index.html',html.replace('<script type="module"', imports + '\n  <script type="module"'));
   await writeFile('dist/worker.js',worker);
-  await build({...options, entryPoints:['web/search-worker.js'], format:'iife', outfile:'dist/search-worker.js'});
+  await build({...options, entryPoints:['web/search-worker.js','web/wer-worker.js'], format:'iife', outdir:'dist'});
   for (const name of ['LICENSE','NOTICE.md']) await copyFile(name,'dist/'+name);
   console.log('Built dist/');
 }

@@ -196,6 +196,7 @@ pub struct TokenDecoder {
     frames: Vec<u16>,
     margins: Vec<u8>,
     rivals: Vec<Candidate>,
+    substitutions: Vec<u16>,
     history: Option<crate::decoder::History>,
 }
 
@@ -214,6 +215,7 @@ impl TokenDecoder {
             self.frames.clear();
             self.margins.clear();
             self.rivals.clear();
+            self.substitutions.clear();
             return Ok(String::new());
         }
         self.decode_projection(encoded.projection)
@@ -221,6 +223,7 @@ impl TokenDecoder {
 
     pub fn decode_projection(&mut self, projection: Vec<f32>) -> Result<String, JsError> {
         self.rivals.clear();
+        self.substitutions.clear();
         let result = self
             .model
             .decode_with_history(&projection, self.history.as_mut())
@@ -228,6 +231,7 @@ impl TokenDecoder {
         self.frames = result.frames;
         self.margins = result.margins;
         self.rivals = candidates(result.rivals);
+        self.substitutions = result.substitutions;
         Ok(result.text)
     }
 
@@ -237,6 +241,10 @@ impl TokenDecoder {
 
     pub fn take_margins(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.margins)
+    }
+
+    pub fn take_substitutions(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.substitutions)
     }
 
     pub fn take_candidates(&mut self) -> Vec<Candidate> {
@@ -308,10 +316,15 @@ pub struct Segment {
     pub frames: Vec<u16>,
     pub margins: Vec<u8>,
     rivals: Vec<Candidate>,
+    substitutions: Vec<u16>,
 }
 
 #[wasm_bindgen]
 impl Segment {
+    pub fn take_substitutions(&mut self) -> Vec<u16> {
+        std::mem::take(&mut self.substitutions)
+    }
+
     pub fn take_candidates(&mut self) -> Vec<Candidate> {
         std::mem::take(&mut self.rivals)
     }
@@ -376,6 +389,7 @@ impl TinyASR {
                 frames: Vec::new(),
                 margins: Vec::new(),
                 rivals: Vec::new(),
+                substitutions: Vec::new(),
                 history: None,
             })
             .ok_or_else(|| JsError::new("Decoder already in use"))
@@ -450,6 +464,7 @@ impl TinyASR {
                         frames: result.frames,
                         margins: result.margins,
                         rivals: candidates(result.rivals),
+                        substitutions: result.substitutions,
                     }
                 })
                 .collect(),

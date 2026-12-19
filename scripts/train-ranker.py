@@ -15,13 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "native"))
 from tinyasr_cuda.score import distance, norm
 
-fingerprint = runpy.run_path(str(ROOT / "scripts/build-rank-lexicons.py"))["fingerprint"]
+lexicon = runpy.run_path(str(ROOT / "scripts/build-rank-lexicons.py"))
 
 
 def contains(bits, word):
-    h = fingerprint(word)
+    h = lexicon["fingerprint"](word)
     step = (h >> 16) | 1
-    for _ in range(6):
+    for _ in range(lexicon["PROBES"]):
         bit = h % (len(bits) * 8)
         if not bits[bit >> 3] & (1 << (bit & 7)):
             return 0
@@ -37,7 +37,7 @@ def cues(part):
 
 
 def examples(folder, lang):
-    table = (ROOT / "ranking" / (lang + ".bin")).read_bytes()[512:]
+    table = (ROOT / "ranking" / "tables" / (lang + ".bin")).read_bytes()[512:]
     lines = (folder / "references.tsv").read_text(encoding="utf-8").splitlines()
     refs = {row[1]: norm(row[3]) for row in (line.split("\t") for line in lines)}
     if len(lines) != len(refs):

@@ -60,6 +60,26 @@ DICTIONARY=terms.txt WORD_SCORES=1 BEAM=4 node scripts/benchmark.mjs webgpu web/
 
 `BEAM` accepts `1` (default) or `4`. `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
 
+### Measure first-pass ranking
+
+See [paired results](ranking/first-pass.md) for both GPUs and the CPU. Build the current SDK and a clean checkout of [5c32008](https://github.com/pfrankov/tinyasr-gpu/tree/5c320086a16ff5639418b1032eec510fcca5a031). Set `OLD_SDK` to the old `target/sdk` directory. Use [local weights](#use-local-weights) and run the commands from the current checkout.
+
+```sh
+export CHROME_CHANNEL=chrome WORD_SCORES=1 DEMO_WER=1 TINYASR_MODELS_DIR="$PWD/.cache"
+for lang in ru en
+do
+  file=web/example.opus
+  if [ "$lang" = en ]; then file=web/example-en.opus; fi
+  CANDIDATE_DIR="$OLD_SDK" BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
+  CANDIDATE_DIR=target/sdk BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
+  CANDIDATE_DIR=target/sdk BEAM=4 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
+done
+```
+
+Run each of the six possible command orders once. Reverse the order for English and alternate which language starts each round. For CPU, replace `webgpu` with `cpu` and set `CPU_WORKERS=6`. Compare the median and best `computeMs`, time to first segment and `totalMs` separately.
+
+`DEMO_WER=1` verifies the recording and reference hashes and scores the SDK transcript after timing. The last row includes word errors, reference length and WER in percent. To check the displayed text including spelling edits and missing-speech protection, run `node tests/demo-wer.mjs`. Pass `--standalone` for the packaged HTML or `--public` for the deployed site. This check uses Python 3 and the independent corpus scorer.
+
 ### Measure the Improve button
 
 Use a hardware WebGPU adapter. Build the current app with `npm run build`. Point `BASELINE_DIR` at a separate built `dist` directory to alternate old and new builds, or omit it for the current build alone. The runner accepts `ru` or `en` and 1–7 pairs. Leave `TINYASR_MODELS_DIR` unset to fetch the pinned assets, or supply a directory containing the speech, speaker and search assets for both languages.
@@ -78,19 +98,20 @@ To isolate audio preparation, run the following comparison without model weights
 BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
 ```
 
-For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The low-level `BEAM=4` command scores the second decoder alone. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 4 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
+For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for both widths. `--acoustic` measures the decoder without ranking. A single `BEAM=4` call has no first transcript to compare against. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 4 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
 
 ```sh
+BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru --acoustic > acoustic.jsonl
 BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > first.jsonl
 BEAM=4 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > second.jsonl
 node scripts/benchmark-batches.mjs .cache/test 1 ru --improve > improved.jsonl
-for pass in first second improved
+for pass in acoustic first second improved
 do
   native/.venv/bin/tinyasr-ru score .cache/test/references.tsv "$pass.jsonl"
 done
 ```
 
-Use `CANDIDATE_DIR=/path/to/old/dist` with the second command to measure an earlier decoder. To compare complete Improve versions, run the third command in each checkout. The ranking table is served from the pinned repository data in local tests.
+Use `CANDIDATE_DIR=/path/to/old/dist` with `--acoustic` to measure the previous greedy decoder. To compare complete Improve versions, run the `--improve` command in each checkout. The button benchmark checks for identical first passes, so compare builds with different first passes in separate invocations. The ranking table is served from the pinned repository data in local tests.
 
 Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains transcripts and word timings. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
 
@@ -119,6 +140,30 @@ export TINYASR_MODELS_DIR="$PWD/.cache"
 ```
 
 Skip the download if the archive already exists. The fixture loader checks its length and SHA-256 before serving it. The engine verifies the unpacked weights. In PowerShell, set `$env:TINYASR_MODELS_DIR = (Resolve-Path .cache).Path` after preparing the archive.
+
+### Check ranking on new audiobook chapters
+
+Download the two [LibriSpeech test archives](https://www.openslr.org/12/) to `.cache` and install the [native Python environment](../native/README.md#install-from-source). The [chapter builder](../scripts/prepare-librispeech.py) checks SHA-256, reads 16 kHz mono FLAC and sorts utterances within each chapter. It inserts 100 ms of silence between clips and joins the corresponding reference lines in the same order. The output folder must be new.
+
+```sh
+py=native/.venv/bin/python
+export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"
+for split in test-clean test-other
+do
+  dir=".cache/libri-$split"
+  "$py" scripts/prepare-librispeech.py ".cache/$split.tar.gz" "$dir"
+  CANDIDATE_DIR="$OLD_DIST" WORD_SCORES=1 BEAM=1 node scripts/benchmark-batches.mjs "$dir" 1 en --acoustic > "$dir/before.jsonl"
+  WORD_SCORES=1 BEAM=1 node scripts/benchmark-batches.mjs "$dir" 1 en > "$dir/first.jsonl"
+  WORD_SCORES=1 BEAM=4 node scripts/benchmark-batches.mjs "$dir" 1 en > "$dir/beam4.jsonl"
+  node scripts/benchmark-batches.mjs "$dir" 1 en --improve > "$dir/improved.jsonl"
+  for pass in before first beam4 improved
+  do
+    native/.venv/bin/tinyasr-ru score "$dir/references.tsv" "$dir/$pass.jsonl"
+  done
+done
+```
+
+Set `OLD_DIST` to the built `dist` directory of the earlier revision for the first command. Use the previous `target/sdk` directory only for the SDK runner. Each chapter supplies its own context, including across utterance boundaries. These scores are specific to the joined chapters.
 
 ## Live microphone
 
@@ -250,16 +295,16 @@ To include the real network in a first visit, run `PAGE_LANGUAGE=en node tests/l
 
 Use a fresh browser profile. In the Network panel, keep the network log and select the recording language. Wait for the total download size to appear. Open the picker without choosing a file, or drag a single file over the page without dropping it. The app requests all missing files together. A Hugging Face redirect and the final CDN response belong to the same download.
 
-| Recording language | Speech | Speakers | Search | Improve | Total with empty cache |
+| Recording language | Speech | Speakers | Search | Word table | Total with empty cache |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| English | 1 | 2 | 2 | 1 | 71.8 MB |
-| Russian | 1 | 2 | 2 | 1 | 75.5 MB |
-| Ukrainian | 1 | 2 | 2 | 1 | 78.8 MB |
-| German | 1 | 2 | 2 | 1 | 77.6 MB |
-| French | 1 | 2 | 2 | 1 | 77.5 MB |
+| English | 1 | 2 | 2 | 1 | 72.0 MB |
+| Russian | 1 | 2 | 2 | 1 | 76.1 MB |
+| Ukrainian | 1 | 2 | 2 | 1 | 79.2 MB |
+| German | 1 | 2 | 2 | 1 | 78.0 MB |
+| French | 1 | 2 | 2 | 1 | 77.7 MB |
 | Amharic | 1 | 2 | 0 | 0 | 66.6 MB |
 
-The frequency table for Improve uses the same low priority as search. The sample skips the picker and starts caching that table when the speech model is ready. Neither the first pass nor live previews use the ranker.
+The selected word table has high priority alongside speech. A browser with the previous speech checkpoint only needs the new word table to update recognition. The first pass uses it for completed windows. Live drafts bypass ranking. **Improve** reuses the same weights. The built-in demo also fetches its own reference and scoring worker. Neither is needed for an upload.
 
 Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
 

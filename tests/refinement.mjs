@@ -61,9 +61,11 @@ try {
     const get=id=>document.getElementById(id);
     return {soundtrack:get('player').src,time:get('player').currentTime,words:get('text').textContent,
       speed:get('factor').textContent,voices:get('manageSpeakers').textContent,query:get('query').value,
-      statistics:get('statistics').textContent};
+      statistics:get('statistics').textContent,wer:get('werValue').textContent};
   });
+  await el('wer').waitFor();
   const before=await snapshot();
+  assert.match(before.wer,/^\d+\.\d\d%$/);
   const running=()=>page.waitForFunction(()=>{
     const progress=document.getElementById('progress');
     return !progress.hidden && progress.value>0 && progress.value<1 &&
@@ -104,6 +106,8 @@ try {
   await el('improve').click();
   await page.waitForSelector('#improve[data-mode="undo"]',{timeout:300000});
   assert.equal(await el('notice').isVisible(),false,await el('notice').innerText());
+  await el('wer').waitFor();
+  assert.equal(await el('werBefore').textContent(),before.wer+' →');
   const after=await snapshot();
   assert.deepEqual(await page.evaluate(()=>passes.map(r=>r.beam)),[1,4,4,4]);
   assert.equal(await el('phase').textContent(),'Improved');
@@ -123,6 +127,7 @@ try {
   await el('showSpeakers').check();
   await page.keyboard.press('Escape');
   await el('improve').click();
+  await el('wer').waitFor();
   const restored=await snapshot();
   assert.deepEqual(restored,before);
   assert.equal(modelCount(),count);

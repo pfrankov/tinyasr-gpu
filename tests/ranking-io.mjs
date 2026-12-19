@@ -31,7 +31,7 @@ try {
     const input=document.createElement('input');
     input.type='file';
     window.run=async(options={})=>{
-      const {text,segments}=await asr.transcribe(input.files[0],{beam:4,...options});
+      const {text,segments}=await asr.transcribe(input.files[0],options);
       return {text,hasMargins:segments.some(s=>s.words.some(w=>w.margin!==undefined))};
     };
     return input;
@@ -43,9 +43,13 @@ try {
   const pending=[speech,rank].map(m=>page.waitForRequest(m.url,{timeout:8000}));
   await page.evaluate(()=>{
     window.abort=new AbortController();
-    window.attempt=run({signal:abort.signal}).then(()=>'done',e=>e.name);
+    window.transfers=[];
+    window.attempt=run({signal:abort.signal,onProgress:e=>{
+      if (e.type==='download') transfers.push(e.total);
+    }}).then(()=>'done',e=>e.name);
   });
   await Promise.all(pending);
+  await page.waitForFunction(bytes=>transfers.at(-1)===bytes,rank.size,{timeout:15000});
   assert.equal(await page.evaluate(()=>{abort.abort();return attempt}),'AbortError');
   gate.resolve();
   await page.unroute(rank.url);
@@ -59,11 +63,47 @@ try {
   assert.equal(saved.hasMargins,false);
   assert.equal(requests.filter(x=>x===rank.url).length,3);
   assert.ok(requests.every(x=>x===rank.url || x===speech.url));
+  // A browser with the shared checkpoint and an earlier vocabulary only
+  // needs the selected replacement table. Its old entry must be retired.
+  const earlier=requests.length;
+  const upgraded=await page.evaluate(async rank=>{
+    asr.close();
+    const {modelState,prepareModel}=await import('./tinyasr.mjs');
+    const db=await new Promise((resolve,reject)=>{
+      const request=indexedDB.open('tinyasr-models');
+      request.onsuccess=()=>resolve(request.result);
+      request.onerror=()=>reject(request.error);
+    });
+    try {
+      const stale='previous-table';
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction(['weights','usage'],'readwrite');
+        tx.objectStore('weights').delete(rank.sha256);
+        tx.objectStore('weights').put(new Uint8Array(8),stale);
+        tx.objectStore('usage').put([stale],rank.name);
+        tx.oncomplete=resolve;
+        tx.onabort=()=>reject(tx.error);
+      });
+      const before=await modelState('ru');
+      const incomplete=await asr.warmup();
+      await prepareModel('ru');
+      const old=await new Promise((resolve,reject)=>{
+        const request=db.transaction('weights').objectStore('weights').count(stale);
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(request.error);
+      });
+      return [before,incomplete,await modelState('ru'),await asr.warmup(),old];
+    } finally { db.close(); }
+  },rank);
+  assert.deepEqual(upgraded,['missing',false,'saved',true,0]);
+  assert.deepEqual(requests.slice(earlier),[rank.url]);
   const count=requests.length;
   await page.unrouteAll({behavior:'wait'});
   await page.context().setOffline(true);
   assert.deepEqual(await page.evaluate(()=>{asr.close();return run({wordScores:true})}),
     {...saved,hasMargins:true});
+  const improved=await page.evaluate(()=>run({beam:4,wordScores:true}));
+  assert.ok(improved.hasMargins && improved.text.includes('полчаса'));
   assert.equal(requests.length,count);
   await page.evaluate(()=>asr.close());
   assert.deepEqual(errors,[]);

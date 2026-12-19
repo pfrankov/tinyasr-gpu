@@ -106,8 +106,8 @@ export interface TranscriptionOptions extends RequestOptions {
   vocabulary?: readonly VocabularyEntry[];
   /** Confirmed whole words or phrases to substitute once per match. */
   replacements?: readonly {from:string; to:string}[];
-  /** Default 1. Width 4 lifts quiet file windows, compares final paths
-   * with earlier speech and uses the selected language's word table where available. */
+  /** Width 1 (default) checks close token alternatives where a word table is available.
+   * Width 4 also lifts quiet file windows and compares complete paths. */
   beam?: 1 | 4;
   /** Include relative logit margins for manual review. */
   wordScores?: boolean;
@@ -120,10 +120,11 @@ export interface TranscriptionOptions extends RequestOptions {
   onAudio?: (audio:Blob, partialSeconds?:number) => void;
 }
 export function modelFor(language:string): Model;
-/** Fixed, language-specific word evidence for the optional second pass. */
+/** Fixed, language-specific word evidence shared by both passes. */
 export function rankModelFor(language:string): Readonly<Pick<Model,'name'|'url'|'size'|'sha256'>> | undefined;
+/** Checks the speech checkpoint and the selected language's word table, if any. */
 export function modelState(language:string): Promise<'saved'|'session'|'missing'>;
-/** Pass beam: 4 to prepare both the speech model and its word frequency table for offline use. */
+/** Both widths use the same offline assets. */
 export function prepareModel(language:string, options?:RequestOptions<ModelProgress> & {beam?:1|4}): Promise<Model>;
 export function forgetModel(language:string): Promise<void>;
 /** Append-only mono 16 kHz source. Pass it to transcribe() before writing. */
@@ -144,7 +145,7 @@ export class LiveAudio {
 }
 export class Transcriber {
   constructor(options?: {language?:string; backend?:Backend; cpuWorkers?:CpuWorkers});
-  /** Prepare saved speech and optionally speaker models. No weight downloads. Returns false if speech weights are missing. */
+  /** Prepare saved speech and optionally speaker models. No downloads. Returns false if speech or required ranking data is missing. */
   warmup(options?: {diarization?: boolean}): Promise<boolean>;
   transcribe(file:Blob | LiveAudio, options?:TranscriptionOptions): Promise<Result>;
   /** Request up to four alternative readings for a word or phrase after

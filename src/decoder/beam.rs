@@ -215,7 +215,7 @@ impl Decoder {
                     }
                     self.logits.apply(&joined, &mut logits);
                     let norm = log_sum_exp(&logits);
-                    let (winner, margin) = if contextual {
+                    let (winner, margin, _) = if contextual {
                         self.rank_logits(h.prefix, &mut logits)
                     } else {
                         super::top_two(&logits)

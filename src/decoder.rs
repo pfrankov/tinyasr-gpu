@@ -261,9 +261,39 @@ pub(crate) struct Decoded {
     pub margins: Vec<u8>,
     #[cfg(any(target_arch = "wasm32", test))]
     pub rivals: Vec<(f32, Decoded)>,
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub substitutions: Vec<u16>,
 }
 
 impl Decoded {
+    // One local alternative reuses the chosen frame and raw margin. Keep
+    // only letters inside the same word, without copying the whole window.
+    // Layout per record: from, to, replacement length, UTF-16 code units.
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn offer(&mut self, piece: &str, other: &str) {
+        let boundary = piece.starts_with('▁');
+        if boundary != other.starts_with('▁') || self.substitutions.len() >= 512 {
+            return;
+        }
+        let a = piece.strip_prefix('▁').unwrap_or(piece);
+        let b = other.strip_prefix('▁').unwrap_or(other);
+        if a.is_empty()
+            || b.is_empty()
+            || a == b
+            || !a.chars().chain(b.chars()).all(char::is_alphabetic)
+        {
+            return;
+        }
+        let from = self.frames.len() + usize::from(boundary && !self.text.is_empty());
+        let to = from + a.encode_utf16().count();
+        let n = b.encode_utf16().count();
+        if to <= u16::MAX as usize && n <= 64 {
+            self.substitutions
+                .extend([from as u16, to as u16, n as u16]);
+            self.substitutions.extend(b.encode_utf16());
+        }
+    }
+
     #[cfg(any(target_arch = "wasm32", test))]
     fn add_rival(&mut self, gap: f32, path: Decoded) {
         if !path.text.is_empty()
@@ -385,16 +415,32 @@ impl Decoder {
     // A spelling hint can influence the decision but cannot increase its
     // acoustic margin. Mark a change of winner as a candidate for review.
     #[cfg(any(target_arch = "wasm32", test))]
-    fn rank_logits(&self, prefix: u32, logits: &mut [f32]) -> (usize, u8) {
-        let (raw, margin) = top_two(logits);
+    fn rank_logits(&self, prefix: u32, logits: &mut [f32]) -> (usize, u8, usize) {
+        let (raw, margin, runner) = top_two(logits);
         if self.hints.data.is_empty() {
-            return (raw, margin);
+            return (raw, margin, runner);
         }
         for (i, score) in logits.iter_mut().enumerate() {
             *score += self.hints.step(prefix, i).1;
         }
         let winner = best(logits, 0);
-        (winner, if winner == raw { margin } else { 0 })
+        if winner != raw {
+            (winner, 0, 0)
+        } else if self.hints.step(prefix, winner).1 != 0. {
+            (winner, margin, 0)
+        } else {
+            (winner, margin, runner)
+        }
+    }
+
+    #[cfg(any(target_arch = "wasm32", test))]
+    fn offer(&self, out: &mut Decoded, token: usize, runner: usize, margin: u8) {
+        if margin < 32 && runner != 0 && token != 12 {
+            let other = self.ids[runner];
+            if other != 12 {
+                out.offer(&self.pieces[token], &self.pieces[other]);
+            }
+        }
     }
 
     pub fn decode(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
@@ -437,7 +483,7 @@ impl Decoder {
             }
             self.logits.apply(&joined, &mut logits);
             #[cfg(any(target_arch = "wasm32", test))]
-            let (index, margin) = self.rank_logits(prefix, &mut logits);
+            let (index, margin, runner) = self.rank_logits(prefix, &mut logits);
             #[cfg(any(target_arch = "wasm32", test))]
             if !self.hints.data.is_empty() {
                 prefix = self.hints.step(prefix, index).0;
@@ -453,6 +499,8 @@ impl Decoder {
                 usize::from(token == 0)
             };
             if token != 0 {
+                #[cfg(any(target_arch = "wasm32", test))]
+                self.offer(&mut result, token, runner, margin);
                 result.append(token, &self.pieces[token], t, margin);
                 emitted += 1;
                 // Re-evaluate the joiner and every score even on a hit.
@@ -487,23 +535,25 @@ impl Decoder {
 // Seven bits fit above a 9-bit frame number in the existing GPU result.
 // Ties have zero margin and retain the first compact token ID.
 #[cfg(any(target_arch = "wasm32", test))]
-fn top_two(values: &[f32]) -> (usize, u8) {
-    let (mut index, mut high, mut second) = (1, values[1], f32::NEG_INFINITY);
+fn top_two(values: &[f32]) -> (usize, u8, usize) {
+    let (mut index, mut runner, mut high, mut second) = (1, 0, values[1], f32::NEG_INFINITY);
     for (i, &s) in values.iter().enumerate().skip(2) {
         if s > high {
             second = high;
+            runner = index;
             high = s;
             index = i;
         } else if s > second {
             second = s;
+            runner = i;
         }
     }
     // Blank indicates no emission at this frame. Its score matters to
     // alignment but does not compete with a spelling when we emit a word.
     if values[0] >= high {
-        return (0, 127);
+        return (0, 127, 0);
     }
-    (index, ((high - second) * 8.0 + 0.5).min(127.) as u8)
+    (index, ((high - second) * 8.0 + 0.5).min(127.) as u8, runner)
 }
 
 fn best(values: &[f32], start: usize) -> usize {
@@ -576,15 +626,15 @@ mod tests {
     fn a_personal_hint_cannot_turn_a_close_choice_into_a_confident_word() {
         let mut d = model();
         d.configure("тест", 1).unwrap();
-        assert_eq!(d.rank_logits(0, &mut [0., 3., 2.5, -1.]), (1, 4));
+        assert_eq!(d.rank_logits(0, &mut [0., 3., 2.5, -1.]), (1, 4, 0));
         // A short ordinary term can break a near tie, even against
         // blank, but a full logit of contrary evidence must prevail.
-        assert_eq!(d.rank_logits(0, &mut [0., 2., 2.25, -1.]), (1, 0));
-        assert_eq!(d.rank_logits(0, &mut [2.25, 2., 1., -1.]), (1, 0));
-        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8));
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 2.25, -1.]), (1, 0, 0));
+        assert_eq!(d.rank_logits(0, &mut [2.25, 2., 1., -1.]), (1, 0, 0));
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8, 1));
         assert_eq!(d.rank_logits(0, &mut [3., 2., 1., -1.]).0, 0);
         d.configure("", 1).unwrap();
-        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8));
+        assert_eq!(d.rank_logits(0, &mut [0., 2., 3., -1.]), (2, 8, 1));
     }
 
     #[test]
@@ -621,13 +671,40 @@ mod tests {
         let mut v = vec![-2.0; 1025];
         v[7] = 5.0;
         v[263] = 4.625;
-        assert_eq!(top_two(&v), (7, 3));
+        assert_eq!(top_two(&v), (7, 3, 263));
         v[0] = 4.999; // Blanks compete for timing, not spelling.
-        assert_eq!(top_two(&v), (7, 3));
+        assert_eq!(top_two(&v), (7, 3, 263));
         v[1024] = 5.0;
-        assert_eq!(top_two(&v), (7, 0));
+        assert_eq!(top_two(&v), (7, 0, 1024));
         v[0] = 99.0;
-        assert_eq!(top_two(&v), (0, 127));
+        assert_eq!(top_two(&v), (0, 127, 0));
+    }
+    #[test]
+    fn greedy_pieces_keep_word_boundaries_and_utf16_offsets() {
+        let mut out = Decoded::default();
+        out.offer("▁дом", "▁том");
+        out.append(1, "▁дом🌙", 3, 5);
+        out.offer("▁сон", "▁тон");
+        out.offer("▁сон", "тон");
+        out.offer("▁сон", "▁то н");
+        out.offer("▁сон", "▁,");
+        assert_eq!(
+            out.substitutions,
+            [
+                0,
+                3,
+                3,
+                'т' as u16,
+                'о' as u16,
+                'м' as u16,
+                6,
+                9,
+                3,
+                'т' as u16,
+                'о' as u16,
+                'н' as u16
+            ]
+        );
     }
     #[test]
     fn blank_moves_forward_and_ties_choose_first() {

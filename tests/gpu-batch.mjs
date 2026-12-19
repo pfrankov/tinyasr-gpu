@@ -114,9 +114,14 @@ try {
           const check=inputs[0];
           const text=decoder.decode(await engine.encode(check()));
           const frames=decoder.take_frames(), margins=decoder.take_margins();
+          const substitutions=decoder.take_substitutions();
           if (!terms && text!==expected[0].text) failures.push({field:'reset'});
           const [x]=await engine.recognize([check()],decoder);
           const scores=x.margins, times=x.frames;
+          const second=x.take_substitutions();
+          if (substitutions.length!==second.length || second.some((n,i)=>n!==substitutions[i]) ||
+              x.take_substitutions().length || decoder.take_substitutions().length)
+            failures.push({field:'greedy substitutions',terms:Boolean(terms)});
           if (x.text!==text || frames.length!==text.length || times.length!==text.length ||
               frames.some((t,i)=>t!==times[i]) || margins.length!==text.length || scores.length!==text.length ||
               scores.some((v,i)=>v>127 || Math.abs(v-margins[i])>1)) failures.push({field:'hints or margins'});

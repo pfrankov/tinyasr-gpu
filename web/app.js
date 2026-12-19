@@ -7,12 +7,12 @@ import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, 
 import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
 import { cachedSearchFiles, forgetSearchFiles } from './search.js';
-import { Transcriber, languages, modelFor, forgetModel, rankModelFor } from './transcriber.js';
-import { prepareWeight } from './models.js';
+import { Transcriber, languages, modelFor, forgetModel } from './transcriber.js';
 import { fileModelState, prepareFileModels } from './file-models.js';
 import { languageNames, locale } from './languages.js';
 import { localizePage, ui, strings } from './i18n.js';
 import { examples } from './examples.js';
+import { demoScore } from './demo-score.js';
 import { clock, transcript, filename, processingRate } from './export.js';
 
 const $ = id => document.getElementById(id);
@@ -48,7 +48,9 @@ for (const [value, label] of labels) {
   language.add(new Option(label, value, value === ui, value === ui));
 }
 
+const score = demoScore();
 const quality = initQuality({
+  score,
   async alternatives(file,part,index,options) {
     const owner=recognizer();
     clearTimeout(idleTimer);
@@ -537,7 +539,6 @@ function previewReplacement(file) {
 
 async function recognize(file, signal, {finish:finishLive, previous}) {
   let restore, recognized, voiceProgress, playback, beforeLabels;
-  const exampleRank=!file && rankModelFor(language.value);
   const pass = {previous, words:0, phase:previous ? strings.improving : strings.transcribing};
   if (previous) {
     quality.suspend();
@@ -552,6 +553,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
       ]);
       file = new File([source], $('filename').textContent, {type: 'audio/ogg'});
       signal.throwIfAborted();
+      score.prepare(examples[language.value],source);
       setTotal(3600);
     }
     function accept() {
@@ -582,9 +584,6 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
       },
       onProgress(data) {
         accept();
-        // The sample bypasses the picker. Once speech is ready, use the
-        // remaining time to cache its word list without holding up text.
-        if (exampleRank && data.type==='ready') prepareWeight(exampleRank,{signal}).catch(()=>{});
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
@@ -634,6 +633,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
       }
       return;
     }
+    score.reset();
     showRate(0, 0);
     progress.hidden = true;
     endTransfer();

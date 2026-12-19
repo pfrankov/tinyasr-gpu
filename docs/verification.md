@@ -1,5 +1,7 @@
 # Benchmark results and verification
 
+[Ordinary transcription and demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
+
 [Ranking on completed recordings](ranking/) compares the temporary dictionary, neighbouring words and the learned ranker. The [earlier Improve study](improve/) measured quiet speech and missing-phrase protection. Both distinguish model time from the wait for visible text.
 
 [CUDA streaming, slow input and long-recording accuracy](optimization/) includes the 0.3.2 comparison and [reproduction steps](optimization/reproduce.md).

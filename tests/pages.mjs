@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { spec, voiceUrls } from './pinned.mjs';
+import { rankModelFor } from '../web/rank-models.js';
+import { examples } from '../web/examples.js';
 import { checkPreload } from './preload.mjs';
 import { checkMicrophone } from './microphone-controls.mjs';
 import { checkLiveTranscript } from './live-transcript.mjs';
@@ -17,7 +19,7 @@ async function check(locale, language) {
   const page = await browser.newPage({locale, reducedMotion:'reduce'});
   const local = [], errors = [];
   const model = spec(language);
-  let attempts = 0, voices = 0;
+  let attempts = 0, voices = 0, tables = 0;
   const el = id => page.locator('#'+id);
   await page.addInitScript(silentMedia);
   page.on('pageerror',e=>errors.push(e.message));
@@ -31,6 +33,10 @@ async function check(locale, language) {
     }
     if (addr === model.url) {
       attempts++;
+      return route.abort('internetdisconnected');
+    }
+    if (addr === rankModelFor(language).url) {
+      tables++;
       return route.abort('internetdisconnected');
     }
     if (!addr.startsWith(url)) {
@@ -120,6 +126,8 @@ async function check(locale, language) {
   await el('again').click();
   assert.equal(attempts,0);
   assert.equal(voices,0);
+  assert.equal(tables,0);
+  assert.ok(!local.some(path=>path.endsWith('.wer.json') || path==='wer-worker.js'));
   const file = en?'example-en.opus':'example.opus';
   const response = page.waitForResponse(url+file);
   await el('example').click();
@@ -127,6 +135,9 @@ async function check(locale, language) {
   await el('notice').waitFor();
   assert.match(await el('notice').textContent(),en?/internet connection/:/подключение к интернету/);
   assert.equal(attempts,1);
+  assert.equal(tables,1);
+  assert.ok(await el('wer').isHidden());
+  assert.deepEqual(local.filter(path=>path.endsWith('.wer.json')),[examples[language].reference]);
   assert.equal(await el('filename').textContent(),en?'White Nights.opus':'Белые ночи.opus');
   assert.deepEqual(local.filter(name=>name.endsWith('.opus')),[file]);
   assert.deepEqual(errors,[]);

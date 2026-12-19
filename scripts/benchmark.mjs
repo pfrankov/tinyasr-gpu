@@ -17,6 +17,20 @@ if (!['webgpu','cpu','auto'].includes(backend) || !file || (mode && !diarization
 }
 const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
 const recognition=await recognitionOptions(language);
+async function demoScore(text) {
+  const {examples}=await import('../web/examples.js');
+  const {normalizeWords,wordErrors}=await import('../web/wer.js');
+  const clip=examples[language];
+  if (!clip || resolve(file)!==resolve('web',clip.file))
+    throw Error('DEMO_WER=1 requires the matching web/example*.opus and language');
+  const reference=await readFile(resolve('web',clip.reference));
+  const {words,vocabulary,audio}=JSON.parse(reference);
+  const sha=data=>createHash('sha256').update(data).digest('hex');
+  if (sha(reference)!==clip.referenceHash || sha(await readFile(file))!==audio)
+    throw Error('Demo or reference changed');
+  const errors=wordErrors(words.map(i=>vocabulary[i]),normalizeWords(text));
+  return {wordErrors:errors,referenceWords:words.length,wer:100*errors/words.length};
+}
 const kind = ({chromium,firefox,webkit})[process.env.BROWSER ?? 'chromium'];
 const cpuWorkers = process.env.CPU_WORKERS ? Number(process.env.CPU_WORKERS) : undefined;
 const {server,url} = await serve(0,{sdk:true,directory:process.env.CANDIDATE_DIR});
@@ -77,7 +91,7 @@ try {
     window.release = () => asr.close();
   },{language,backend,cpuWorkers,diarization,recognition});
   const runs = [];
-  let digest, timingSha256, turnsSha256;
+  let digest, timingSha256, turnsSha256, lastText;
   for (let i=0;i<count;i++) {
     const {text,turns,...sample} = await page.evaluate(()=>window.measure());
     if (backend!=='auto' && sample.backend.toLowerCase()!==backend) throw Error('Unexpected backend');
@@ -97,6 +111,7 @@ try {
       throw Error('Text, timing or backend changed between runs');
     }
     digest = hash;
+    lastText=text;
     timingSha256 = sample.timingSha256;
     runs.push(sample);
     console.log(JSON.stringify({run:i+1,...sample,sha256:digest,turnsSha256,
@@ -108,7 +123,9 @@ try {
     return (sorted[Math.floor((count-1)/2)]+sorted[Math.floor(count/2)])/2;
   }
   const medianComputeMs=median('computeMs');
+  const accuracy=process.env.DEMO_WER==='1'?await demoScore(lastText):{};
   console.log(JSON.stringify({browser:browser.version(),language,medianComputeMs,
+    ...accuracy,
     beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
     medianTotalMs:median('totalMs'),realtimeX:runs[0].duration*1000/medianComputeMs,
     medianFirstTextMs:median('firstTextMs'), medianSevenPhrasesMs:median('sevenPhrasesMs'),

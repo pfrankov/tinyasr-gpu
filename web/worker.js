@@ -7,12 +7,12 @@ import { liveSpeech } from './live-asr.js';
 import { locale } from './languages.js';
 import { wordTimes } from './timing.js';
 import { applyDictionary } from './dictionary.js';
-import { createRanker, takeCandidates } from './rerank.js';
+import { createRanker, rankWindow, takeCandidates } from './rerank.js';
 import { readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
 import { voiceModel, liveVoiceReader } from './voice-worker.js';
 
-let engine, decoder, segmenter, cpuModel, searchWidth, config;
+let engine, decoder, segmenter, cpuModel, searchWidth, config, frequency;
 const helpers = [];
 const options = () => ({ backend: engine.backend, fallback: engine.fallback });
 
@@ -36,6 +36,11 @@ function configure(next) {
   config = next;
 }
 
+function readings(source) {
+  if (!config.rank) return;
+  return config.beam===1?source.take_substitutions():takeCandidates(source);
+}
+
 function decode({ encoded, encodeStart, encodeEnd }) {
   const samples = encoded.samples;
   const levels = encoded.levels;
@@ -43,7 +48,7 @@ function decode({ encoded, encodeStart, encodeEnd }) {
   const text = decoder.decode(encoded);
   const decodeEnd = stamp();
   const margins = config.wordScores || config.rank ? decoder.take_margins() : undefined;
-  const rivals = config.rank ? takeCandidates(decoder) : undefined;
+  const rivals = readings(decoder);
   return { samples, levels, text, margins, rivals, frames:decoder.take_frames(), encodeStart, encodeEnd, decodeStart, decodeEnd };
 }
 
@@ -59,7 +64,8 @@ async function assist({ port, model, language, wasm }) {
       const part = decode(await encode(input));
       const transfers = [part.frames.buffer,part.levels.buffer];
       if (part.margins) transfers.push(part.margins.buffer);
-      if (part.rivals) for (const other of part.rivals) transfers.push(other.frames.buffer,other.margins.buffer);
+      if (part.rivals instanceof Uint16Array) transfers.push(part.rivals.buffer);
+      else if (part.rivals) for (const other of part.rivals) transfers.push(other.frames.buffer,other.margins.buffer);
       port.postMessage(part, transfers);
     } catch (error) { fail(error); }
   };
@@ -239,7 +245,7 @@ async function parallelGPU(audio, first, emit, time, resumeCPU) {
       for (const item of results) {
         const {samples, levels, text, frames} = item;
         const margins = config.wordScores || config.rank ? item.margins : undefined;
-        const rivals = config.rank ? takeCandidates(item) : undefined;
+        const rivals = readings(item);
         item.free();
         remaining -= samples;
         emit({samples, levels, text, frames, margins, rivals, remaining}, actual);
@@ -293,6 +299,7 @@ let waitingForFile = true;
 async function warmup(data) {
   await init({ module_or_path: data.wasm });
   await loadSpeech(data.model, data);
+  frequency=data.frequency;
   if (data.batch && waitingForFile && engine.backend !== 'CPU')
     searchWidth = await engine.prepare_search(decoder, batchLimit());
   self.postMessage({type:'warmed'});
@@ -326,11 +333,13 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       self.postMessage({ type: 'loading' });
       await loadSpeech(model, { language, backend, cpuWorkers }, prepared);
     }
-    const frequency=useTable ? await new Promise(resolve=>{
+    // Only the immutable language table lives with the warm encoder.
+    // Phrase context and learned terms start empty on every request.
+    if (useTable && !frequency) frequency=await new Promise(resolve=>{
       port.onmessage=({data})=>resolve(data);
       port.postMessage({ranking:true});
-    }) : null;
-    const rank=beam===4 && !live ? createRanker(segmenter,spelling,frequency) : null;
+    });
+    const rank=beam===4 || frequency ? createRanker(segmenter,spelling,frequency) : null;
     configure({terms:spelling?.terms ?? '',beam,wordScores,rank:Boolean(rank)});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);
@@ -349,28 +358,34 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         time.add(part.decodeStart, part.decodeEnd);
       }
     }
-    function format(part, at) {
+    function format(part, at, preview=false) {
       const start=at/16000, end=(at+part.samples)/16000;
-      const words=wordTimes(part.text,part.frames,segmenter,start,end,part.margins);
-      if (!rank) return {start,end,...applyDictionary({text:part.text,words},spelling,segmenter)};
+      const words=wordTimes(part.text,part.frames,segmenter,start,end,preview&&!wordScores?undefined:part.margins);
+      if (!rank || preview) return {start,end,...applyDictionary({text:part.text,words},spelling,segmenter)};
       // Both parallel paths drain in recording order. Each window updates
       // the lexicon exactly once, regardless of batch or helper count.
       const t=stamp();
-      const choices=part.rivals.map(c=>({...c,words:wordTimes(c.text,c.frames,segmenter,start,end,c.margins)}));
-      const selected=rank({text:part.text,frames:part.frames,words},choices);
+      const selected=rankWindow(rank,{start,end,text:part.text,frames:part.frames,margins:part.margins,words},part.rivals,segmenter);
       time.add(t,stamp());
-      const cues=wordScores ? selected.words : wordTimes(selected.text,selected.frames,segmenter,start,end);
+      const cues=wordScores ? selected.words : selected.words.map(({from,to,start,end})=>({from,to,start,end}));
       return {start,end,...applyDictionary({text:selected.text,words:cues},spelling,segmenter)};
     }
+    // The duration reported by WebGPU includes the complete batch. Finish
+    // ranking those same windows before publishing its compute time.
+    const events=[];
     function emit(part, actual = options()) {
       const { levels } = part;
       if (!live) measure(part);
       const result=format(part,samples);
       samples+=part.samples;
       const processedSeconds = (samples + (part.remaining ?? 0)) / 16000;
-      self.postMessage({ type:'segment', total, ...result, levels, processedSeconds, computeMs:time.ms,
-        cpuWorkers:count(actual.backend), ...actual },
-        [levels.buffer]);
+      events.push({type:'segment',total,...result,levels,processedSeconds,cpuWorkers:count(actual.backend),...actual});
+      if (part.remaining) return;
+      for (const event of events) {
+        event.computeMs=time.ms;
+        self.postMessage(event,[event.levels.buffer]);
+      }
+      events.length=0;
     }
     function consume(input, start) {
       if (active > 1) return parallelCPU(input, start, assistants(language, active, cpuWorkers), emit, time);
@@ -403,7 +418,9 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
           },
           commit:emit,
           preview:previews ? parts=>{
-            const segments=parts.map(({part,at})=>({...format(part,at),backend:engine.backend}));
+            // A revisable draft must not teach the language model or pay
+            // for ranking every time an unfinished word changes.
+            const segments=parts.map(({part,at})=>({...format(part,at,true),backend:engine.backend}));
             self.postMessage({type:'partial',segments});
           } : undefined
         });

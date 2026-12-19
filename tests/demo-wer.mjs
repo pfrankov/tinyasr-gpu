@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {chromium,firefox,webkit} from 'playwright';
+import {examples} from '../web/examples.js';
+import {serve} from '../scripts/serve.mjs';
+import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload} from './pinned.mjs';
+
+const published=process.argv.includes('--public'),standalone=process.argv.includes('--standalone');
+const {server,url}=published?{url:'https://pfrankov.github.io/tinyasr-gpu/'}:
+  standalone?{url:pathToFileURL(resolve('target/instant-voice-to-text.html')).href}:
+    await serve(0,{prefix:'/tinyasr-gpu/',directory:process.env.CANDIDATE_DIR});
+const kind=({chromium,firefox,webkit})[process.env.BROWSER??'chromium'];
+const browser=await kind.launch(kind===chromium?{channel:process.env.CHROME_CHANNEL,args:['--mute-audio']}:undefined);
+
+// Score the actual reader with the separate corpus implementation. Speaker
+// names, time labels, paragraph boundaries and UI actions are not ASR words.
+function score(reference,text) {
+  const python=process.platform==='win32'?'python':'python3';
+  return JSON.parse(execFileSync(python,['-B','-X','utf8','-c',`
+import json,sys
+sys.path.insert(0,"native")
+from tinyasr_cuda.score import norm,distance
+r=json.load(open(sys.argv[1],encoding="utf-8"))
+a=[r["vocabulary"][i] for i in r["words"]]
+print(json.dumps([distance(a,norm(sys.stdin.read())),len(a)]))
+`,'web/'+reference],{input:text,encoding:'utf8'}));
+}
+
+try {
+  for (const language of ['ru','en']) {
+    const example=examples[language];
+    const page=await browser.newPage({locale:language,colorScheme:language==='en'?'light':'dark',
+      viewport:{width:1280,height:820}});
+    page.setDefaultTimeout(240000);
+    const requests=[],failures=[];
+    page.on('pageerror',e=>failures.push(e.message));
+    page.on('request',req=>{
+      if (req.method()!=='GET') failures.push(req.method());
+      if (req.url().endsWith('.wer.json')) requests.push(req.url().split('/').at(-1));
+    });
+    if (!published) {
+      await stubAppModels(page,spec(language));
+      await stubSearch(page,language);
+    }
+    await page.goto(url);
+    const el=id=>page.locator('#'+id);
+    if (standalone) await offlineAfterDownload(page,spec(language));
+    assert.deepEqual(requests,[]);
+    await el('example').click();
+    await waitForResult(page);
+    if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
+    const check=async(stage,previous)=>{
+      await el('wer').waitFor({timeout:10000});
+      const text=await page.locator('#text p bdi').allTextContents();
+      const [edits,words]=score(example.reference,text.join(' '));
+      const rate=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2}).format(edits/words);
+      assert.equal(await el('werValue').textContent(),rate);
+      assert.equal(await el('werBefore').evaluate(e=>e.hidden),previous===undefined);
+      if (previous) assert.equal(await el('werBefore').textContent(),previous+' →');
+      await el('wer').click();
+      assert.ok(await el('werDialog').isVisible());
+      assert.ok((await el('werLine').textContent()).includes(edits.toLocaleString(language)));
+      assert.ok((await el('werLine').textContent()).includes(words.toLocaleString(language)));
+      if (previous) assert.ok((await el('werComparison').textContent()).includes(previous));
+      await page.keyboard.press('Escape');
+      console.log(language,stage,edits,words,rate,await el('modelTime').textContent());
+      return rate;
+    };
+    async function layout(stage,width,height) {
+      await page.setViewportSize({width,height});
+      const fits=await page.evaluate(()=>{
+        const bar=document.querySelector('#quality');
+        const visible=[...bar.children].filter(e=>e.getBoundingClientRect().width);
+        return bar.scrollWidth<=bar.clientWidth+1 && visible.every((el,i)=>{
+          const r=el.getBoundingClientRect();
+          return r.left>=0 && r.right<=innerWidth && (!i || visible[i-1].getBoundingClientRect().right<=r.left+1);
+        });
+      });
+      if (process.env.WER_SHOTS) {
+        await el('wer').blur();
+        await page.screenshot({path:resolve(process.env.WER_SHOTS,language+'-'+stage+'-'+width+'.png')});
+      }
+      assert.ok(fits,language+' '+stage+' quality controls at '+width);
+    }
+    const initial=await check('initial');
+    await layout('initial',320,640);
+    await layout('initial',1280,820);
+    await el('improve').click();
+    await page.locator('#improve[data-mode=undo]').waitFor();
+    await check('improved',initial);
+    for (const [width,height] of [[320,640],[390,844],[668,375],[768,960],[1280,820]])
+      await layout('improved',width,height);
+    await el('improve').click();
+    assert.equal(await check('restored'),initial);
+    await page.locator('#text p i').first().click({modifiers:['Alt']});
+    await el('wordValue').fill('Zyzzyva');
+    await el('saveWord').click();
+    assert.notEqual(await check('manual'),initial);
+    assert.deepEqual(requests,standalone?[]:[example.reference]);
+    // A user file with the demo name has no reference.
+    await el('audio').setInputFiles({name:example.title+'.opus',mimeType:'audio/wav',
+      buffer:await readFile('tests/fixtures/ru.wav')});
+    await page.waitForFunction(()=>document.querySelector('#player').duration<60);
+    await waitForResult(page);
+    assert.ok(await el('wer').isHidden());
+    await el('home').click();
+    await el('browse').waitFor();
+    assert.deepEqual(requests,standalone?[]:[example.reference]);
+    if (!published && !standalone && language==='ru') {
+      // Keep the original audio digest and JSON size. A changed interior
+      // word must invalidate the score without affecting the transcript.
+      const data=await readFile('web/'+example.reference,'utf8');
+      const index=data.indexOf('"words":[')+9;
+      const altered=data.slice(0,index)+(data[index]==='1'?'2':'1')+data.slice(index+1);
+      assert.equal(Buffer.byteLength(altered),Buffer.byteLength(data));
+      assert.equal(JSON.parse(altered).audio,JSON.parse(data).audio);
+      await page.route(url+example.reference,r=>r.fulfill({body:altered,contentType:'application/json'}));
+      await el('example').click();
+      await waitForResult(page);
+      await el('wer').waitFor();
+      assert.equal(await el('werValue').textContent(),'—');
+      assert.ok(await el('notice').isHidden());
+      assert.ok(await el('save').isEnabled() && (await el('text').textContent()).length>10000);
+      await el('wer').click();
+      assert.match(await el('werInfo').textContent(),/эталон/);
+      assert.ok(await el('werLine').isHidden());
+      await page.keyboard.press('Escape');
+    }
+    assert.deepEqual(failures,[]);
+    await page.close();
+  }
+} finally {await browser.close();server?.close()}

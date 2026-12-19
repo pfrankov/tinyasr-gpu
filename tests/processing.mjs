@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { archive, reply, spec, stubSpeakers, waitForResult } from './pinned.mjs';
+import { archive, reply, spec, stubRanking, stubSpeakers, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 import { processingRate } from '../web/export.js';
 
@@ -21,6 +21,7 @@ try {
   const hold = 900;
   let downloads = 0;
   await stubSpeakers(page);
+  await stubRanking(page,'ru');
   await page.route(model.url,async route=>{
     downloads++;
     await delay(hold);

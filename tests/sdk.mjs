@@ -40,14 +40,19 @@ try {
   const first=(await page.locator('#text').textContent()).trim();
   assert.match(first,/Стоит уделить полчаса и прогуляться по необычной деревне/);
   if(process.env.REQUIRE_WEBGPU==='1') assert.match(await page.locator('#status').textContent(),/WebGPU/);
-  assert.deepEqual(traffic,[url,url+'tinyasr.mjs',model.url]);
+  const offline=[url,url+'tinyasr.mjs',model.url,rankModelFor('ru').url].sort();
+  assert.deepEqual(traffic.slice().sort(),offline);
   await page.evaluate(async()=>{
-    const {prepareModel}=await import('./tinyasr.mjs');
+    const {prepareModel,modelState}=await import('./tinyasr.mjs');
     await prepareModel('ru',{beam:4});
+    if (await modelState('uk')!=='missing') throw Error('A shared speech checkpoint is not the Ukrainian word list');
   });
-  const offline=[url,url+'tinyasr.mjs',model.url,rankModelFor('ru').url];
-  assert.deepEqual(traffic,offline);
+  assert.deepEqual(traffic.slice().sort(),offline,'Improve reuses all first-pass weights');
+  await page.evaluate(async()=>{await (await import('./tinyasr.mjs')).prepareModel('uk')});
+  offline.push(rankModelFor('uk').url);
+  assert.deepEqual(traffic.slice().sort(),offline.sort());
   await page.unroute(rankModelFor('ru').url);
+  await page.unroute(rankModelFor('uk').url);
   await page.unroute(model.url);
   await page.context().setOffline(true);
   const prepared = await page.evaluate(async()=>{
@@ -190,7 +195,7 @@ try {
   assert.ok(data.steps.includes('segment')&&!data.steps.includes('download'));
   const s=data.r.segments[0];
   assert.deepEqual(s.words.map(w=>s.text.slice(w.from,w.to)),first.match(/\p{L}+/gu));
-  assert.deepEqual(traffic,offline);
+  assert.deepEqual(traffic.slice().sort(),offline);
   assert.deepEqual(faults,[]);
   console.log(browser.version(),'One-file module, example embed, lazy weights, offline CPU, word offsets and cancellation passed.');
 } finally {

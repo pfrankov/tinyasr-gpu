@@ -20,7 +20,7 @@ export async function prepareModel(language, options = {}) {
   const model = modelFor(language);
   const {beam=1}=options;
   if (beam!==1 && beam!==4) throw RangeError('Expected beam 1 or 4');
-  const ranking=beam===4 && rankModelFor(language);
+  const ranking=rankModelFor(language);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal,options.signal]) : controller.signal;
   try {
@@ -83,8 +83,11 @@ export class Transcriber {
 
   async #warm(state, diarization) {
     const {signal} = state.controller;
-    const model = !this.#worker && await loadModel(this.#language, { signal, cachedOnly:true });
-    if (!model && !this.#worker) return false;
+    const cached={signal,cachedOnly:true};
+    const [model,frequency]=this.#worker?[]:await Promise.all([
+      loadModel(this.#language,cached),loadRanking(this.#language,cached)
+    ]);
+    if (!this.#worker && (!model || (rankModelFor(this.#language) && !frequency))) return false;
     const runtime = await prepareRuntime(signal);
     // A recording that arrived during the cache read takes priority.
     // It can start the speaker and batched decoder branches on its own.
@@ -127,8 +130,8 @@ export class Transcriber {
       }, () => {});
     }
     if (model) {
-      const worker = await start({ type:'warmup', model, language:this.#language,
-        cpuWorkers:this.#cpuWorkers, batch:idle }, [model.buffer]);
+      const worker = await start({ type:'warmup', model, frequency, language:this.#language,
+        cpuWorkers:this.#cpuWorkers, batch:idle }, frequency?[model.buffer,frequency.buffer]:[model.buffer]);
       if (signal.aborted) worker.terminate();
       signal.throwIfAborted();
       this.#worker = worker;
@@ -280,15 +283,23 @@ export class Transcriber {
         // Only the page owns the Blob. Transfer each requested block to
         // the worker once, even when storage reads overlap.
         const read = pairedReader(file, controller.signal);
-        const useTable=Boolean(beam===4 && !live && rankModelFor(this.#language));
-        let table;
+        const useTable=Boolean(rankModelFor(this.#language));
+        let table,tableProgress,waitingForTable=false;
         const frequency=()=>table??=loadRanking(this.#language,{
-          signal:controller.signal,onProgress:fresh?undefined:onProgress
+          signal:controller.signal,onProgress(event) {
+            // Keep speech progress monotonic during parallel downloads.
+            // Surface the table only if recognition actually waits for it.
+            if (event.cached) return;
+            tableProgress=event.type==='download'?event:undefined;
+            if (waitingForTable) onProgress?.(event);
+          }
         });
         const serve = port => async ({data: {start, end, weights, cachedOnly, ranking}}) => {
           try {
             let block;
             if (ranking) {
+              waitingForTable=true;
+              if (tableProgress) onProgress?.(tableProgress);
               const bytes=await frequency();
               controller.signal.throwIfAborted();
               port.postMessage(bytes,[bytes.buffer]);

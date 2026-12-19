@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { archive, reply, spec, stubAppModels, stubSearch, stubSpeakers, stubAuxiliary, voiceUrls, waitForResult } from './pinned.mjs';
 import {rankModelFor} from '../web/rank-models.js';
+import {searchModelFor} from '../web/search-models.js';
 
 const { server, url } = await serve();
 const browser = await chromium.launch({channel: process.env.CHROME_CHANNEL, args:['--mute-audio']});
@@ -141,12 +142,16 @@ try {
   await page.getByText('Модели в кеше браузера',{exact:true}).waitFor();
   const count = traffic.length;
   assert.equal(count,4+voiceUrls.length+auxiliary.length);
+  const remaining=code=>{
+    const size=searchModelFor(code).files.reduce((sum,file)=>sum+file.size,rankModelFor(code).size);
+    return (size/1e6).toLocaleString('ru',{maximumFractionDigits:1})+' МБ';
+  };
   await select('uk');
-  assert.equal(await state(page,'uk'),'saved');
-  await page.locator('#modelStatus').filter({hasText:'15,5 МБ'}).waitFor();
+  assert.equal(await state(page,'uk'),'missing','shared speech, separate Ukrainian word list');
+  await page.locator('#modelStatus').filter({hasText:remaining('uk')}).waitFor();
   await select('en');
-  assert.equal(await state(page,'en'),'saved');
-  await page.locator('#modelStatus').filter({hasText:'8,5 МБ'}).waitFor();
+  assert.equal(await state(page,'en'),'missing','shared speech, separate English word list');
+  await page.locator('#modelStatus').filter({hasText:remaining('en')}).waitFor();
   assert.equal(await state(page,'fr'),'missing');
   await page.clock.install();
   await page.reload();
@@ -299,9 +304,10 @@ try {
   await stubSearch(review,'ru');
   await review.locator('#audio').setInputFiles('tests/fixtures/ru.wav');
   await waitForResult(review);
-  assert.deepEqual(seen.slice().sort(),[ru.url,...voiceUrls].sort());
+  const rank=rankModelFor('ru').url;
+  assert.deepEqual(seen.slice().sort(),[ru.url,rank,...voiceUrls].sort());
   const original = await review.locator('#text').textContent();
-  const queries = auxiliary.map(url=>review.waitForRequest(url));
+  const queries = auxiliary.filter(url=>url!==rank).map(url=>review.waitForRequest(url));
   await review.evaluate(()=>{
     const drag = new DataTransfer();
     drag.items.add(new File(['local'],'next.wav'));
@@ -321,7 +327,8 @@ try {
   await stubSearch(limited,'ru');
   await limited.locator('#prepare').click();
   await limited.getByText(/до закрытия страницы/).waitFor();
-  assert.equal(await state(limited,'uk'),'session');
+  assert.equal(await state(limited,'ru'),'session');
+  assert.equal(await state(limited,'uk'),'missing');
   await limited.unroute(ru.url);
   for (const link of voiceUrls) await limited.unroute(link);
   await limited.context().setOffline(true);
