@@ -27,10 +27,24 @@ The original notices in the source file `native/NOTICE.md` include Apple's MIT n
 the MLX lane mapping. The pinned checkpoint metadata was consolidated in
 `native/tinyasr_cuda/checkpoint.json` on 2026-12-16.
 
-Neither Git nor the builds include model weights. Transcription downloads
+The speech, speaker and search checkpoints stay outside Git and the builds. Transcription downloads
 one immutable language package. Preserve notices, the license and access to
 corresponding source when redistributing builds. The source for this project is
 [pfrankov/tinyasr-gpu](https://github.com/pfrankov/tinyasr-gpu).
+
+## Optional second-pass ranking
+
+The language-specific Bloom filters use frequency data from Robyn Speer's
+[wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/). The separate
+data files are distributed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+They include data from OpenSubtitles and the freely available SUBTLEX lists
+by Marc Brysbaert and colleagues. See [full credits and changes](https://github.com/pfrankov/tinyasr-gpu/blob/main/ranking/README.md).
+
+We fitted the comparison coefficients on alternative readings of the
+Russian, English and Ukrainian training splits of [Google FLEURS](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data),
+[Conneau et al., 2022](https://arxiv.org/abs/2205.12446), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The browser receives
+four rounded coefficients. No training audio or transcript is bundled.
 
 ## Speaker models
 

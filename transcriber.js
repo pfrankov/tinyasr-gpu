@@ -7,7 +7,9 @@ import { isMovie, playbackWave } from './soundtrack.js';
 import { LiveAudio } from './live-audio.js';
 export { LiveAudio };
 import { analyzeVoices } from './diarization.js';
-import { loadFiles, loadModel, modelFor, prepareWeight } from './models.js';
+import { loadFiles, loadModel, loadRanking, modelFor, prepareWeight } from './models.js';
+import {rankModelFor} from './rank-models.js';
+export {rankModelFor};
 import { voiceModels } from './voice-models.js';
 export { languages, modelFor, modelState, forgetModel } from './models.js';
 export { suggestWords } from './suggestions.js';
@@ -16,11 +18,15 @@ export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSp
 
 export async function prepareModel(language, options = {}) {
   const model = modelFor(language);
+  const {beam=1}=options;
+  if (beam!==1 && beam!==4) throw RangeError('Expected beam 1 or 4');
+  const ranking=beam===4 && rankModelFor(language);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal,options.signal]) : controller.signal;
   try {
     await Promise.all([
       prepareWeight(model, {signal, onProgress:options.onProgress, verifyCache:true}),
+      ranking && prepareWeight(ranking,{signal,verifyCache:true}),
       prepareRuntime(signal)
     ]);
     return model;
@@ -274,10 +280,24 @@ export class Transcriber {
         // Only the page owns the Blob. Transfer each requested block to
         // the worker once, even when storage reads overlap.
         const read = pairedReader(file, controller.signal);
-        const serve = port => async ({data: {start, end, weights, cachedOnly}}) => {
+        const useTable=Boolean(beam===4 && !live && rankModelFor(this.#language));
+        let table;
+        const frequency=()=>table??=loadRanking(this.#language,{
+          signal:controller.signal,onProgress:fresh?undefined:onProgress
+        });
+        const serve = port => async ({data: {start, end, weights, cachedOnly, ranking}}) => {
           try {
             let block;
+            if (ranking) {
+              const bytes=await frequency();
+              controller.signal.throwIfAborted();
+              port.postMessage(bytes,[bytes.buffer]);
+              return;
+            }
             if (weights) {
+              // The reader has accepted the file. Overlap both cold
+              // requests, then hand off the table on the same serial port.
+              if (useTable && !cachedOnly) frequency().catch(reject);
               const bytes = await (!cachedOnly && speechWeights ? speechWeights : loadModel(this.#language, {
                 signal:controller.signal, cachedOnly, onProgress:cachedOnly ? undefined : onProgress
               }));
@@ -341,7 +361,7 @@ export class Transcriber {
           }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
         }
         worker.postMessage({
-          beam, wordScores, spelling, live:inputPort, previews:Boolean(onPartial),
+          beam, wordScores, spelling, useTable, live:inputPort, previews:Boolean(onPartial),
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);
