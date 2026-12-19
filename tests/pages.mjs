@@ -6,6 +6,7 @@ import { serve } from '../scripts/serve.mjs';
 import { spec, voiceUrls } from './pinned.mjs';
 import { checkPreload } from './preload.mjs';
 import { checkMicrophone } from './microphone-controls.mjs';
+import { checkLiveTranscript } from './live-transcript.mjs';
 import { silentMedia } from './silent.mjs';
 
 const { server,url } = await serve(0,{prefix:'/tinyasr-gpu/'});
@@ -140,4 +141,5 @@ try {
   await check('fr-FR','en');
   await checkPreload(browser,url,process.argv.includes('--with-models'));
   await checkMicrophone(browser,url);
+  await checkLiveTranscript(browser,url);
 } finally { await browser?.close(); server.close(); }

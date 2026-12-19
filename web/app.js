@@ -531,7 +531,7 @@ function previewReplacement(file) {
 }
 
 async function recognize(file, signal, finishLive) {
-  let restore, recognized, voiceProgress, playback;
+  let restore, recognized, voiceProgress, playback, beforeLabels;
   if (file && !$('result').hidden && segments.some(s => s.text)) restore = previewReplacement(file);
   else showRecording(file);
   try {
@@ -549,6 +549,11 @@ async function recognize(file, signal, finishLive) {
       restore = null;
     }
     const callbacks = {
+      onLiveTurns(turns) {
+        if (!wordCount) return;
+        beforeLabels=segments;
+        speakers.preview(segments,turns);
+      },
       onWaveform(block) {
         accept();
         addWaveform(block);
@@ -580,7 +585,8 @@ async function recognize(file, signal, finishLive) {
       signal, ...quality.options(), diarization:true, ...callbacks
     }));
     if (result.text) {
-      speakers.ready(result.diarization, segments);
+      speakers.ready(result.diarization, beforeLabels ?? segments);
+      if (result.diarization?.speakerCount>1) beforeLabels=null;
       if (result.speakerError) {
         $('notice').textContent = /fetch|model|sha-256|network|load|download|timeout/i.test(result.speakerError.message)
           ? strings.speakerDownload : strings.speakerFailure;
@@ -610,6 +616,7 @@ async function recognize(file, signal, finishLive) {
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
     if (wordCount) quality.ready(null,segments,undefined,playback);
   } finally {
+    if (beforeLabels) speakers.revise(beforeLabels);
     $('windowTime').textContent = '';
     const skipFocused = document.activeElement === $('skipVoices');
     voiceWork.hidden = true;
@@ -663,9 +670,11 @@ $('record').onclick = async () => {
   const finished=recordVoice(controller.signal,languageName(language.value),audio=>{
     clearTimeout(idleTimer);
     $('liveText').lang=locale(language.value);
-    finish=liveTranscript(recognizer(),audio,{signal:controller.signal,...quality.options()},
+    const live=liveTranscript(recognizer(),audio,{signal:controller.signal,...quality.options()},
       error=>message(error)===strings.network);
+    finish=live.finish;
     preload('microphone');
+    return live.settle;
   });
   microphone={controller,finished};
   const take=await finished;

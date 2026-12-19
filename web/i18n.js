@@ -44,6 +44,7 @@ export const strings = {
   pauseRecording: pick('Pause recording', 'Приостановить запись'),
   resumeRecording: pick('Resume recording', 'Продолжить запись'),
   finishRecording: pick('Finish recording', 'Завершить запись'),
+  finishingRecording: pick('Finishing', 'Завершаем'),
   liveTranscript: pick('Live transcript', 'Расшифровка'),
   followSpeech: pick('Jump to latest', 'К последней фразе'),
   listening: pick('Start speaking. Your words will appear here.', 'Начните говорить. Здесь появится текст.'),

@@ -66,6 +66,8 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 ## Microphone recording
 
+For the live view, see the [visual regression scenarios in Russian](live-transcript.ru.md).
+
 | Action | Expected result |
 | --- | --- |
 | Open the app, focus **Record** and then activate it. Cancel while permission is pending, then allow the late request. | Only activation requests audio access. Cancellation returns to the input controls. A late stream closes without starting a recording or downloading models. |

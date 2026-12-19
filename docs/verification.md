@@ -282,7 +282,8 @@ Live processing trades more computation for earlier feedback. The displayed ASR 
 
 The browser now requests the speech and speaker weights while loading WebAssembly. In a controlled test, we delayed each WASM and model response by 1.5 seconds in fresh Chrome profiles. With the Russian fixture the median time from capture to first text went from 3.817 s at `4bd3a9d` to 2.211 s across three pairs. This measures overlapping delays. Real first-use latency depends on the connection. The [control test](../tests/microphone-controls.mjs) holds the WASM response until it has checked all five English model requests.
 
-- [Two speakers](../tests/microphone-live.mjs) checks both labels before Stop, scrolling up and following the newest phrase, timestamped TXT parity with the downloaded WAV and worker release after cancellation.
+- [Live rendering](../tests/live-transcript.mjs) runs in the Pages check without a microphone or weights. It replays voice revisions and moving draft boundaries at 360 and 1,220 pixels, checks word positions and the reading anchor, and verifies reduced motion. The preview can keep a paragraph break across a pause. This affects only the live layout.
+- [Two speakers](../tests/microphone-live.mjs) checks both labels before Stop, samples visible frames during the transition to the reader and verifies timestamped TXT parity with the downloaded WAV. The microphone closes first. The last preview stays on screen for up to 200 ms while the workers finish. If more time is needed, the reader keeps provisional labels until the final grouping arrives. Only confirmed text enters search and export.
 - [Real-time input](../tests/microphone.mjs) ran for five minutes in Chrome. The speech and speaker engines remained active during capture. With the page offline from 75 seconds onward, the resulting 300.112-second WAV still supported transcription, search, export and a second pass.
 - [Live SDK](../tests/live-sdk.mjs) feeds the packaged module in stages up to 100.25 seconds. It checks draft replacement, exact segment and speaker parity, word scores, voice worker failure and cancellation. Finishing after a flush with unchanged audio required no new speaker observations.
 - [Hour-long input](../tests/microphone-hour.mjs) fed the English hour through the capture worklet using an accelerated `OfflineAudioContext`. The resulting WAV contained 57,600,000 samples and occupied 115,200,044 bytes including the header. Both speakers appeared. Uploading the saved WAV in the same configuration gave a byte-identical timestamped TXT. This test measures recording capacity and input parity. It does not test an hour of background operation or device sleep.
@@ -292,6 +293,7 @@ Run from the repository root after `npm run standalone`. Follow [the browser tes
 
 ```sh
 export CHROME_CHANNEL=chrome
+node tests/pages.mjs
 node tests/microphone-controls.mjs
 node tests/microphone-controls.mjs --standalone
 node tests/microphone.mjs

@@ -345,7 +345,7 @@ function makeRow(part) {
   const line = document.createElement('span');
   const node = document.createElement('bdi');
   const item = { ...part, row, node, stamp, line };
-  function focusWord(index) {
+  function focusWord(index,scroll=true) {
     const word=item.words[index];
     if (!word) { stamp.focus({preventScroll:true}); return; }
     const target=node.querySelector('[data-word="'+word.from+'"]');
@@ -353,9 +353,11 @@ function makeRow(part) {
     target.setAttribute('role','button');
     target.setAttribute('aria-label',strings.checkWord+' · '+item.text.slice(word.from,word.to));
     target.focus({preventScroll:true});
+    if (!scroll) return;
     if (pane.scrollHeight>pane.clientHeight) follow(false);
     scrollToText(target);
   }
+  item.focusWord=focusWord;
   stamp.tabIndex = -1;
   stamp.onkeydown = event => {
     if (event.key==='ArrowRight' || event.key==='ArrowLeft') {
@@ -420,14 +422,15 @@ function updateSpeaker({ line, stamp }, part, edit) {
     name.tabIndex = stamp.tabIndex;
     name.lang = ui;
     name.dir = 'auto';
-    name.title = strings.editTurn;
+    name.title = edit ? strings.editTurn : '';
     name.setAttribute('aria-controls','speakers');
     name.setAttribute('aria-haspopup','dialog');
     name.textContent = part.speakerName;
-    name.onclick = event => {
+    name.disabled = !edit;
+    name.onclick = edit ? event => {
       event.stopPropagation();
       edit(part, name);
-    };
+    } : null;
     if (!button) line.prepend(name);
   } else button?.remove();
 }
@@ -440,7 +443,9 @@ export function replaceTranscript(parts, edit) {
   const offset = anchor && anchor.row.getBoundingClientRect().top - top;
   const priorHit = hits[cursor];
   const occurrence = priorHit?.start != null ? hits.slice(0, cursor).filter(h => h.start != null).length : -1;
-  const hadFocus = pane.contains(document.activeElement);
+  const active=document.activeElement;
+  const focused=pane.contains(active) ? rows.find(item=>item.row.contains(active)) : null;
+  const word=focused?.words.find(w=>w.from===Number(active.dataset.word));
   const prior = rows;
   let next = 0;
   unmark();
@@ -497,7 +502,18 @@ export function replaceTranscript(parts, edit) {
     const row = atTime(rows,anchor.start) ?? rows.find(r => r.start >= anchor.start) ?? rows.at(-1);
     if (row) pane.scrollTop += row.row.getBoundingClientRect().top - top - offset;
   }
-  if (hadFocus) tabStop?.focus({preventScroll:true});
+  // The voice worker may finish while someone is already navigating the
+  // transcript. Follow the same audio cue across a row split or merge.
+  if (focused && rows.length) {
+    const at=word?.start ?? focused.start;
+    const item=atTime(rows,at) ?? rows.find(r=>r.start>=at) ?? rows.at(-1);
+    focusStamp(item.stamp);
+    if (word) item.focusWord(cueIndex(item.words,at),false);
+    else {
+      const name=active.matches('.speaker-name') && item.line.querySelector('.speaker-name:enabled');
+      (name || item.stamp).focus({preventScroll:true});
+    }
+  }
 }
 
 export function renameSpeaker(id, name) {

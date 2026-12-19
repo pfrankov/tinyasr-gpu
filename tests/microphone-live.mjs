@@ -52,7 +52,21 @@ try {
     const now=()=>Math.round(performance.now());
     const m=window.liveMetrics={updates:0};
     let last='';
-    el('finishRecording').addEventListener('click',()=>m.stop=now(),true);
+    el('finishRecording').addEventListener('click',()=>{
+      m.stop=now();
+      m.handoff=[];
+      // Sample what reaches a paint. Mutations within the same task can
+      // legitimately contain intermediate, unlabeled reader rows.
+      const inspect=()=>{
+        if (!el('result').hidden) {
+          const root=el('waiting').hidden ? el('text') : el('waiting');
+          const labels=root.querySelectorAll('[data-speaker]').length;
+          if (root.textContent && m.handoff.at(-1)!==labels) m.handoff.push(labels);
+        }
+        if (!m.done) requestAnimationFrame(inspect);
+      };
+      requestAnimationFrame(inspect);
+    },true);
     new MutationObserver(()=>{
       if (!el('finishRecording').hidden && !el('recorder').hidden) m.start??=now();
       if (m.start==null) return;
@@ -97,7 +111,8 @@ try {
   await el('finishRecording').click();
   await waitForResult(p);
   await el('improve').waitFor();
-  const m=await p.evaluate(()=>window.liveMetrics);
+  const m=await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve(window.liveMetrics))));
+  assert.ok(m.handoff.length && m.handoff.every(n=>n>=2),'visible reader lost the live speaker labels: '+m.handoff);
   assert.ok(m.first<m.stop && m.voices<m.stop && m.updates>2);
   assert.ok(await el('notice').isHidden(),await el('notice').innerText());
   assert.equal(await el('liveText').textContent(),'');
