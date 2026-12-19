@@ -200,7 +200,7 @@ function setupDictionary() {
   return refresh;
 }
 
-export function initQuality({replace,refine,alternatives}) {
+export function initQuality({replace,refine,alternatives,score}) {
   const refresh=setupDictionary();
   let recording, original, target, splitting, locked=false, preview;
   const listen=$('listenWord'), compare=listen.cloneNode(true);
@@ -243,6 +243,7 @@ export function initQuality({replace,refine,alternatives}) {
       return;
     }
     improve.hidden=!recording.file;
+    if (recording.file) score.update(recording.parts,original?.parts);
     let n=0,automatic=0;
     for(const part of recording.parts) for(const word of part.words) {
       if (needsReview(word)) n++;
@@ -253,6 +254,7 @@ export function initQuality({replace,refine,alternatives}) {
     $('reviewHint').textContent=automatic?strings.automaticCount(automatic):n?strings.reviewHint:strings.editHint;
     improve.dataset.mode=original?'undo':'improve';
     improve.querySelector('span').textContent=original?strings.undoImprovement:strings.improve;
+    improve.setAttribute('aria-label',original?strings.undoImprovement:strings.improve);
     improve.title=original?strings.undoImprovement:strings.improveHint;
   }
   function showListening(button,playing) {
@@ -532,6 +534,7 @@ export function initQuality({replace,refine,alternatives}) {
     after=0;
   }
   function reset() {
+    score.reset();
     if (wordDialog.open) wordDialog.close();
     if (dictionary.open) dictionary.close();
     stopListening();

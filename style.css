@@ -902,9 +902,20 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #reviewWords span { text-decoration:underline dotted var(--review-line) 2px; text-underline-offset:5px; }
 #reviewWords b { font-size:.77rem; font-weight:650; color:var(--review-text); background:var(--review-bg); padding:1px 6px; border-radius:6px; }
 #reviewWords:hover:enabled { background:var(--soft); }
+#quality #wer { margin-left:auto; flex:none; color:var(--quiet); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#wer[aria-busy] { visibility:hidden; }
+#wer strong { font-weight:625; color:var(--ink); }
+#wer:hover { background:var(--soft); }
+#wer:not([hidden]) + #improve { margin-left:0; }
+#werDialog { --pad:clamp(18px,5vw,26px); padding-bottom:var(--pad); }
+#werDialog p { padding:0 var(--pad); }
+#werDialog #werLine { color:var(--ink); font-size:1rem; font-weight:575; font-variant-numeric:tabular-nums; }
+#werComparison { margin-top:3px; }
+#werLine:not([hidden]) ~ #werInfo { margin-top:14px; }
 #improve { flex:none; margin-left:auto; color:var(--accent); background:var(--tint); }
 #improve:hover { background:var(--primary); color:var(--on-primary); }
 #improve svg { width:17px; height:17px; }
+#improve .undo-short { display:none; }
 #improve:not([data-mode=improve]) svg { display:none; }
 #improve[data-mode=undo] { background:none; }
 #improve[data-mode=undo]:hover { color:var(--accent); background:var(--soft); }
@@ -993,6 +1004,10 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #quality { padding:3px 0; background:none; min-height:41px; gap:3px; }
   #quality button { font-size:.82rem; padding-inline:7px; min-height:37px; gap:5px; }
   #quality #reviewWords { margin-left:0; }
+  #quality #wer { padding-inline:4px; font-size:.755rem; }
+  #reviewWords:not([hidden]) ~ #wer #werBefore { display:none; }
+  #wer:not([hidden]) + #improve[data-mode=undo] span:first-of-type { display:none; }
+  #wer:not([hidden]) + #improve[data-mode=undo] .undo-short { display:inline; }
   #wordChoices button { min-height:44px; }
   #observed { margin-inline-start:0; }
   #observedFilter { font-size:1rem; }
@@ -1011,6 +1026,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   .device::after { left:2px; }
   .device svg:last-child { right:1px; }
   #quality button { font-size:.76rem; }
+  #wer:not([hidden]) + #improve svg { display:none; }
 }
 @media (max-width:480px), (max-height:680px) {
   #wordContext > span { display:none; }

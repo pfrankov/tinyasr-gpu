@@ -32,7 +32,7 @@ one immutable language package. Preserve notices, the license and access to
 corresponding source when redistributing builds. The source for this project is
 [pfrankov/tinyasr-gpu](https://github.com/pfrankov/tinyasr-gpu).
 
-## Optional second-pass ranking
+## Word ranking
 
 The language-specific Bloom filters use frequency data from Robyn Speer's
 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/). The separate
@@ -108,6 +108,35 @@ FFmpeg 9.0.2, libopus 1.6.1 and Python 3.12.
 ```sh
 python3 scripts/verify_demo.py BelyeNochi_librivox.m4b
 python3 scripts/verify_demo.py --language en whitenights_01_dostoyevsky.mp3 whitenights_02_dostoyevsky.mp3
+```
+
+### Reference words for the two demos
+
+The files `web/example.wer.json` and `web/example-en.wer.json` contain a vocabulary
+and word indices for the public-domain prose read in each clip. The references
+use the following editions.
+
+- Russian original by Fyodor Dostoevsky, collected works in 15 volumes,
+  volume 2, Nauka, Leningrad, 1988. Source texts from Alexey Komarov's
+  Internet Library, [first night](https://ilibrary.ru/text/29/p.1/index.html)
+  and [second night](https://ilibrary.ru/text/29/p.2/index.html).
+- English translation by Constance Garnett, *White Nights and Other Stories*,
+  [electronic edition 36034](https://www.gutenberg.org/ebooks/36034).
+  The reference excludes the ebook header, footer and editorial material.
+
+The [reference builder](https://github.com/pfrankov/tinyasr-gpu/blob/main/scripts/demo_references.py)
+uses the same normalization as the corpus scorer. It removes footnotes, keeps
+the words between the audio cuts and accounts for audible headings, the
+Russian reader's credits and a skipped clause. It uses no recognition output.
+To verify the exact source snapshots and generated files from the repository root,
+run these commands with Python 3.12 or later.
+
+```sh
+mkdir -p .cache/demo
+curl -fsSL https://ilibrary.ru/text/29/p.1/index.html -o .cache/demo/ru1.html
+curl -fsSL https://ilibrary.ru/text/29/p.2/index.html -o .cache/demo/ru2.html
+curl -fsSL https://www.gutenberg.org/cache/epub/36034/pg36034.txt -o .cache/demo/en.txt
+python3 -B scripts/demo_references.py .cache/demo --check
 ```
 
 ## Test fixture

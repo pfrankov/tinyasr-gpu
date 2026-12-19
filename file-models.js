@@ -41,7 +41,7 @@ export async function prepareFileModels(code, signal, {missing, onSpeech, onProg
   const sum = values => values.reduce((n,v)=>n+v,0);
   const loading = files.map((file,i) => prepareWeight(file, {
     signal, verifyCache, missing:missing?.has(file.url),
-    headStart:i > voiceModels.length ? lead?.search : lead,
+    headStart:file===rankModelFor(code) ? undefined : i > voiceModels.length ? lead?.search : lead,
     onProgress: onProgress && (data => {
       if (data.cached) sizes[i] = 0;
       else {
