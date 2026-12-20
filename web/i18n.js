@@ -121,16 +121,6 @@ export const strings = {
   keepWord: pick('Keep original','Оставить'),
   correct: pick('Correct','Исправить'),
   improve: pick('Improve','Улучшить'),
-  werTitle: pick('Word error rate (WER)','Доля ошибок в словах (WER)'),
-  werLine: (errors,count,rate)=>pick(
-    numbers.format(errors)+(errors===1?' edit ÷ ':' edits ÷ ')+numbers.format(count)+' reference words = '+rate,
-    numbers.format(errors)+' '+({one:'ошибка',few:'ошибки',many:'ошибок'})[forms.select(errors)]+' ÷ '+
-    numbers.format(count)+' '+words[forms.select(count)]+' в эталоне = '+rate),
-  werComparison: rate=>pick('Before improvement · ','До улучшения · ')+rate,
-  werInfo: pick('Lower is better. As it transcribes, the model builds a dictionary from the recording and uses earlier phrases to rank similar words. The book is used only to count missing, extra and substituted words in the displayed text. We ignore case and punctuation.',
-    'Чем меньше, тем лучше. По ходу распознавания модель собирает словарь из самой записи и учитывает предыдущие фразы при выборе слов. Текст книги нужен только для подсчёта пропусков, вставок и замен в расшифровке. Регистр и пунктуацию не учитываем.'),
-  werUnavailable: pick('Could not verify the reference for this demo. Your transcript is available.',
-    'Не удалось проверить эталон этого примера. Расшифровка доступна.'),
   improveHint: pick('Transcribe the recording again using earlier phrases to choose between readings. Your edits stay in place.',
     'Заново распознать запись с учётом слов и фраз из предыдущих реплик. Ваши правки сохранятся.'),
   improving: pick('Improving','Улучшаем'),

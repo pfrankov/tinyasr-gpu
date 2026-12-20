@@ -80,12 +80,10 @@ try {
       assert.equal(await el('werValue').textContent(),rate);
       assert.equal(await el('werBefore').evaluate(e=>e.hidden),previous===undefined);
       if (previous) assert.equal(await el('werBefore').textContent(),previous+' →');
+      assert.ok(await el('wer').evaluate(node=>node.tabIndex<0 &&
+        !node.matches('button,a,[role=button],[aria-haspopup],[title]')));
       await el('wer').click();
-      assert.ok(await el('werDialog').isVisible());
-      assert.ok((await el('werLine').textContent()).includes(edits.toLocaleString(language)));
-      assert.ok((await el('werLine').textContent()).includes(words.toLocaleString(language)));
-      if (previous) assert.ok((await el('werComparison').textContent()).includes(previous));
-      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#werDialog,dialog[open]').count(),0);
       console.log(language,stage,edits,words,rate,await el('modelTime').textContent());
       return rate;
     };
@@ -100,7 +98,6 @@ try {
         });
       });
       if (process.env.WER_SHOTS) {
-        await el('wer').blur();
         await page.screenshot({path:resolve(process.env.WER_SHOTS,language+'-'+stage+'-'+width+'.png')});
       }
       assert.ok(fits,language+' '+stage+' quality controls at '+width);
@@ -113,8 +110,6 @@ try {
     const initial=await check('initial');
     assert.equal(await el('localProcessing').innerText(),language==='ru'?'Полностью локально':'Fully local');
     assert.ok(await el('localProcessing').isVisible());
-    assert.doesNotMatch(await el('werInfo').textContent(),/without dictionary|без словар/);
-    assert.match(await el('werInfo').textContent(),language==='ru'?/По ходу|во время/:/As it transcribes/);
     assert.doesNotMatch(await el('improve').getAttribute('title'),/no dictionary|без словар/);
     const baseline=await page.locator('#text p bdi').allTextContents();
     await layout('initial',320,640);
@@ -191,10 +186,8 @@ try {
       assert.deepEqual(await stored(),saved);
       assert.ok(await el('notice').isHidden());
       assert.ok(await el('save').isEnabled() && (await el('text').textContent()).length>10000);
-      await el('wer').click();
-      assert.match(await el('werInfo').textContent(),/эталон/);
-      assert.ok(await el('werLine').isHidden());
-      await page.keyboard.press('Escape');
+      assert.equal(await el('werBefore').textContent(),'');
+      assert.equal(await page.locator('#werDialog').count(),0);
     }
     assert.deepEqual(failures,[]);
     await page.close();

@@ -4,6 +4,8 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 
 ## Dictionary, review and improvement
 
+[Demo checks in Russian](demo.ru.md)
+
 | Action | Expected result |
 | --- | --- |
 | Give `suggestWords` an unfamiliar word with three close token choices just before or after a recognition cut. | The word stays in the review list. The text stays unchanged without an accepted correction. |
@@ -31,7 +33,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Save personal spellings and transcribe a file first. Open each demo and run **Improve**. | Each pass learns from this recording, ranks alternatives and applies automatic corrections. No personal history or book text enters the recognizer. |
 | Upload the same audio in a fresh profile and compare both passes with the demo. | The displayed text matches on each pass. Only the demo shows WER. The result shows **Fully local** alongside WebGPU or CPU. |
 | Manually correct a word in a demo, close the document and reopen the example. | Only that document changed. The saved dictionary and history stay intact. |
-| Open either hour demo. Run **Improve**, undo it and correct a word. | WER agrees with the corpus scorer on each visible version. Improved results include the previous score. The details show edits and reference words. The controls fit a 320 px screen. |
+| Open either hour demo. Run **Improve**, undo it and correct a word. | WER agrees with the corpus scorer on each visible version. Improved results include the previous score. The score is plain text and opens no dialog. The controls fit a 320 px screen. |
 | Replace the demo with an upload of the same name or a microphone recording. | WER disappears. Neither personal audio nor its text enters the reference scorer. |
 | Finish a microphone recording or open a video, then press **Improve**. | The entire source runs again. Playback, speaker assignments and the saved microphone WAV keep the original audio timeline. |
 | Use a quiet passage with pauses, steady noise and a normally recorded passage. Compare the two passes. | Only the quiet speech qualifies for gain. The playback waveform, exported audio and window boundaries stay unchanged. |
