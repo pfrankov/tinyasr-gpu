@@ -3,6 +3,8 @@
 #[cfg(any(target_arch = "wasm32", test))]
 mod beam;
 #[cfg(any(target_arch = "wasm32", test))]
+pub(crate) use beam::Beam;
+#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod context;
 #[cfg(all(feature = "gpu", any(target_arch = "wasm32", test)))]
 pub(crate) mod tables;
@@ -224,7 +226,7 @@ pub struct Decoder {
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) hints: context::Context,
     #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) refine: bool,
+    pub(crate) beam: Beam,
     pieces: Vec<String>,
     ids: Vec<usize>,
     embedding: Vec<f32>,
@@ -355,7 +357,7 @@ impl Decoder {
             #[cfg(any(target_arch = "wasm32", test))]
             hints: context::Context::default(),
             #[cfg(any(target_arch = "wasm32", test))]
-            refine: false,
+            beam: Beam::Greedy,
             pieces,
             ids,
             language,
@@ -373,11 +375,9 @@ impl Decoder {
 
     #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn configure(&mut self, terms: &str, beam: u32) -> Result<(), &'static str> {
-        if !matches!(beam, 1 | 4) {
-            return Err("Expected beam 1 or 4");
-        }
+        let beam = Beam::try_from(beam)?;
         self.hints = context::Context::compile(&self.pieces, &self.ids, terms, self.hint_locale)?;
-        self.refine = beam == 4;
+        self.beam = beam;
         Ok(())
     }
 
@@ -453,8 +453,8 @@ impl Decoder {
         mut saved: Option<&mut History>,
     ) -> Result<Decoded, &'static str> {
         #[cfg(any(target_arch = "wasm32", test))]
-        if self.refine {
-            return self.beam_four(ep);
+        if self.beam.refines() {
+            return self.refine(ep);
         }
         if ep.is_empty() || !ep.len().is_multiple_of(D) || !ep.iter().all(|v| v.is_finite()) {
             return Err("Invalid encoder output");
@@ -582,7 +582,7 @@ mod tests {
         Decoder {
             hint_locale: "ru",
             hints: Default::default(),
-            refine: false,
+            beam: Beam::Greedy,
             pieces,
             ids: vec![0, 4, 8, 12],
             embedding: (0..13 * D).map(|i| i as f32).collect(),
@@ -648,7 +648,7 @@ mod tests {
         assert_eq!(x.frames.len(), x.text.encode_utf16().count());
         d.configure("", 1).unwrap();
         assert!(d.hints.data.is_empty());
-        assert!(!d.refine);
+        assert_eq!(d.beam, Beam::Greedy);
     }
 
     #[test]

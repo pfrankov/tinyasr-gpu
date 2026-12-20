@@ -125,5 +125,5 @@ try {
   assert.match(await el('text').textContent(),/солидной наружности, понимавший/);
   assert.ok((await marked())<=8);
   assert.deepEqual(errors,[]);
-  console.log(browser.version(),address,'Russian word review, case, language, dictionary, search, TXT and beam 4 passed');
+  console.log(browser.version(),address,'Russian word review, case, language, dictionary, search, TXT and beam 5 passed');
 }finally{await browser.close();server?.close()}

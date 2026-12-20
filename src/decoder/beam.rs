@@ -4,7 +4,39 @@ use super::{D, Decoded, Decoder, State, context::Context, load4};
 use std::rc::Rc;
 use wide::f32x4;
 
-const WIDTH: usize = 4;
+/// Keep the configured width distinct even when a warm worker changes modes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Beam {
+    Greedy = 1,
+    Four = 4,
+    Five = 5,
+}
+
+impl TryFrom<u32> for Beam {
+    type Error = &'static str;
+
+    fn try_from(width: u32) -> Result<Self, Self::Error> {
+        match width {
+            1 => Ok(Self::Greedy),
+            4 => Ok(Self::Four),
+            5 => Ok(Self::Five),
+            _ => Err("Expected beam 1, 4 or 5"),
+        }
+    }
+}
+
+impl Beam {
+    pub(crate) const GAP: f32 = 4.0;
+
+    pub(crate) const fn refines(self) -> bool {
+        !matches!(self, Self::Greedy)
+    }
+
+    pub(crate) const fn width(self) -> usize {
+        self as usize
+    }
+}
+
 // Wider search is confined to excerpts explicitly requested by the reader.
 const REVIEW_WIDTH: usize = 12;
 #[derive(Clone, Copy)]
@@ -85,7 +117,7 @@ fn log_sum_exp(values: &[f32]) -> f32 {
     high + (sum.reduce_add() + rest).ln()
 }
 
-fn best_tokens(values: &[f32]) -> [usize; WIDTH] {
+fn best_tokens<const WIDTH: usize>(values: &[f32]) -> [usize; WIDTH] {
     let mut top = [0; WIDTH];
     let mut count = 0;
     for (i, &v) in values.iter().enumerate() {
@@ -123,8 +155,12 @@ impl Path {
 }
 
 impl Decoder {
-    pub(crate) fn beam_four(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
-        let paths = self.beam_paths(ep, false)?;
+    pub(super) fn refine(&mut self, ep: &[f32]) -> Result<Decoded, &'static str> {
+        let paths = match self.beam {
+            Beam::Four => self.beam_paths::<4>(ep, false)?,
+            Beam::Five => self.beam_paths::<5>(ep, false)?,
+            Beam::Greedy => unreachable!("greedy decoding does not use beam search"),
+        };
         let winner = select_path(&paths, &self.pieces).ok_or("Empty token search")?;
         let mut result = self.render_path(winner);
         if spoken(winner, &self.pieces) {
@@ -135,7 +171,7 @@ impl Decoder {
                 .collect();
             choices.sort_by(|a, b| b.score.total_cmp(&a.score));
             let mut used = winner.text.len();
-            for path in choices.into_iter().take(WIDTH - 1) {
+            for path in choices.into_iter().take(self.beam.width() - 1) {
                 used += 2 + path.text.len();
                 if used > 2400 {
                     break;
@@ -147,7 +183,7 @@ impl Decoder {
     }
 
     pub(crate) fn alternatives(&mut self, ep: &[f32]) -> Result<Vec<(Decoded, f32)>, &'static str> {
-        let mut paths = self.beam_paths(ep, true)?;
+        let mut paths = self.beam_paths::<4>(ep, true)?;
         paths.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
         let mut choices: Vec<(Decoded, f32)> = Vec::new();
         for path in &paths {
@@ -165,7 +201,11 @@ impl Decoder {
         Ok(choices)
     }
 
-    fn beam_paths(&mut self, ep: &[f32], review: bool) -> Result<Vec<Path>, &'static str> {
+    fn beam_paths<const WIDTH: usize>(
+        &mut self,
+        ep: &[f32],
+        review: bool,
+    ) -> Result<Vec<Path>, &'static str> {
         if ep.is_empty()
             || !ep.len().is_multiple_of(D)
             || ep.len() > 400 * D
@@ -201,6 +241,12 @@ impl Decoder {
                 }
                 live.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
                 live.truncate(width);
+                // Duration paths have already merged at this frame. Do not
+                // prune RNN-T paths before their global path/token ranking.
+                if tdt && !review && self.beam == Beam::Five {
+                    let cutoff = live[0].score - Beam::GAP;
+                    live.retain(|p| p.score >= cutoff);
+                }
                 let mut stay = Vec::new();
                 rnnt.clear();
                 for (index, h) in live.iter_mut().enumerate() {
@@ -228,7 +274,7 @@ impl Decoder {
                         }
                     }
                     pairs.clear();
-                    for k in best_tokens(&logits) {
+                    for k in best_tokens::<WIDTH>(&logits) {
                         let id = self.ids[k];
                         let token = Token {
                             id,
@@ -282,7 +328,7 @@ impl Decoder {
                         }
                     }
                 }
-                // Modified RNN-T beam search keeps the four best path/token
+                // Modified RNN-T beam search keeps the best path/token
                 // pairs globally, one emission or a blank per frame.
                 if !tdt {
                     rnnt.sort_unstable_by(|a, b| b.1.score.total_cmp(&a.1.score));
@@ -319,6 +365,60 @@ impl Decoder {
 mod tests {
     use super::*;
 
+    fn five_words() -> Decoder {
+        let mut d = crate::decoder::tests::model();
+        d.ids = vec![0, 4, 5, 6, 7, 8];
+        for (id, word) in (4..=8).zip(["one", "two", "three", "four", "five"]) {
+            d.pieces[id] = format!("▁{word}");
+        }
+        d.logits.rows = vec![0.; 6 * D];
+        d.logits.bias = vec![-12., 5., 4., 3., 2., 1.];
+        // Force a one-frame jump so the greedy transducer also emits once.
+        d.durations = Some(crate::decoder::Matrix {
+            rows: vec![0.; 5 * D],
+            bias: vec![-100., 0., -100., -100., -100.],
+        });
+        d
+    }
+
+    #[test]
+    fn five_paths_reach_the_ranker_without_changing_the_other_modes() {
+        let mut d = five_words();
+        let audio = [0.; D];
+        for (width, rivals) in [(4, 3), (5, 4), (4, 3), (1, 0)] {
+            d.configure("", width).unwrap();
+            let result = d.decode(&audio).unwrap();
+            assert_eq!(result.text, "one");
+            assert_eq!(result.rivals.len(), rivals);
+            if width == 5 {
+                assert_eq!(result.rivals[3].1.text, "five");
+                assert_eq!(result.rivals[3].1.frames, [0; 4]);
+            }
+        }
+    }
+
+    #[test]
+    fn only_beam_five_prunes_weak_prefixes_of_duration_models() {
+        let mut d = five_words();
+        let audio = [0.; 2 * D];
+        let mut has_prefix = |beam, gap: f32, duration: bool| {
+            if !duration {
+                d.durations = None;
+            }
+            d.logits.bias = vec![-20., 0., -gap, -10., -11., -12.];
+            d.configure("", beam).unwrap();
+            d.decode(&audio)
+                .unwrap()
+                .rivals
+                .iter()
+                .any(|(_, path)| path.text == "two one")
+        };
+        assert!(has_prefix(4, 4.5f32, true));
+        assert!(has_prefix(5, 3.5, true));
+        assert!(!has_prefix(5, 4.5, true));
+        assert!(has_prefix(5, 4.5, false));
+    }
+
     #[test]
     fn review_returns_distinct_hypotheses_and_leaves_the_main_decoder_alone() {
         let mut d = crate::decoder::tests::model();
@@ -352,7 +452,7 @@ mod tests {
         assert_eq!(d.decode(&x).unwrap().text, before.text);
         assert!(d.alternatives(&[f32::NAN; D]).is_err());
         assert_eq!(d.decode(&x).unwrap().text, before.text);
-        assert!(d.refine);
+        assert_eq!(d.beam, Beam::Four);
         d.configure("", 1).unwrap();
         assert!(d.decode(&x).unwrap().rivals.is_empty());
     }

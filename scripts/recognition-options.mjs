@@ -5,7 +5,7 @@ import { dictionaryPlan } from '../web/dictionary.js';
 // include the file name or the personal terms in performance summaries.
 export async function recognitionOptions(language,env=process.env,acousticOnly=false) {
   const {BEAM='1',WORD_SCORES='0',DICTIONARY}=env;
-  if (!['1','4'].includes(BEAM)) throw RangeError('Expected BEAM=1 or BEAM=4');
+  if (!['1','4','5'].includes(BEAM)) throw RangeError('Expected BEAM=1, BEAM=4 or BEAM=5');
   if (!['0','1'].includes(WORD_SCORES)) throw RangeError('Expected WORD_SCORES=0 or WORD_SCORES=1');
   if (acousticOnly) {
     if (DICTIONARY) throw Error('Unset DICTIONARY to measure recognition without word hints');

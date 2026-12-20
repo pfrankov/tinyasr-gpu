@@ -44,7 +44,7 @@ try {
   assert.deepEqual(traffic.slice().sort(),offline);
   await page.evaluate(async()=>{
     const {prepareModel,modelState}=await import('./tinyasr.mjs');
-    await prepareModel('ru',{beam:4});
+    for (const beam of [4,5]) await prepareModel('ru',{beam});
     if (await modelState('uk')!=='missing') throw Error('A shared speech checkpoint is not the Ukrainian word list');
   });
   assert.deepEqual(traffic.slice().sort(),offline,'Improve reuses all first-pass weights');
@@ -81,7 +81,10 @@ try {
         replacements:[{from:'деревне',to:'деревне Иваново'}],
         dictionary:['Название | полчаса'],wordScores:true
       });
-      const improved=await asr.transcribe(file,{beam:4,wordScores:true});
+      const fixed=await asr.transcribe(file,{beam:4,wordScores:true});
+      const improved=await asr.transcribe(file,{beam:5,wordScores:true});
+      const repeat=await asr.transcribe(file,{beam:4,wordScores:true});
+      if (JSON.stringify(fixed.segments)!==JSON.stringify(repeat.segments)) throw Error('Stale search state');
       const selected=selectRefinedSegments(base.segments,improved.segments);
       if(selected.length!==base.segments.length || selected.some((s,i)=>s!==base.segments[i] && s!==improved.segments[i]))
         throw Error('Expected whole windows from the two passes');
@@ -101,7 +104,7 @@ try {
       const reopened=await asr.alternatives(file,segment,idx);
       if (JSON.stringify(choices)!==JSON.stringify(reopened)) throw Error('Changed choices after reopening cached model');
       const reset=await asr.transcribe(file);
-      return {invalid,base,changed,improved,reset,learned,checks:review.checks.size,observed:review.learned,choices,cancelled,bad};
+      return {invalid,base,changed,fixed,improved,reset,learned,checks:review.checks.size,observed:review.learned,choices,cancelled,bad};
     } finally { asr.close(); }
   });
   assert.equal(quality.invalid,'RangeError');
@@ -116,8 +119,9 @@ try {
   assert.equal(quality.bad,'RangeError');
   assert.match(quality.changed.text,/деревне Иваново/);
   assert.ok(quality.changed.segments[0].words.some(w=>w.suggestion?.text==='Название'));
+  assert.match(quality.fixed.text,/прогуляться/);
   assert.match(quality.improved.text,/прогуляться/);
-  for(const r of [quality.base,quality.improved]){
+  for(const r of [quality.base,quality.fixed,quality.improved]){
     assert.ok(r.segments[0].words.every(w=>Number.isFinite(w.margin)&&w.margin>=0));
   }
   assert.equal(quality.reset.text,first);

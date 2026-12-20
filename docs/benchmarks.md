@@ -55,10 +55,10 @@ Use the same file, hardware, backend and browser. Each line below runs in its ow
 ```sh
 WORD_SCORES=1 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
 DICTIONARY=terms.txt WORD_SCORES=1 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
-DICTIONARY=terms.txt WORD_SCORES=1 BEAM=4 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
+DICTIONARY=terms.txt WORD_SCORES=1 BEAM=5 node scripts/benchmark.mjs webgpu web/example-en.opus en 5
 ```
 
-`BEAM` accepts `1` (default) or `4`. `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
+`BEAM` accepts `1` (default), `4` or `5` (the current **Improve** search). `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
 
 ### Measure demo WER
 
@@ -68,7 +68,7 @@ Use the same SDK, browser and device for all three recordings. The older Russian
 npm run standalone
 export CHROME_CHANNEL=chrome
 unset DICTIONARY ACOUSTIC_ONLY
-for beam in 1 4
+for beam in 1 4 5
 do
   DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu tests/fixtures/white-nights-ru.opus ru 2
   DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu web/example.opus ru 2
@@ -82,7 +82,7 @@ BROWSER=webkit node tests/demo-wer.mjs
 
 `DEMO_WER=1` checks the recording and reference hashes and scores the SDK output after timing. It rejects external dictionary files. Each ranked pass builds context from its own audio. To isolate the acoustic decoder, add `ACOUSTIC_ONLY=1`. The SDK does not run the page's final spelling edits or missing-speech check. Use `tests/demo-wer.mjs` for the actual displayed WER.
 
-The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. The **Improve** button applies missing-speech protection after beam 4. To check an already deployed version, run `node tests/demo-wer.mjs --public` against the matching checkout. See the [results](verification.md#one-hour-demo-wer).
+The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. The **Improve** button applies missing-speech protection after beam 5. For a deployment check, compare `git rev-parse HEAD` with [the published revision](https://pfrankov.github.io/tinyasr-gpu/revision.txt). Run `node tests/demo-wer.mjs` locally and `node tests/demo-wer.mjs --public` on the same browser and device. The four JSON lines include the displayed transcript hash, edit count, reference length and actual backend. The test also checks the WER on screen, undo and a manual edit. See the [results](verification.md#one-hour-demo-wer).
 
 ### Measure first-pass ranking
 
@@ -123,12 +123,12 @@ To isolate audio preparation, run the following comparison without model weights
 BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
 ```
 
-For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for both widths. `--acoustic` measures the decoder without ranking. A single `BEAM=4` call has no first transcript to compare against. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 4 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
+For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for all three widths. `--acoustic` measures the decoder without ranking. A single `BEAM=5` call has no first transcript to compare against. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 5 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
 
 ```sh
 BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru --acoustic > acoustic.jsonl
 BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > first.jsonl
-BEAM=4 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > second.jsonl
+BEAM=5 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru > second.jsonl
 node scripts/benchmark-batches.mjs .cache/test 1 ru --improve > improved.jsonl
 for pass in acoustic first second improved
 do
@@ -138,7 +138,7 @@ done
 
 Use `CANDIDATE_DIR=/path/to/old/dist` with `--acoustic` to measure the previous greedy decoder. To compare complete Improve versions, run the `--improve` command in each checkout. The button benchmark checks for identical first passes, so compare builds with different first passes in separate invocations. The ranking table is served from the pinned repository data in local tests.
 
-Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains transcripts and word timings. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
+Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains beam 5 readings, transcripts and word timings. Use the corresponding historical checkout to reproduce earlier four-path captures. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
 
 ```sh
 node scripts/benchmark-batches.mjs .cache/test 1 ru --candidates > .cache/paths.jsonl

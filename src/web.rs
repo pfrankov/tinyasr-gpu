@@ -630,7 +630,7 @@ impl FeatureExtractor {
         Self {
             bank: Fbank::new(),
             cache: live.then(Default::default),
-            refine: !live && beam == Some(4),
+            refine: !live && matches!(beam, Some(4 | 5)),
         }
     }
 

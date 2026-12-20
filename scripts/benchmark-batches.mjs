@@ -19,7 +19,7 @@ if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !
   throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve|--candidates|--acoustic]');
 }
 const pack=spec(language);
-const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env,acoustic);
+const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'5',WORD_SCORES:'1'}:process.env,acoustic);
 const weights=resolve(process.env.TINYASR_MODELS_DIR || '.cache',pack.name+'.gz');
 const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
 assert.ok(Array.isArray(manifest.files) && manifest.files.length>0 && manifest.files.length<=10000);
@@ -84,7 +84,7 @@ try {
     }
     async function pass(beam,width) {
       const rows=[],batch=[],owners=[];
-      const rerank=score && (beam===4 || Boolean(bits));
+      const rerank=score && (beam!==1 || Boolean(bits));
       let milliseconds=0,groups=0,rankMs=0;
       let previousFile,rank;
       async function submit() {
@@ -115,7 +115,7 @@ try {
               rankMs+=performance.now()-t;
               selected={start,end,text:picked.text,words:recognition.wordScores?picked.words:
                 wordTimes(picked.text,picked.frames,segmenter,start,end)};
-            } else if (capture && beam===4) {
+            } else if (capture && beam!==1) {
               const rivals=ranking.takeCandidates(r).map(c=>({
                 start,end,text:c.text,gap:c.gap,words:wordTimes(c.text,c.frames,segmenter,start,end,c.margins)
               }));
@@ -135,7 +135,7 @@ try {
       }
       for (const file of audio) {
         const row={file:file.name,text:[],samples:0,parts:0,empty_parts:0};
-        if (beam===4 && capture) row.windows=[];
+        if (beam!==1 && capture) row.windows=[];
         if (score) row.reranked=0;
         if (recognition.wordScores) row.segments=[];
         rows.push(row);

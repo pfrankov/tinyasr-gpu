@@ -70,7 +70,7 @@ try {
           const pcm=Float32Array.from(samples,x=>x/32768);
           const same=(a,b)=>a.length===b.length && a.every((x,i)=>x===b[i]);
           let original;
-          for (const beam of [1,4,1]) {
+          for (const beam of [1,4,5,1]) {
             const audio=await AudioFile.open({read:async(a,b)=>wav.subarray(a,b)},wav.length,lang,beam);
             const extractor=FeatureExtractor.create(false,beam);
             const file=await audio.next_window(), detached=extractor.extract(pcm);
@@ -127,60 +127,64 @@ try {
               scores.some((v,i)=>v>127 || Math.abs(v-margins[i])>1)) failures.push({field:'hints or margins'});
           x.free();
         }
-        decoder.configure('',4);
-        const silentClip=clip(48000,true);
-        const silence=await AudioFile.open({read:async(a,b)=>silentClip.subarray(a,b)},silentClip.length);
-        const quiet=decoder.decode(await engine.encode(await silence.next_window()));
-        silence.free();
-        if (/[\p{L}\p{N}]/u.test(quiet)) failures.push({field:'silence',quiet});
-        const encoded=await engine.encode(inputs[0]());
-        const samples=encoded.samples, levels=encoded.levels;
-        const projection=encoded.into_projection();
-        const refined=decoder.decode_projection(projection);
-        function candidates(source) {
-          const paths=source.take_candidates().map(c=>{
-            const {text,frames,margins,gap}=c;
-            c.free();
-            return {text,frames,margins,gap};
-          });
-          if (paths.length>3 || new Set(paths.map(p=>p.text)).size!==paths.length ||
-              paths.some((p,i)=>!p.text || !Number.isFinite(p.gap) || p.gap<0 ||
-                (i && paths[i-1].gap>p.gap) || p.frames.length!==p.text.length ||
-                p.margins.length!==p.text.length || p.frames.some((f,j)=>f>=projection.length/512 || (j && f<p.frames[j-1]))) ||
-              source.take_candidates().length) throw Error('Invalid final beam alternatives');
-          return paths;
+        // Changing the beam changes the layout of resident GPU state.
+        // Switch back on the same device and compare to the serial decoder.
+        for (const beam of [4,5,4]) {
+          decoder.configure('',beam);
+          const silentClip=clip(48000,true);
+          const silence=await AudioFile.open({read:async(a,b)=>silentClip.subarray(a,b)},silentClip.length);
+          const quiet=decoder.decode(await engine.encode(await silence.next_window()));
+          silence.free();
+          if (/[\p{L}\p{N}]/u.test(quiet)) failures.push({field:'silence',quiet});
+          const encoded=await engine.encode(inputs[0]());
+          const samples=encoded.samples, levels=encoded.levels;
+          const projection=encoded.into_projection();
+          const refined=decoder.decode_projection(projection);
+          function candidates(source) {
+            const paths=source.take_candidates().map(c=>{
+              const {text,frames,margins,gap}=c;
+              c.free();
+              return {text,frames,margins,gap};
+            });
+            if (paths.length>=beam || new Set(paths.map(p=>p.text)).size!==paths.length ||
+                paths.some((p,i)=>!p.text || !Number.isFinite(p.gap) || p.gap<0 ||
+                  (i && paths[i-1].gap>p.gap) || p.frames.length!==p.text.length ||
+                  p.margins.length!==p.text.length || p.frames.some((f,j)=>f>=projection.length/512 || (j && f<p.frames[j-1]))) ||
+                source.take_candidates().length) throw Error('Invalid final beam alternatives');
+            return paths;
+          }
+          const cpuPaths=candidates(decoder);
+          const timings=decoder.take_frames(), evidence=decoder.take_margins();
+          if (!samples||!levels.length||!refined.trim()||timings.length!==refined.length||
+              evidence.length!==refined.length||timings.some((t,i)=>t>=projection.length/512 || (i && timings[i-1]>t))||
+              evidence.some(s=>s>127)||decoder.decode(await engine.encode(inputs[0]()))!==refined) {
+            failures.push({field:'beam '+beam});
+          }
+          await engine.prepare_search(decoder,48);
+          const [gpuBeam]=await engine.recognize([inputs[0]()],decoder);
+          if(gpuBeam.text!==refined||gpuBeam.frames.length!==timings.length ||
+            gpuBeam.frames.some((f,i)=>f!==timings[i]))failures.push({field:'device beam',actual:gpuBeam.text,expected:refined});
+          const gpuPaths=candidates(gpuBeam);
+          if(lang==='ru' && (gpuPaths.length===0 || gpuPaths.length!==cpuPaths.length ||
+            gpuPaths.some((p,i)=>p.text!==cpuPaths[i].text || Math.abs(p.gap-cpuPaths[i].gap)>.05 ||
+               p.frames.some((frame,j)=>frame!==cpuPaths[i].frames[j]) ||
+               p.margins.some((score,j)=>Math.abs(score-cpuPaths[i].margins[j])>1)))) {
+            failures.push({field:'beam alternatives',cpu:cpuPaths.map(p=>p.gap),gpu:gpuPaths.map(p=>p.gap)});
+          }
+          gpuBeam.free();
+          decoder.configure(dictionary,beam);
+          const withHints=decoder.decode_projection(projection);
+          const hintFrames=decoder.take_frames(), hintScores=decoder.take_margins();
+          const [hinted,trailing]=await engine.recognize([inputs[0](),inputs[1]()],decoder);
+          const scores=hinted.margins, times=hinted.frames;
+          if(hinted.text!==withHints || times.length!==withHints.length ||
+            scores.length!==withHints.length || times.some((f,i)=>f!==hintFrames[i]) ||
+            scores.some((s,i)=>Math.abs(s-hintScores[i])>1) || trailing.text.trim()) {
+            failures.push({field:'beam, dictionary or margins',actual:hinted.text,expected:withHints});
+          }
+          if(candidates(trailing).length) failures.push({field:'silent alternatives'});
+          hinted.free(); trailing.free();
         }
-        const cpuPaths=candidates(decoder);
-        const timings=decoder.take_frames(), evidence=decoder.take_margins();
-        if (!samples||!levels.length||!refined.trim()||timings.length!==refined.length||
-            evidence.length!==refined.length||timings.some((t,i)=>t>=projection.length/512 || (i && timings[i-1]>t))||
-            evidence.some(s=>s>127)||decoder.decode(await engine.encode(inputs[0]()))!==refined) {
-          failures.push({field:'beam 4'});
-        }
-        await engine.prepare_search(decoder,48);
-        const [gpuBeam]=await engine.recognize([inputs[0]()],decoder);
-        if(gpuBeam.text!==refined||gpuBeam.frames.length!==timings.length ||
-          gpuBeam.frames.some((f,i)=>f!==timings[i]))failures.push({field:'device beam',actual:gpuBeam.text,expected:refined});
-        const gpuPaths=candidates(gpuBeam);
-        if(lang==='ru' && (gpuPaths.length===0 || gpuPaths.length!==cpuPaths.length ||
-          gpuPaths.some((p,i)=>p.text!==cpuPaths[i].text || Math.abs(p.gap-cpuPaths[i].gap)>.05 ||
-             p.frames.some((frame,j)=>frame!==cpuPaths[i].frames[j]) ||
-             p.margins.some((score,j)=>Math.abs(score-cpuPaths[i].margins[j])>1)))) {
-          failures.push({field:'beam alternatives',cpu:cpuPaths.map(p=>p.gap),gpu:gpuPaths.map(p=>p.gap)});
-        }
-        gpuBeam.free();
-        decoder.configure(dictionary,4);
-        const withHints=decoder.decode_projection(projection);
-        const hintFrames=decoder.take_frames(), hintScores=decoder.take_margins();
-        const [hinted,trailing]=await engine.recognize([inputs[0](),inputs[1]()],decoder);
-        const scores=hinted.margins, times=hinted.frames;
-        if(hinted.text!==withHints || times.length!==withHints.length ||
-          scores.length!==withHints.length || times.some((f,i)=>f!==hintFrames[i]) ||
-          scores.some((s,i)=>Math.abs(s-hintScores[i])>1) || trailing.text.trim()) {
-          failures.push({field:'beam, dictionary or margins',actual:hinted.text,expected:withHints});
-        }
-        if(candidates(trailing).length) failures.push({field:'silent alternatives'});
-        hinted.free(); trailing.free();
         decoder.configure('',1);
         await engine.prepare_search(decoder,96);
         for (const group of batches) {

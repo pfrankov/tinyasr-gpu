@@ -94,9 +94,9 @@ try {
       const before=await modelState('ru');
       const incomplete=await asr.warmup();
       if (!await asr.warmup({acousticOnly:true})) throw Error('Missing cached acoustic model');
-      // Speech is cached, but the ranking table is missing. Both beams
+      // Speech is cached, but the ranking table is missing. All widths
       // still work without it, even after a ranked recognition on this page.
-      for (const beam of [1,4]) {
+      for (const beam of [1,4,5]) {
         const {text}=await run({acousticOnly:true,beam});
         if (!text.includes('полчаса')) throw Error('Missing speech in acoustic pass');
       }
@@ -118,8 +118,10 @@ try {
   await page.context().setOffline(true);
   assert.deepEqual(await page.evaluate(()=>{asr.close();return run({wordScores:true})}),
     {...saved,hasMargins:true});
-  const improved=await page.evaluate(()=>run({beam:4,wordScores:true}));
-  assert.ok(improved.hasMargins && improved.text.includes('полчаса'));
+  for (const width of [4,5]) {
+    const improved=await page.evaluate(beam=>run({beam,wordScores:true}),width);
+    assert.ok(improved.hasMargins && improved.text.includes('полчаса'));
+  }
   assert.equal(requests.length,count);
   await page.evaluate(()=>asr.close());
   assert.deepEqual(errors,[]);

@@ -60,10 +60,12 @@ async function measure(version,pair) {
           const start=performance.now();
           button.click();
         });
-        if (calls.length!==(repeat?3:2) || calls[0].beam!==1 || calls.at(-1).beam!==4)
+        if (calls.length!==(repeat?3:2) || calls[0].beam!==1 || calls.at(-1).beam!==calls[1].beam)
           throw Error('Missing recognition pass');
         return {actionMs,first:calls[0],improved:calls.at(-1)};
       },repeat);
+      if (version==='after') assert.equal(improved.beam,5);
+      else assert.ok([4,5].includes(improved.beam),'Expected a refinement pass in the comparison build');
       for (const m of [first,improved]) {
         assert.equal(m.backend,'WebGPU');
         assert.ok(Math.abs(m.duration-3600)<.02 && m.computeMs>0 && m.totalMs>=m.computeMs-1);

@@ -737,9 +737,26 @@ impl Gpu {
     }
 }
 
+// Array sizes in WGSL must be constants. Compile just the selected
+// decoder and keep the first pass independent of the beam program.
+#[cfg(any(target_arch = "wasm32", test))]
+fn search_shader(beam: crate::decoder::Beam) -> std::borrow::Cow<'static, str> {
+    use crate::decoder::{Beam, tables::MAX_FRAMES};
+    let decoder = include_str!("decoder.wgsl");
+    if !beam.refines() {
+        return decoder.into();
+    }
+    let search = include_str!("beam.wgsl");
+    format!(
+        "{decoder}\nconst PATHS={}u; const MAX_FRAMES={MAX_FRAMES}u; const PRUNE_GAP={}f;\n{search}",
+        beam.width(), Beam::GAP
+    ).into()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::KERNELS;
+    use super::{KERNELS, search_shader};
+    use crate::decoder::{Beam, tables::beam_bytes};
     use naga::{
         ShaderStage,
         back::{hlsl, spv},
@@ -748,26 +765,26 @@ mod tests {
 
     #[test]
     fn all_compute_entry_points_translate_to_vulkan_and_direct3d() {
-        translate(include_str!("encoder.wgsl"), &KERNELS);
-        translate(
-            concat!(
-                include_str!("decoder.wgsl"),
-                "\n",
-                include_str!("beam.wgsl")
-            ),
-            &["prepare", "search", "refine"],
-        );
-        translate(include_str!("speaker.wgsl"), &super::speaker::KERNELS);
+        translate(include_str!("encoder.wgsl"), &KERNELS, None);
+        translate(&search_shader(Beam::Greedy), &["prepare", "search"], None);
+        for beam in [Beam::Four, Beam::Five] {
+            translate(
+                &search_shader(beam),
+                &["prepare", "search", "refine"],
+                Some(beam),
+            );
+        }
+        translate(include_str!("speaker.wgsl"), &super::speaker::KERNELS, None);
     }
 
-    fn translate(shader: &str, kernels: &[&str]) {
+    fn translate(shader: &str, kernels: &[&str], beam: Option<Beam>) {
         let module = naga::front::wgsl::parse_str(shader)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(shader)));
         let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
             .validate(&module)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(shader)));
         assert_eq!(module.entry_points.len(), kernels.len());
-        if kernels.contains(&"refine") {
+        if let Some(beam) = beam {
             let state = module
                 .global_variables
                 .iter()
@@ -777,7 +794,29 @@ mod tests {
             let naga::TypeInner::Array { stride, .. } = module.types[state.ty].inner else {
                 panic!("Expected beam array")
             };
-            assert_eq!(stride as usize, crate::decoder::tables::BEAM_BYTES);
+            assert_eq!(stride as usize, beam_bytes(beam));
+            // Check the variables reachable from refine, not the disjoint
+            // workgroup storage used by the greedy entry point.
+            let entry = module
+                .entry_points
+                .iter()
+                .position(|p| p.name == "refine")
+                .unwrap();
+            let usage = info.get_entry_point(entry);
+            let mut layout = naga::proc::Layouter::default();
+            layout.update(module.to_ctx()).unwrap();
+            let scratch: u32 = module
+                .global_variables
+                .iter()
+                .filter(|(id, v)| {
+                    v.space == naga::AddressSpace::WorkGroup && !usage[*id].is_empty()
+                })
+                .map(|(_, v)| layout[v.ty].size.next_multiple_of(16))
+                .sum();
+            assert!(
+                scratch <= 16384,
+                "{beam:?} needs {scratch} bytes of shared storage"
+            );
         }
         for &name in kernels {
             let pipeline = spv::PipelineOptions {

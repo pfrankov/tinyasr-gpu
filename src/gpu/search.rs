@@ -3,9 +3,9 @@
 use super::{Batch, Gpu, Plan, Usage, check, error_scopes, make_buffer, w};
 use crate::{
     decoder::{
-        Decoded, Decoder,
+        Beam, Decoded, Decoder,
         context::MAX_TABLE,
-        tables::{BEAM_BYTES, MAX_FRAMES, token_stride},
+        tables::{MAX_FRAMES, beam_bytes, token_stride},
     },
     fbank,
 };
@@ -30,7 +30,8 @@ pub(super) struct Search {
     width: usize,
     stride: usize,
     steps_per_frame: usize,
-    refine: bool,
+    beam: Beam,
+    state_bytes: usize,
 }
 
 fn storage(device: &w::Device, name: &str, size: usize, usage: Usage) -> w::Buffer {
@@ -38,9 +39,10 @@ fn storage(device: &w::Device, name: &str, size: usize, usage: Usage) -> w::Buff
 }
 
 impl Search {
-    fn new(gpu: &Gpu, decoder: &Decoder, width: usize) -> Result<Self, String> {
+    fn new(gpu: &Gpu, decoder: &Decoder, width: usize, state_bytes: usize) -> Result<Self, String> {
         let device = &gpu.device;
         let queue = &gpu.queue;
+        let beam = decoder.beam;
         let tables = decoder.tables();
         let vocab = tables.offsets[0] as usize;
         let kind = tables.offsets[15];
@@ -74,7 +76,7 @@ impl Search {
             MAX_WINDOWS * 8 + MAX_TABLE * 4,
             Usage::COPY_DST,
         );
-        let stride = token_stride(MAX_FRAMES, decoder.refine);
+        let stride = token_stride(MAX_FRAMES, beam.refines());
         let output = storage(
             device,
             "Token and frame",
@@ -85,26 +87,12 @@ impl Search {
         let sequences = storage(
             device,
             "Decoder state",
-            width
-                * if decoder.refine {
-                    BEAM_BYTES
-                } else {
-                    STATE_BYTES
-                },
+            width * state_bytes,
             Usage::COPY_DST,
         );
         let shader = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("TinyASR token search"),
-            source: w::ShaderSource::Wgsl(if decoder.refine {
-                concat!(
-                    include_str!("../decoder.wgsl"),
-                    "\n",
-                    include_str!("../beam.wgsl")
-                )
-                .into()
-            } else {
-                include_str!("../decoder.wgsl").into()
-            }),
+            source: w::ShaderSource::Wgsl(super::search_shader(beam)),
         });
         let pipeline_for = |name| {
             device.create_compute_pipeline(&w::ComputePipelineDescriptor {
@@ -142,10 +130,10 @@ impl Search {
                 entries: &entries,
             })
         };
-        let pipeline = pipeline_for(if decoder.refine { "refine" } else { "search" });
+        let pipeline = pipeline_for(if beam.refines() { "refine" } else { "search" });
         let binding = group(
             &pipeline,
-            &[0, 1, 2, 3, 4, 5, if decoder.refine { 7 } else { 6 }],
+            &[0, 1, 2, 3, 4, 5, if beam.refines() { 7 } else { 6 }],
         );
         if kind == 1 {
             let prepare = pipeline_for("prepare");
@@ -170,9 +158,10 @@ impl Search {
             sequences,
             width,
             stride,
-            refine: decoder.refine,
-            steps_per_frame: if decoder.refine {
-                if kind == 0 { 4 } else { 24 }
+            beam,
+            state_bytes,
+            steps_per_frame: if beam.refines() {
+                beam.width() * if kind == 0 { 1 } else { 6 }
             } else if kind == 0 {
                 3
             } else {
@@ -184,8 +173,8 @@ impl Search {
     fn run(&self, gpu: &Gpu, spans: &mut [[u32; 2]], hints: &[u32]) -> u64 {
         let n = spans.len();
         let longest = spans.iter().map(|s| s[1]).max().unwrap() as usize;
-        let blocks =
-            (longest * self.steps_per_frame + usize::from(self.refine)).div_ceil(SEARCH_STEPS);
+        let blocks = (longest * self.steps_per_frame + usize::from(self.beam.refines()))
+            .div_ceil(SEARCH_STEPS);
         let bytes = (n * self.stride * 4) as u64;
         if !hints.is_empty() {
             gpu.queue.write_buffer(
@@ -200,11 +189,7 @@ impl Search {
         gpu.queue
             .write_buffer(&self.spans, 0, bytemuck::cast_slice(spans));
         let mut commands = gpu.device.create_command_encoder(&Default::default());
-        commands.clear_buffer(
-            &self.sequences,
-            0,
-            Some((n * if self.refine { BEAM_BYTES } else { STATE_BYTES }) as u64),
-        );
+        commands.clear_buffer(&self.sequences, 0, Some((n * self.state_bytes) as u64));
         {
             let mut pass = commands.begin_compute_pass(&Default::default());
             pass.set_pipeline(&self.pipeline);
@@ -225,22 +210,40 @@ impl Gpu {
         decoder: &Decoder,
         limit: usize,
     ) -> Result<usize, String> {
+        let beam = decoder.beam;
+        let state_bytes = if beam.refines() {
+            beam_bytes(beam)
+        } else {
+            STATE_BYTES
+        };
+        // Beam states and projections are separate storage bindings. Both
+        // must fit on adapters with a lower memory budget.
+        let limits = self.device.limits();
+        let budget = limits
+            .max_buffer_size
+            .min(limits.max_storage_buffer_binding_size) as usize;
+        let capacity = self.capacity.min(limit.clamp(8, MAX_WINDOWS) / 8);
+        let width = (capacity * 8)
+            .min(if beam.refines() {
+                BEAM_WINDOWS
+            } else {
+                MAX_WINDOWS
+            })
+            .min(budget / state_bytes.max(MAX_FRAMES * WIDTH * 4));
+        if width == 0 {
+            return Err("GPU binding too small for a search window".into());
+        }
         if let Some(search) = &self.search
-            && search.refine == decoder.refine
+            && search.beam == beam
+            && search.width == width
         {
-            return Ok(search.width);
+            return Ok(width);
         }
         self.search = None;
         let scopes = error_scopes(&self.device);
-        // Restrict the activation arena as well as the token queue.
-        let capacity = self.capacity.min(limit.clamp(8, MAX_WINDOWS) / 8);
-        let width = (capacity * 8).min(if decoder.refine {
-            BEAM_WINDOWS
-        } else {
-            MAX_WINDOWS
-        });
-        let search = Search::new(self, decoder, width)?;
+        let search = Search::new(self, decoder, width, state_bytes);
         check(scopes).await?;
+        let search = search?;
         super::ready(&self.queue).await?;
         if let Some(e) = self.fault.lock().unwrap().clone() {
             return Err(e);
@@ -256,7 +259,7 @@ impl Gpu {
         features: &[&[f32]],
     ) -> Result<Vec<Decoded>, String> {
         let search = self.search.as_ref().ok_or("Token search not initialized")?;
-        if search.refine != decoder.refine || features.is_empty() || features.len() > search.width {
+        if search.beam != decoder.beam || features.is_empty() || features.len() > search.width {
             return Err("Invalid search batch".into());
         }
         let stride = search.stride;
@@ -271,7 +274,7 @@ impl Gpu {
         // several large workspaces alive while the GPU drains its queue.
         let mut largest = 0;
         let mut offset = 0;
-        let capacity = (search.width / 8).min(self.capacity);
+        let capacity = (search.width / 8).max(1).min(self.capacity);
         let mut groups = Vec::with_capacity(sorted.len().div_ceil(capacity));
         for group in sorted.chunks(capacity) {
             let inputs: Vec<_> = group.iter().map(|&i| features[i]).collect();

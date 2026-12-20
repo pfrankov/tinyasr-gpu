@@ -23,7 +23,7 @@ try {
       // the model request port and receives the language with it.
       if (data?.port && data.language && data.size && data.beam) {
         passes.push({beam:data.beam,size:data.size,language:data.language,rank:data.useTable && !data.acousticOnly});
-        if (data.beam===4) window.secondPass=this;
+        if (data.beam===5) window.secondPass=this;
       }
       return post.call(this,data,...args);
     };
@@ -90,8 +90,8 @@ try {
   assert.deepEqual(await snapshot(),before);
   assert.ok(await el('improve').evaluate(e=>e===document.activeElement),'lost focus on Stop');
   const runs=await page.evaluate(()=>passes);
-  assert.deepEqual(runs.map(r=>r.beam),[1,4]);
-  assert.deepEqual(runs[1],{...runs[0],beam:4});
+  assert.deepEqual(runs.map(r=>r.beam),[1,5]);
+  assert.deepEqual(runs[1],{...runs[0],beam:5});
   // An error after the first decoded window must not publish a partial
   // improvement or leave the retry button locked.
   await el('improve').click();
@@ -110,7 +110,7 @@ try {
   await el('wer').waitFor();
   assert.equal(await el('werBefore').textContent(),before.wer+' →');
   const after=await snapshot();
-  assert.deepEqual(await page.evaluate(()=>passes.map(r=>r.beam)),[1,4,4,4]);
+  assert.deepEqual(await page.evaluate(()=>passes.map(r=>r.beam)),[1,5,5,5]);
   assert.equal(await el('phase').textContent(),'Improved');
   assert.equal(await el('stop').isHidden(),true);
   assert.equal(await el('progress').isHidden(),true);

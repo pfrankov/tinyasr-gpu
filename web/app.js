@@ -599,7 +599,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
     // Run the whole file again. The player and speaker timeline already
     // describe this exact recording and can keep their current state.
     const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
-      signal, ...quality.options(demo), beam:previous ? 4 : 1, diarization:!previous,
+      signal, ...quality.options(demo), beam:previous ? 5 : 1, diarization:!previous,
       ...(previous ? {onProgress:callbacks.onProgress} : callbacks)
     }));
     if (previous) {

@@ -2,13 +2,18 @@
 // Beam search uses the same compact vocabulary, predictor and joiner as
 // one-best search. One workgroup owns one window. Frame buckets form a
 // five-slot ring because no duration crosses more than four frames.
+// PATHS, MAX_FRAMES and PRUNE_GAP are supplied with the host layout.
+// Four possible preceding frames, six rounds, PATHS children per path.
+const CAPACITY = 4u * 6u * PATHS * PATHS;
+const NODE_LIMIT = MAX_FRAMES * 6u * PATHS * PATHS;
+const INITIAL = 5u * 6u * PATHS;
 struct PathState {
     head:u32, hash:u32, prefix:u32, prior:u32,
     score:f32, length:u32, spoken:u32, pending:u32,
 }
 struct Bucket {
     count:u32,
-    paths:array<PathState,384>,
+    paths:array<PathState,CAPACITY>,
 }
 struct Prediction {
     hidden:array<f32,512>,
@@ -17,19 +22,21 @@ struct Prediction {
 }
 struct BeamState {
     stage:u32, frame:u32, round_id:u32, nodes:u32,
-    live:array<PathState,4>,
+    live:array<PathState,PATHS>,
     available:u32, which:u32,
     buckets:array<Bucket,6>,
     // A history node points at its parent and packs a token, frame and
-    // review margin. 400 frames × 6 zero-duration rounds × 4 × 4.
-    history:array<vec2u,38401>,
-    predictors:array<Prediction,121>,
+    // review margin. Slot zero is the empty history.
+    history:array<vec2u,NODE_LIMIT + 1u>,
+    predictors:array<Prediction,INITIAL + 1u>,
 }
 @group(0) @binding(7) var<storage,read_write> beams:array<BeamState>;
 var<private> win:u32;
 var<workgroup> ctx_beam:array<u32,6>;
-var<workgroup> best_scores:array<vec4f,256>;
-var<workgroup> best_choices:array<vec4u,256>;
+// Only the upper half of each reduction stage needs shared storage.
+struct Candidate { score:f32, id:u32 }
+alias Ranking = array<Candidate, PATHS>;
+var<workgroup> gathered:array<Ranking,128>;
 var<workgroup> runner:array<f32,256>;
 
 fn add_mass(a:f32,b:f32)->f32 {
@@ -59,7 +66,7 @@ fn stage_path(bucket:u32,path:PathState) {
             }
         }
     }
-    if count>=384u {beams[win].stage=3u;return;}
+    if count>=CAPACITY {beams[win].stage=3u;return;}
     beams[win].buckets[bucket].paths[count]=path;
     beams[win].buckets[bucket].count=count+1u;
 }
@@ -67,24 +74,16 @@ fn stage_path(bucket:u32,path:PathState) {
 // models already merged equal histories as they entered a frame bucket.
 fn choose_live(bucket:u32) {
     let count=beams[win].buckets[bucket].count;
-    var order=vec4u(0u);
-    var values=vec4f(-1e30);
+    var keep=empty_top();
     for(var i=0u;i<count;i++){
-        let p=beams[win].buckets[bucket].paths[i].score;
-        if p>values.w {
-            var j=3u;
-            while j>0u && p>values[j-1] {
-                values[j]=values[j-1];
-                order[j]=order[j-1];
-                j--;
-            }
-            values[j]=p;
-            order[j]=i;
-        }
+        keep=insert(keep,beams[win].buckets[bucket].paths[i].score,i);
     }
     var size=0u;
-    for(var i=0u;i<min(count,4u);i++){
-        let path=beams[win].buckets[bucket].paths[order[i]];
+    for(var i=0u;i<min(count,PATHS);i++){
+        // Duration paths at the same frame have already merged. RNN-T
+        // combines identical histories only after its global ranking.
+        if PATHS==5u && params.kind!=0u && keep[i].score < keep[0].score-PRUNE_GAP {break;}
+        let path=beams[win].buckets[bucket].paths[keep[i].id];
         var found=false;
         if params.kind==0u{
             for(var j=0u;j<size;j++){
@@ -119,7 +118,7 @@ fn publish(n:u32) {
     var mass=vec2f(-1e30);
     var high=vec2f(-1e30);
     var selected=vec2u(0u);
-    var spoken=Ranking(vec4f(-1e30),vec4u(0xffffffffu));
+    var spoken=empty_top();
     for(var k=0u;k<count;k++){
         var h=beams[win].buckets[b].paths[k];
         if params.kind==0u {h=beams[win].live[k];}
@@ -139,8 +138,8 @@ fn publish(n:u32) {
     // the next window or turn a silence decision into speech.
     if winner_path.spoken!=0u {
         var used=winner_path.length+1u;
-        for(var rank=1u;rank<4u;rank++){
-            let id=spoken.ids[rank];
+        for(var rank=1u;rank<PATHS;rank++){
+            let id=spoken[rank].id;
             if id==0xffffffffu {break;}
             var p=beams[win].buckets[b].paths[id];
             if params.kind==0u {p=beams[win].live[id];}
@@ -157,7 +156,7 @@ fn next_task(n:u32)->vec4u {
     if beams[win].stage==0u {
         beams[win].stage=1u;
         beams[win].available=1u;
-        beams[win].live[0]=PathState(0u,0u,0u,120u,0.,0u,0u,1u);
+        beams[win].live[0]=PathState(0u,0u,0u,INITIAL,0.,0u,0u,1u);
     }
     if beams[win].stage!=1u{return vec4u(0xffffffffu);}
     while beams[win].which>=beams[win].available{
@@ -171,7 +170,7 @@ fn next_task(n:u32)->vec4u {
             choose_live(beams[win].frame%5u);
         }
     }
-    let slot=(beams[win].frame%5u)*24u+beams[win].round_id*4u+beams[win].which;
+    let slot=((beams[win].frame%5u)*6u+beams[win].round_id)*PATHS+beams[win].which;
     let h=beams[win].live[beams[win].which];
     var node=h.head;
     for(var j=6u;j>0u;j--){
@@ -181,61 +180,68 @@ fn next_task(n:u32)->vec4u {
     }
     return vec4u(2u*beams[win].frame+h.pending,h.prior,slot,h.prefix);
 }
-struct Ranking {scores:vec4f,ids:vec4u}
-fn insert(top:Ranking,s:f32,k:u32)->Ranking{
+fn empty_top()->Ranking {
+    var top:Ranking;
+    for(var i=0u;i<PATHS;i++){top[i]=Candidate(-1e30,0xffffffffu);}
+    return top;
+}
+// Local candidates arrive in increasing token or bucket order. Insert
+// after existing ties to match the CPU's stable token selection.
+fn insert(top:Ranking,s:f32,k:u32)->Ranking {
+    if s<=top[PATHS-1u].score {return top;}
     var p=top;
-    if s>p.scores.w {
-        if s>p.scores.x {
-            p.scores=vec4f(s,top.scores.xyz);
-            p.ids=vec4u(k,top.ids.xyz);
-        }else if s>p.scores.y{
-            p.scores=vec4f(top.scores.x,s,top.scores.yz);
-            p.ids=vec4u(top.ids.x,k,top.ids.yz);
-        }else if s>p.scores.z{
-            p.scores=vec4f(top.scores.xy,s,top.scores.z);
-            p.ids=vec4u(top.ids.xy,k,top.ids.z);
-        }else{
-            p.scores.w=s;p.ids.w=k;
-        }
+    var at=PATHS-1u;
+    while at>0u && s>p[at-1u].score {
+        p[at]=p[at-1u];
+        at--;
     }
+    p[at]=Candidate(s,k);
     return p;
 }
-// The four maxima from a pair of sorted vectors form a bitonic sequence.
-fn combine(a:Ranking,b:Ranking)->Ranking{
-    let right=(b.scores.wzyx>a.scores)|((b.scores.wzyx==a.scores)&(b.ids.wzyx<a.ids));
-    let x=select(a.scores,b.scores.wzyx,right);
-    let y=select(a.ids,b.ids.wzyx,right);
-    let half=(x.zw>x.xy)|((x.zw==x.xy)&(y.zw<y.xy));
-    let u=select(x,x.zwxy,half.xyxy);
-    let v=select(y,y.zwxy,half.xyxy);
-    let pair=(u.yw>u.xz)|((u.yw==u.xz)&(v.yw<v.xz));
-    return Ranking(select(u,u.yxwz,pair.xxyy),select(v,v.yxwz,pair.xxyy));
+fn combine(a:Ranking,b:Ranking)->Ranking {
+    var merged:Ranking;
+    var i=0u;
+    var j=0u;
+    for(var k=0u;k<PATHS;k++){
+        let x=a[i];
+        let y=b[j];
+        if x.score>y.score || (x.score==y.score && x.id<y.id){
+            merged[k]=x;
+            i++;
+        }else{
+            merged[k]=y;
+            j++;
+        }
+    }
+    return merged;
 }
 fn expand(top:Ranking,n:u32,task:vec4u,contextual:bool) {
     let t=task.x/2u;
     let owner=beams[win].which;
     let h=beams[win].live[owner];
     let base=h.score-log(tmp[0]);
-    var paths=Ranking(vec4f(-1e30),vec4u(0u));
+    var paths=empty_top();
     if params.kind!=0u {
         var sum=0.;
         for(var j=0u;j<5u;j++) {sum+=exp(clamp(durations[j],-80.,80.));}
         let norm=log(sum);
-        for(var i=0u;i<4u;i++){
-            for(var j=select(0u,1u,top.ids[i]==0u);j<5u;j++){
-                let score=base+top.scores[i]+durations[j]-norm;
+        for(var i=0u;i<PATHS;i++){
+            for(var j=select(0u,1u,top[i].id==0u);j<5u;j++){
+                let score=base+top[i].score+durations[j]-norm;
                 paths=insert(paths,score,(i<<4u)|j);
             }
         }
     }else{
-        paths=Ranking(top.scores+vec4f(base),vec4u(1u,17u,33u,49u));
+        for(var i=0u;i<PATHS;i++){
+            paths[i]=Candidate(top[i].score+base,(i<<4u)|1u);
+        }
     }
-    for(var z=0u;z<4u;z++){
-        let i=paths.ids[z]>>4u;
-        let id=top.ids[i];
-        var jump=paths.ids[z]&15u;
+    for(var z=0u;z<PATHS;z++){
+        let i=paths[z].id>>4u;
+        let id=top[i].id;
+        var jump=paths[z].id&15u;
         var child=h;
-        child.score=paths.scores[z];
+        child.score=paths[z].score;
         child.prior=task.z;
         child.pending=select(0u,1u,id!=0u);
         if id!=0u {
@@ -249,10 +255,10 @@ fn expand(top:Ranking,n:u32,task:vec4u,contextual:bool) {
             child.spoken|=model[at/2u][at%2u];
             child.hash=h.hash*16777619u+id;
             child.length++;
-            let j=select(1u,2u,top.ids[1]==0u);
-            var second=top.scores[j];
+            let j=select(1u,2u,top[1].id==0u);
+            var second=top[j].score;
             if contextual {second=runner[0];}
-            let margin=select(0u,word_margin(top.scores.x-bonus,second),i==0u);
+            let margin=select(0u,word_margin(top[0].score-bonus,second),i==0u);
             beams[win].nodes++;
             child.head=beams[win].nodes;
             beams[win].history[child.head]=vec2u(h.head,(margin<<25u)|(t<<16u)|id);
@@ -323,7 +329,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         tmp[lane]=soft(features[col]+y.x);
         tmp[hi]=soft(features[col+256]+y.y);
         reuse(lane,false);
-        var local=Ranking(vec4f(-1e30),vec4u(0xffffffffu));
+        var local=empty_top();
         var sum=0.;
         var raw=vec2f(-1e30);
         for(var k=lane;k<params.vocab;k+=256u) {
@@ -344,15 +350,11 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
             tmp[hi]=raw.x;
             runner[lane]=raw.y;
         }
-        best_scores[lane]=local.scores;
-        best_choices[lane]=local.ids;
-        workgroupBarrier();
         for(var size=128u;size>0u;size/=2u){
+            if lane>=size && lane<size*2u {gathered[lane-size]=local;}
+            workgroupBarrier();
             if lane<size {
-                let merged=combine(Ranking(best_scores[lane],best_choices[lane]),
-                    Ranking(best_scores[lane+size],best_choices[lane+size]));
-                best_scores[lane]=merged.scores;
-                best_choices[lane]=merged.ids;
+                local=combine(local,gathered[lane]);
                 tmp[lane]+=tmp[lane+size];
                 if contextual {
                     let leaders=two(vec2f(tmp[hi],runner[lane]),vec2f(tmp[hi+size],runner[lane+size]));
@@ -362,7 +364,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
             }
             workgroupBarrier();
         }
-        if lane==0u {expand(Ranking(best_scores[0],best_choices[0]),n,task,contextual);}
+        if lane==0u {expand(local,n,task,contextual);}
         workgroupBarrier();
     }
 }

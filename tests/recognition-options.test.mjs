@@ -14,6 +14,7 @@ test('an acoustic benchmark rejects a supplied dictionary before reading it',asy
 
 test('benchmark requests share decoder defaults and validate local spellings before opening a browser',async()=>{
   assert.deepEqual(await recognitionOptions('en',{}),{beam:1,dictionary:[],wordScores:false});
+  assert.deepEqual(await recognitionOptions('en',{BEAM:'5'}),{beam:5,dictionary:[],wordScores:false});
   await assert.rejects(recognitionOptions('en',{BEAM:'2'}),/BEAM/);
   await assert.rejects(recognitionOptions('en',{WORD_SCORES:'true'}),/WORD_SCORES/);
   const temp=await mkdtemp(join(tmpdir(),'tinyasr-test-'));

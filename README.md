@@ -20,7 +20,7 @@ The app [checks spellings](docs/recognition.md#automatic-corrections) against cl
 
 On the first pass, Russian, Ukrainian, English, French and German can use a close second choice for part of a word. The ranker checks the spelling against a small frequency table and earlier phrases in this recording. [Compare speed and accuracy](docs/ranking/first-pass.md).
 
-**Improve** transcribes the whole recording again with up to four paths, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
+**Improve** transcribes the recording again with up to five paths (beam 5). On the demo models it discards weak paths early, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
 
 The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both build a temporary dictionary as speech arrives, rank alternatives using earlier phrases and correct spellings just like a new upload. They start with no personal terms or saved history. The book only supplies the reference for scoring. **WER** shows the word error rate of the displayed text. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
 
@@ -62,7 +62,7 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 
 ### Russian word error rate
 
-**Current demo** · On the Russian hour, the first pass scores **4.64%** and **Improve** scores **4.39%**. Both include the recording dictionary and ranking. [Check both languages and compare with the same file uploaded from disk](docs/verification.md#one-hour-demo-wer).
+**Current demo** · On the Russian hour, the first pass scores **4.64%** and **Improve** scores **4.30%**. On the English hour the scores are **4.46%** and **4.29%**. Both include the recording dictionary and ranking. [Check both languages and compare with the same file uploaded from disk](docs/verification.md#one-hour-demo-wer).
 
 **Controlled comparison** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
 
@@ -83,7 +83,7 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 | Parakeet TDT v3 | 0.6B · Q4_0 | 6.22% | 5.41% |
 | Nemotron 3.5 ASR | 0.6B · streaming 560 ms · INT8 | 13.19% | 9.97% |
 
-In this control, **Improve** runs beam 4 and keeps first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
+The **Improve** row in this earlier control uses beam 4 and retains first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
 
 **GigaAM v4 E2E** had the lowest WER on FLEURS. Its INT8 model files total 252.6 MB, compared with 38.3 MB for the unpacked TinyASR model. Number formatting matters here. The scorer counts `3` and `три` as different words.
 
@@ -120,7 +120,7 @@ console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
 
-For a dictionary-free comparison use `asr.transcribe(file, { acousticOnly: true })`. [Run both beam widths](docs/benchmarks.md#measure-demo-wer).
+For a dictionary-free comparison use `asr.transcribe(file, { acousticOnly: true })`. [Compare the beam widths](docs/benchmarks.md#measure-demo-wer).
 
 Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en')` to cache speech and ranking data for both passes, and `prepareSpeakerModels()` to cache speaker models. Call `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 

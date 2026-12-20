@@ -340,7 +340,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       port.postMessage({ranking:true});
     });
     // A reused worker may still hold a frequency table from an earlier file.
-    const rank=!acousticOnly && (beam===4 || useTable) ? createRanker(segmenter,spelling,frequency) : null;
+    const rank=!acousticOnly && (beam!==1 || useTable) ? createRanker(segmenter,spelling,frequency) : null;
     configure({terms:spelling?.terms ?? '',beam,wordScores,rank:Boolean(rank)});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);
@@ -430,7 +430,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         decoder.set_live(false);
         extractor.free();
       }
-    } else if (engine.backend !== 'CPU' && (long || beam === 4)) {
+    } else if (engine.backend !== 'CPU' && (long || beam !== 1)) {
       setup = await parallelGPU(audio, first, emit, time, resumeCPU);
     } else {
       await consume(audio, first);

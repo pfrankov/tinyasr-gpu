@@ -151,5 +151,5 @@ try {
   assert.match(await clip(),/Peterborough sky/);
   assert.deepEqual(await history(),{enabled:false,words:[],strong:[]});
   assert.deepEqual(errors,[]);
-  console.log(browser.version(),url,'in-file and cross-file automatic spellings, language isolation, search, TXT, beam 4 and user priority passed');
+  console.log(browser.version(),url,'in-file and cross-file automatic spellings, language isolation, search, TXT, beam 5 and user priority passed');
 } finally { await browser.close();server?.close() }

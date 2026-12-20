@@ -3,12 +3,12 @@
 //! GPU lanes then read neighbouring output rows. Checkpoint matrices are
 //! already rounded to binary16 by the loader. Only the gated projection
 //! has been rescaled since then and must stay in f32.
-use super::{D, Decoded, Decoder};
+use super::{Beam, D, Decoded, Decoder};
 use half::f16;
 
 pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
 const _: () = assert!(MAX_FRAMES <= 512);
-// Beam 4 can exhaust five zero-duration rounds and emit once again
+// Beam search can exhaust five zero-duration rounds and emit once again
 // before it is forced to advance to the next frame.
 pub(crate) const fn token_stride(frames: usize, refine: bool) -> usize {
     let per_frame = if refine { 6 } else { 5 };
@@ -16,7 +16,13 @@ pub(crate) const fn token_stride(frames: usize, refine: bool) -> usize {
 }
 // Exact layout of one BeamState in beam.wgsl. A shader test checks this
 // stride against Naga. Only an explicit refinement allocates this arena.
-pub(crate) const BEAM_BYTES: usize = 152 + 6 * (4 + 384 * 32) + (38400 + 1) * 8 + 121 * 3 * D * 4;
+pub(crate) const fn beam_bytes(beam: Beam) -> usize {
+    let n = beam.width();
+    let bucket = 4 + 4 * 6 * n * n * 32;
+    let history = (MAX_FRAMES * 6 * n * n + 1) * 8;
+    let predictors = (5 * 6 * n + 1) * 3 * D * 4;
+    24 + 32 * n + 6 * bucket + history + predictors
+}
 
 #[derive(Default)]
 pub(crate) struct Tables {
@@ -100,7 +106,7 @@ impl Decoder {
             offsets[22] = table.vector(&[conv.gate]);
         }
         debug_assert_eq!(self.durations.is_some(), offsets[15] != 0);
-        if self.refine {
+        if self.beam.refines() {
             offsets[23] = table.data.len() as u32;
             for &k in &self.ids {
                 table.data.push(u32::from(
@@ -116,7 +122,7 @@ impl Decoder {
     pub(crate) fn render(&self, records: &[u32], frames: usize) -> Result<Decoded, String> {
         let header = *records.first().ok_or("Missing GPU search header")?;
         let count = header >> 16;
-        if count > 3 || (count > 0 && !self.refine) {
+        if count as usize >= self.beam.width() {
             return Err("Invalid GPU alternative count".into());
         }
         let mut used = (header & 0xffff) as usize;
@@ -147,12 +153,12 @@ impl Decoder {
         let mut previous = 0;
         // A zero sentinel means the GPU did not finish. An empty, completely
         // processed recording has a one and emits no tokens.
-        if used == 0 || used > records.len() || used > token_stride(frames, self.refine) {
+        if used == 0 || used > records.len() || used > token_stride(frames, self.beam.refines()) {
             return Err("Incomplete GPU token search".into());
         }
         // Only a complete greedy readback contains mirrored runner IDs.
         // Ignore the whole tail if the primary path grew into it.
-        let greedy = !self.refine
+        let greedy = !self.beam.refines()
             && records.len() == token_stride(MAX_FRAMES, false)
             && used <= records.len().div_ceil(2);
         for (i, &packed) in records[1..used].iter().enumerate() {
@@ -298,6 +304,25 @@ mod tests {
             assert!(d.render(&broken, 3).is_err());
         }
         assert!(d.render(&[1, 1, 1, 1], 3).unwrap().rivals.is_empty());
+    }
+
+    #[test]
+    fn fourth_rival_is_valid_only_in_the_five_path_layout() {
+        let mut d = model();
+        let mut records = vec![(4 << 16) | 2, 1];
+        for n in 1..=4 {
+            records.extend([(n as f32).to_bits(), n + 1]);
+            records.extend(std::iter::repeat_n(2, n as usize));
+        }
+        d.configure("", 4).unwrap();
+        assert!(d.render(&records, 2).is_err());
+        d.configure("", 5).unwrap();
+        let result = d.render(&records, 2).unwrap();
+        assert_eq!(result.rivals.len(), 4);
+        assert_eq!(result.rivals[3].1.text, "🌙🌙🌙🌙");
+        assert!(d.render(&records[..records.len() - 1], 2).is_err());
+        records[0] = (5 << 16) | 2;
+        assert!(d.render(&records, 2).is_err());
     }
 
     #[test]

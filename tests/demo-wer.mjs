@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -7,6 +8,13 @@ import {chromium,firefox,webkit} from 'playwright';
 import {examples} from '../web/examples.js';
 import {serve} from '../scripts/serve.mjs';
 import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload} from './pinned.mjs';
+
+// Observed in the independent beam-5 trial on both one-hour recordings.
+// These checks live outside the page and never enter the recognition input.
+const expected={
+  ru:{words:7603,initial:353,improved:327},
+  en:{words:9315,initial:415,improved:400}
+};
 
 const published=process.argv.includes('--public'),standalone=process.argv.includes('--standalone');
 const {server,url}=published?{url:'https://pfrankov.github.io/tinyasr-gpu/'}:
@@ -71,6 +79,13 @@ try {
       assert.deepEqual(await stored(),saved);
       assert.doesNotMatch(text.join(' '),/АлекСандр|WonderFul/);
       const [edits,words]=score(example.reference,text.join(' '));
+      if (stage==='initial' || stage==='improved') {
+        const sha256=createHash('sha256').update(text.join(' ')).digest('hex');
+        const backend=await el('engine').innerText();
+        console.log(JSON.stringify({language,stage,backend,edits,words,sha256}));
+        assert.deepEqual([edits,words],[expected[language][stage],expected[language].words],
+          language+' '+stage+' demo score');
+      }
       if (language==='ru' && (stage==='initial' || stage==='improved')) {
         assert.ok(edits/words<0.06,`Russian demo WER too high at ${stage}: ${edits}/${words}`);
         assert.ok(await el('manageSpeakers').isHidden());
@@ -149,11 +164,13 @@ try {
     await el('browse').waitFor();
     // The same audio in a fresh profile must use the same ranking, automatic
     // spelling and missing-speech protection without any reference input.
-    if (!published && !standalone && !process.env.CPU && kind===chromium) {
+    if (!standalone && !process.env.CPU && kind===chromium) {
       const upload=await browser.newPage({locale:language});
       try {
-        await stubAppModels(upload,spec(language));
-        await stubSearch(upload,language);
+        if (!published) {
+          await stubAppModels(upload,spec(language));
+          await stubSearch(upload,language);
+        }
         const references=[];
         upload.on('request',r=>{if(r.url().includes('.wer.json')) references.push(r.url())});
         await upload.goto(url);

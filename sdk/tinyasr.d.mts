@@ -109,8 +109,9 @@ export interface TranscriptionOptions extends RequestOptions {
   /** Confirmed whole words or phrases to substitute once per match. */
   replacements?: readonly {from:string; to:string}[];
   /** Width 1 (default) checks close token alternatives where a word table is available.
-   * Width 4 also lifts quiet file windows and compares complete paths. */
-  beam?: 1 | 4;
+   * Widths 4 and 5 lift quiet speech and compare complete paths. Improve uses 5
+   * with early pruning for duration-based models. */
+  beam?: 1 | 4 | 5;
   /** Return the decoder output without word ranking, previous-window hints or
    * external spellings. Cannot be combined with nonempty dictionary, vocabulary or replacements. */
   acousticOnly?: boolean;
@@ -129,8 +130,8 @@ export function modelFor(language:string): Model;
 export function rankModelFor(language:string): Readonly<Pick<Model,'name'|'url'|'size'|'sha256'>> | undefined;
 /** Checks the speech checkpoint and the selected language's word table, if any. */
 export function modelState(language:string): Promise<'saved'|'session'|'missing'>;
-/** Both widths use the same offline assets. */
-export function prepareModel(language:string, options?:RequestOptions<ModelProgress> & {beam?:1|4}): Promise<Model>;
+/** All widths use the same offline assets. */
+export function prepareModel(language:string, options?:RequestOptions<ModelProgress> & {beam?:1|4|5}): Promise<Model>;
 export function forgetModel(language:string): Promise<void>;
 /** Append-only mono 16 kHz source. Pass it to transcribe() before writing. */
 export class LiveAudio {

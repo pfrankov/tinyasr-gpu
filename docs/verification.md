@@ -1,6 +1,6 @@
 # Benchmark results and verification
 
-[Russian ASR comparison](#russian-asr-comparison) · [Current one-hour demo scores](#one-hour-demo-wer) · [Run both beam widths](benchmarks.md#measure-demo-wer)
+[Russian ASR comparison](#russian-asr-comparison) · [Current one-hour demo scores](#one-hour-demo-wer) · [Compare the beam widths](benchmarks.md#measure-demo-wer)
 
 [First-pass ranking and archived demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
 
@@ -8,7 +8,7 @@
 
 [CUDA streaming, slow input and long-recording accuracy](optimization/) includes the 0.3.2 comparison and [reproduction steps](optimization/reproduce.md).
 
-[Personal dictionary, automatic corrections and beam 4](recognition.md) covers both browser decoders, Russian word error rates, [review selection on full recordings and human-referenced clips](recognition.md#word-review-results) and the cost of word review on one-hour files.
+[Personal dictionary, automatic corrections and Improve](recognition.md) covers both browser decoders, Russian word error rates, [review selection on full recordings and human-referenced clips](recognition.md#word-review-results) and the cost of word review on one-hour files.
 
 [Microphone CPU and GPU measurements](#live-efficiency) cover continuous speech, quiet input, pauses and background recording. [Earlier word latency results](#word-latency) describe the introduction of 128 ms previews.
 
@@ -43,12 +43,14 @@ December 20, 2026 · MacBook Pro M4 Pro · Chrome 159.0.8154.110 · WebGPU. [Rep
 
 The page learns from the recording as it runs, starting with an empty temporary dictionary each time. It ranks alternatives and checks spellings using the same logic as an upload. The book is only used by the separate WER worker.
 
-| Recording | Reference words | First pass | Improve | Previous first pass | Previous Improve |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | 334 · 4.39% | 366 · 4.81% | 341 · 4.49% |
-| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | 409 · 4.39% | 423 · 4.54% | 413 · 4.43% |
+| Recording | Reference words | First pass | Improve · beam 5 | Previous Improve · beam 4 |
+| --- | ---: | ---: | ---: | ---: |
+| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | 327 · 4.30% | 334 · 4.39% |
+| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | 400 · 4.29% | 409 · 4.39% |
 
-The previous page disabled ranking and automatic spelling corrections. On the same audio, the current **SDK** returned 353 and 339 errors in Russian and 416 and 410 in English at beam widths one and four. The **page** counts the text the reader sees, including automatic corrections and the missing-speech check during **Improve**. A separate [acoustic-only comparison](#russian-asr-comparison) keeps the original settings. For the archived Russian *White Nights* sample that mode gave 1,652 errors at beam one and 1,615 at beam four on 8,541 words, with 1,563 after missing-speech protection.
+The first pass stayed identical. [Improve](recognition.md#improve-a-recording) now keeps up to five paths and prunes weak continuations early on the two demo models. The prior four-path comparison used the same ranker and dictionary settings. The earlier unranked page had 366 and 341 errors in Russian, and 423 and 413 in English.
+
+On the same audio, the **SDK** returned 353, 339 and 332 errors in Russian and 416, 410 and 401 in English at beam widths one, four and five. The **page** counts the text the reader sees, including automatic corrections and the missing-speech check during **Improve**. A separate [acoustic-only comparison](#russian-asr-comparison) keeps the original settings. For the archived Russian *White Nights* sample that mode gave 1,652 errors at beam one and 1,615 at beam four on 8,541 words, with 1,563 after missing-speech protection.
 
 We selected the new Russian hour for clarity and low WER after compression. The difference measures how the choice of recording affects this demo. Use the [held-out test sets](ranking/first-pass.md#accuracy) to assess model changes. Earlier timing, ranking and microphone reports used the original Russian *White Nights* wherever they refer to the Russian example.
 

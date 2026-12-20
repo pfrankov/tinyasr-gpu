@@ -66,11 +66,11 @@ The browser divides the minimum number of word insertions, deletions and substit
 
 [Ranking results](ranking/) · [Earlier second pass](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
 
-Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The decoder compares up to four hypotheses per step (beam 4). Personal files and microphone recordings use the current dictionary. Both passes use the same speech model and language data.
+Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The decoder keeps up to five paths per step (beam 5). In token-and-duration models it merges histories at the same frame, keeps the five best and drops paths more than 4 log-score units behind the leader. RNN-T models use global path and token ranking without this cutoff. Personal files and microphone recordings use the current dictionary. Both passes use the same speech model and language data.
 
 Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
 
-For each window the decoder returns its winning text and up to three other spoken readings from the same search. Only comparisons with one differing word qualify for reranking. The app keeps the text and timing of a complete reading. It never substitutes a word from the frequency table. A weak alternative cannot create speech in a window the decoder classified as silence.
+For each window, **Improve** returns its winning text and up to four other spoken readings from the same search. The SDK also accepts `beam: 4` for a four-path pass without early pruning. Only comparisons with one differing word qualify for reranking. The app keeps the text and timing of a complete reading. It never substitutes a word from the frequency table. A weak alternative cannot create speech in a window the decoder classified as silence.
 
 The temporary dictionary collects strong readings of words of at least five characters. A repeated word or a name inside a sentence can help resolve a close decision. The ranker also looks for a matching neighbouring word in recent windows. It tracks at most 1,024 words and 512 pairs, considers at most eight previous windows for pairs and ignores future windows. It learns from acoustic output before automatic rewriting. Cancelling, completing or replacing the pass discards this state, including when the next file reuses the worker.
 
@@ -134,7 +134,7 @@ function spellings(segment, index, signal) {
 
 // Call this only when the user asks for another pass.
 async function improve(signal) {
-  const second = await asr.transcribe(file, { ...settings, beam: 4, signal });
+  const second = await asr.transcribe(file, { ...settings, beam: 5, signal });
   return selectRefinedSegments(first.segments, second.segments);
 }
 

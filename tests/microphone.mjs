@@ -166,7 +166,7 @@ try {
   if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   assert.deepEqual(errors,[]);
   assert.equal(weights.length,retry?2:1);
-  console.log(browser.version(),await el('engine').textContent(),duration,'mic → WAV, upload parity, playback, search, TXT and beam 4 passed');
+  console.log(browser.version(),await el('engine').textContent(),duration,'mic → WAV, upload parity, playback, search, TXT and beam 5 passed');
 } finally {
   await browser.close();
   site.server?.close();

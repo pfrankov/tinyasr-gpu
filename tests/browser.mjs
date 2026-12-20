@@ -91,7 +91,7 @@ async function repeated(page, backend, count, warm = false, beam = 1) {
       view.setUint32(4,36+size,true);
       view.setUint32(40,size,true);
       const file = new Blob([header,...Array(count).fill(wave.subarray(44))],{type:'audio/wav'});
-      const request=beam===4 ? {beam,wordScores:true,dictionary:['Марина Лосева'],
+      const request=beam!==1 ? {beam,wordScores:true,dictionary:['Марина Лосева'],
         replacements:[{from:'полчаса',to:'тридцать минут'}]} : {};
       const result = await model.transcribe(file,request);
       if (backend==='auto' && count===25) result.repeat = await model.transcribe(file,request);
@@ -155,7 +155,7 @@ async function lossTest(inBatch=false, warm=false, beam=1) {
     const pipeline=GPUComputePassEncoder.prototype.setPipeline;
     let searching=false;
     GPUComputePassEncoder.prototype.setPipeline=function(p) {
-      if (p.label==='${beam===4?'refine':'search'}') searching=true;
+      if (p.label==='${beam!==1?'refine':'search'}') searching=true;
       return pipeline.call(this,p);
     };
     const submit = GPUQueue.prototype.submit;
@@ -190,7 +190,7 @@ async function lossTest(inBatch=false, warm=false, beam=1) {
     const withoutBackend = ({ start, end, text }) => ({ start, end, text });
     assert.deepEqual(result.segments.map(withoutBackend),uninterrupted.segments.map(withoutBackend));
     const words = text => text.toLowerCase().match(/\p{L}+/gu);
-    const expected=beam===4?EXPECTED.replace('полчаса','тридцать минут'):EXPECTED;
+    const expected=beam!==1?EXPECTED.replace('полчаса','тридцать минут'):EXPECTED;
     assert.deepEqual(words(result.text),Array(count).fill(words(expected)).flat());
     if (inBatch) {
       assert.equal(result.cpuWorkers,2);
@@ -315,6 +315,7 @@ try {
     await lossTest(true);
     await lossTest(true,true);
     await lossTest(true,true,4);
+    await lossTest(true,true,5);
   }
   await invalidAndCancel();
   await partialExport();
