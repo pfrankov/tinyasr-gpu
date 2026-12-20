@@ -1,6 +1,6 @@
 # Benchmark results and verification
 
-[Current one-hour demo scores](#one-hour-demo-wer) · [Run both beam widths](benchmarks.md#measure-demo-wer)
+[Russian ASR comparison](#russian-asr-comparison) · [Current one-hour demo scores](#one-hour-demo-wer) · [Run both beam widths](benchmarks.md#measure-demo-wer)
 
 [First-pass ranking and archived demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
 
@@ -52,6 +52,25 @@ All three rows use the same speech weights and decoder. Each first pass and seco
 We selected the new Russian hour for clarity and low WER after compression. The difference measures how the choice of recording affects this demo. Use the [held-out test sets](ranking/first-pass.md#accuracy) to assess model changes. Earlier timing, ranking and microphone reports used the original Russian *White Nights* wherever they refer to the Russian example.
 
 The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
+
+## Russian ASR comparison
+
+December 20, 2026 · Apple M4 Pro · [Results by model](../README.md#russian-word-error-rate) · [All 48 measurements](russian-wer.csv)
+
+All 12 configurations received the same 16 kHz mono audio. We reset context between clips and supplied no external vocabulary or text prompts. TinyASR used [`acousticOnly: true`](recognition.md#demo-word-error-rate) in Chrome 159 with WebGPU. The [first-pass ranking study](ranking/first-pass.md#accuracy) separately measures the effects of ranking on personal files.
+
+- **FLEURS** covers the full [Russian test split](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru). We aligned each of the 775 clips independently and divided the total word edits by 15,105 reference words. The clips contain 344 distinct sentences.
+- **One-hour demo** uses the [Russian recording](../NOTICE.md#one-hour-recordings) decoded to PCM16. All engines used the same 275 consecutive intervals from TinyASR. We joined their outputs and scored the whole hour against 7,603 reference words. Different segmentation can change the results.
+
+The [scorer](../native/tinyasr_cuda/score.py) applies Unicode NFKC, lowercases text, folds ё into е and splits on punctuation. It preserves digits. On the 155 FLEURS clips with digits in the reference, full-context GigaAM raw scored 18.57% and E2E scored 6.38%. On the other 620 clips, raw scored 2.33% and E2E scored 2.71%. The CSV identifies these groups as `digits` and `no_digits`. Both datasets contain read speech.
+
+### Models and decoding
+
+- [GigaAM v4 RNN-T INT8](https://huggingface.co/istupakov/gigaam-v4-onnx/tree/ca06ac6f19de8e321a12e6a7804fc0975a04d293) used the full context of each clip with onnx-asr 0.13.0 and ONNX Runtime 1.32.0 on CPU. The [streaming export](https://github.com/salute-developers/GigaAM/tree/e9bbf2e773eedd217c6f0d3b89b9728c41332b7d) used FP32, 320 ms of lookahead and ONNX Runtime 1.23.2. Raw emits unformatted words. E2E also predicts casing, punctuation and number formatting.
+- [Parakeet TDT v3](https://huggingface.co/ggml-org/parakeet-GGUF/tree/35156454d1a39de06863303dd209fd2bed6ee079) and [Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1) used [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/1da4dc82fa7996d4edda05890dca65aeceaafd6d) on Metal with greedy decoding. Whisper used Russian, temperature zero and one candidate. Parakeet and GigaAM handled language selection internally.
+- [Nemotron 3.5 ASR](https://k2-fsa.github.io/sherpa/onnx/nemo/nemotron-streaming.html) used the 560 ms INT8 export with sherpa-onnx 2.0.4 on CPU, Russian and greedy decoding.
+
+Both `ggml-large-v3-turbo-q5_0.bin` files contain 574,041,195 bytes. Their SHA-256 digests start with [`39422170` for ggerganov](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin) and [`f3d8dc1f` for WhisperServer 3.1.0](https://github.com/pfrankov/whisper-server/blob/10199e5449aa511fd79adfb1870f13f7652d9d95/CLI/FileModel.swift#L165-L183). With the same decoder settings, the first file produced 698 FLEURS errors and the second produced 1,366. These figures apply to those specific files.
 
 ## Upstream TinyASR benchmarks
 

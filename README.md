@@ -2,7 +2,7 @@
 
 Turn audio and video into text on your device. Use the browser app, JavaScript SDK, or command-line tool. Your files and transcripts are not uploaded.
 
-**[Try the browser app](https://pfrankov.github.io/tinyasr-gpu/)** · [Speed](#benchmarks) · [Build and use](#quick-start)
+**[Try the browser app](https://pfrankov.github.io/tinyasr-gpu/)** · [Speed](#benchmarks) · [Russian WER](#russian-word-error-rate) · [Build and use](#quick-start)
 
 https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
@@ -44,6 +44,8 @@ The browser needs a secure context such as GitHub Pages over HTTPS or localhost.
 
 ## Benchmarks
 
+### Transcription speed
+
 Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 
 | Test machine | CPU (Chrome WASM) | Native GPU | WebGPU (Chrome) |
@@ -57,6 +59,33 @@ Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 For continuous speech, the RTX 4090 processed one preloaded stream at **110×** with TinyASR CUDA 0.3.2, up from 94.6×. See the [streaming comparison, slow file tests and long-recording accuracy](docs/optimization/).
 
 [File selection to full transcript](docs/startup.md) · [Browser speed, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
+
+### Russian word error rate
+
+**Lower is better.** We tested every model on the [Russian FLEURS test set](https://huggingface.co/datasets/google/fleurs) (775 clips, 15,105 words) and the [one-hour Russian demo](NOTICE.md#one-hour-recordings) (7,603 words). All runs used the same scoring rules without external dictionaries or text prompts. FLEURS covers multiple speakers. We chose the demo for its clear narration by one reader.
+
+| Model | Configuration | FLEURS | One-hour demo |
+| --- | --- | ---: | ---: |
+| TinyASR | First pass · beam 1 | 6.16% | 4.81% |
+| TinyASR | Beam 4 alone | 5.92% | 4.55% |
+| TinyASR | **Improve** | 5.92% | 4.49% |
+| GigaAM v4 RNN-T | Full context · E2E · INT8 | **3.53%** | 2.03% |
+| GigaAM v4 RNN-T | Full context · raw · INT8 | 5.94% | **1.84%** |
+| GigaAM v4 RNN-T | Streaming 320 ms · E2E · FP32 | 4.99% | 3.30% |
+| GigaAM v4 RNN-T | Streaming 320 ms · raw · FP32 | 7.28% | 2.88% |
+| Whisper large-v3-turbo | Q5_0 · ggerganov | 4.62% | 4.08% |
+| Whisper large-v3-turbo | Q5_0 · WhisperServer 3.1.0 | 9.04% | 7.56% |
+| Whisper tiny | Q5_1 | 37.74% | 37.77% |
+| Parakeet TDT v3 | 0.6B · Q4_0 | 6.22% | 5.41% |
+| Nemotron 3.5 ASR | 0.6B · streaming 560 ms · INT8 | 13.19% | 9.97% |
+
+**Improve** runs beam 4 and keeps first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
+
+**GigaAM v4 E2E** had the lowest WER on FLEURS. Its INT8 model files total 252.6 MB, compared with 38.3 MB for the unpacked TinyASR model. Number formatting matters here. The scorer counts `3` and `три` as different words.
+
+The two **Whisper large-v3-turbo** files have the same name and size but different weights. We ran both in the same version of whisper.cpp with identical settings.
+
+[Test setup and model sources](docs/verification.md#russian-asr-comparison) · [Error counts and transcript hashes (CSV)](docs/russian-wer.csv)
 
 ## Quick start
 
