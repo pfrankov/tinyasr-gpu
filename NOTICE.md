@@ -84,21 +84,22 @@ files directly. It does not load executable code from model repositories.
 
 ## One-hour recordings
 
-Both samples are from *White Nights* (1848) by Fyodor Dostoevsky. LibriVox
+LibriVox
 [releases its recordings into the public domain in the US](https://librivox.org/pages/public-domain/)
 and notes that their status can vary elsewhere.
 
-- `web/example.opus` uses [the Russian original](https://librivox.org/557)
-  read by Valery Yakovlev. We kept 00:00:28.920–01:00:28.920 from
-  [the LibriVox M4B](https://archive.org/download/white_nights_librivox/BelyeNochi_librivox.m4b).
-- `web/example-en.opus` uses [the English translation by Constance Garnett](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/).
+- `web/example.opus` is a continuous hour from Ivan Goncharov’s
+  [*Обыкновенная история*](https://librivox.org/obyknovennaya-istorya-by-ivan-goncharov/)
+  read in Russian by tovarisch. The cut spans 00:00:09.300–01:00:09.300 of
+  [Part Two, Chapter IV](https://archive.org/download/obyknovennayaistorya_1912_librivox/obyknovennayaistoriya_10_goncharov_128kb.mp3).
+- `web/example-en.opus` uses Fyodor Dostoevsky’s *White Nights* in [the English translation by Constance Garnett](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/).
   We joined 00:00:39.000–00:28:55.800 of [First Night](https://archive.org/download/white_nights_1012_librivox/whitenights_01_dostoyevsky.mp3)
   read by Jennifer Anne Shivel and 00:00:28.800–00:32:12.000 of [Second Night](https://archive.org/download/white_nights_1012_librivox/whitenights_02_dostoyevsky.mp3)
   read by Bill Boerst. The cuts omit the introductions and credits.
 
 Each clip contains 57,600,000 mono PCM16 samples at 16 kHz before Opus
-encoding (voice, 6 kbit/s VBR, 60 ms packets). The English file uses three-second
-Ogg pages. The website fetches only the selected clip on request. The standalone
+encoding (voice, VBR, 60 ms packets, three-second Ogg pages). The target bit rate
+is 5.6 kbit/s for Russian and 6 kbit/s for English. The website fetches only the selected clip on request. The standalone
 HTML embeds both clips. The player derives its waveform from 100 ms blocks of
 decoded audio. The SDK contains neither recording.
 
@@ -106,7 +107,7 @@ To reproduce the clips and verify SHA-256 of the sources and outputs, use
 FFmpeg 9.0.2, libopus 1.6.1 and Python 3.12.
 
 ```sh
-python3 scripts/verify_demo.py BelyeNochi_librivox.m4b
+python3 scripts/verify_demo.py --language ru obyknovennayaistoriya_10_goncharov_128kb.mp3
 python3 scripts/verify_demo.py --language en whitenights_01_dostoyevsky.mp3 whitenights_02_dostoyevsky.mp3
 ```
 
@@ -116,30 +117,36 @@ The files `web/example.wer.json` and `web/example-en.wer.json` contain a vocabul
 and word indices for the public-domain prose read in each clip. The references
 use the following editions.
 
-- Russian original by Fyodor Dostoevsky, collected works in 15 volumes,
-  volume 2, Nauka, Leningrad, 1988. Source texts from Alexey Komarov's
-  Internet Library, [first night](https://ilibrary.ru/text/29/p.1/index.html)
-  and [second night](https://ilibrary.ru/text/29/p.2/index.html).
+- Ivan Goncharov, *Обыкновенная история*, [Part Two, Chapter IV](https://ilibrary.ru/text/5381/p.10/index.html)
+  from Alexey Komarov’s Internet Library. The excerpt starts after the introduction
+  and ends at the sentence ending in «отца Лизы». The reader expands «и т. п.»
+  at 25:11. The reference spells out the phrase and retains the book’s proper names.
 - English translation by Constance Garnett, *White Nights and Other Stories*,
   [electronic edition 36034](https://www.gutenberg.org/ebooks/36034).
   The reference excludes the ebook header, footer and editorial material.
 
 The [reference builder](https://github.com/pfrankov/tinyasr-gpu/blob/main/scripts/demo_references.py)
-uses the same normalization as the corpus scorer. It removes footnotes, keeps
-the words between the audio cuts and accounts for audible headings, the
-Russian reader's credits and a skipped clause. It uses no recognition output.
+uses the same normalization as the corpus scorer. It removes footnotes and
+keeps the words between the audio cuts. Only the WER worker reads these
+sequences. They supply no terms to the speech decoder or personal dictionary.
 To verify the exact source snapshots and generated files from the repository root,
 run these commands with Python 3.12 or later.
 
 ```sh
 mkdir -p .cache/demo
-curl -fsSL https://ilibrary.ru/text/29/p.1/index.html -o .cache/demo/ru1.html
-curl -fsSL https://ilibrary.ru/text/29/p.2/index.html -o .cache/demo/ru2.html
+curl -fsSL https://ilibrary.ru/text/5381/p.10/index.html -o .cache/demo/ru.html
 curl -fsSL https://www.gutenberg.org/cache/epub/36034/pg36034.txt -o .cache/demo/en.txt
 python3 -B scripts/demo_references.py .cache/demo --check
 ```
 
-## Test fixture
+## Test fixtures
+
+`tests/fixtures/white-nights-ru.opus` preserves the [Russian reading of *White Nights*](https://librivox.org/557)
+by Valery Yakovlev. It contains 00:00:28.920–01:00:28.920 of the
+[LibriVox M4B](https://archive.org/download/white_nights_librivox/BelyeNochi_librivox.m4b).
+This file keeps the existing pronunciation, word review and latency checks
+reproducible. It is excluded from the website, standalone HTML and SDK.
+See the [original cuts and reference sources](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/NOTICE.md#one-hour-recordings).
 
 `tests/fixtures/ru.wav` is from [Google FLEURS, Russian development set](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru),
 [Conneau et al., 2022](https://arxiv.org/abs/2205.12446), licensed under

@@ -116,6 +116,8 @@ export const strings = {
   spelling: pick('Your spelling','Ваш вариант'),
   learnHint: pick('Your correction is saved to the dictionary for this recording language.',
     'Исправленное слово сохранится в словаре для языка записи.'),
+  demoEditHint: pick('Your correction applies only to this sample. Your dictionary stays unchanged.',
+    'Правка останется только в этом примере. Словарь не изменится.'),
   keepWord: pick('Keep original','Оставить'),
   correct: pick('Correct','Исправить'),
   improve: pick('Improve','Улучшить'),
@@ -125,12 +127,14 @@ export const strings = {
     numbers.format(errors)+' '+({one:'ошибка',few:'ошибки',many:'ошибок'})[forms.select(errors)]+' ÷ '+
     numbers.format(count)+' '+words[forms.select(count)]+' в эталоне = '+rate),
   werComparison: rate=>pick('Before improvement · ','До улучшения · ')+rate,
-  werInfo: pick('Lower is better. We compare the displayed transcript with the book excerpt, counting added, missing and substituted words. Case and punctuation are ignored. Differences in the reading or edition can also count as errors.',
-    'Чем меньше, тем лучше. Сравниваем текущую расшифровку с отрывком книги и считаем лишние, пропущенные и заменённые слова. Регистр и пунктуацию не учитываем. Расхождения с чтецом или изданием тоже могут попасть в ошибки.'),
+  werInfo: pick('Lower is better. The sample runs without dictionary hints or automatic corrections. We compare the displayed text with the book and count added, missing and substituted words. Case and punctuation are ignored. Differences in the reading or edition can count as errors.',
+    'Чем меньше, тем лучше. Пример распознаётся без словарных подсказок и автозамен. Сравниваем текст на экране с отрывком книги и считаем лишние, пропущенные и заменённые слова. Регистр и пунктуацию не учитываем. Расхождения с чтецом или изданием тоже могут попасть в ошибки.'),
   werUnavailable: pick('Could not verify the reference for this demo. Your transcript is available.',
     'Не удалось проверить эталон этого примера. Расшифровка доступна.'),
   improveHint: pick('Transcribe the recording again using earlier phrases to choose between readings. Your edits stay in place.',
     'Заново распознать запись с учётом слов и фраз из предыдущих реплик. Ваши правки сохранятся.'),
+  demoImproveHint: pick('Transcribe the sample again with a wider search and no dictionary hints. Your edits stay in place.',
+    'Повторно распознать пример с расширенным поиском без словарных подсказок. Ваши правки сохранятся.'),
   improving: pick('Improving','Улучшаем'),
   previousTranscript: pick('Showing the previous transcript','Показана предыдущая версия текста'),
   improved: pick('Improved','Улучшено'),
@@ -265,8 +269,8 @@ export const strings = {
   credits: {
     en: pick('One hour in English from Fyodor Dostoevsky’s novella, translated by Constance Garnett. Read by Jennifer Anne Shivel and Bill Boerst for LibriVox.',
       'Час из повести Ф. М. Достоевского на английском в переводе Констанс Гарнетт. Читают Jennifer Anne Shivel и Bill Boerst, LibriVox.'),
-    ru: pick('One hour in Russian from Fyodor Dostoevsky’s novella. Read by Valery Yakovlev for LibriVox, starting at 00:00:28.92.',
-      'Час из повести Ф. М. Достоевского на русском. Читает Валерий Яковлев, LibriVox. Фрагмент с 00:00:28,92, моно Opus.')
+    ru: pick('One hour in Russian from Part Two, Chapter IV of Ivan Goncharov’s novel. Read by tovarisch for LibriVox.',
+      'Час из романа И. А. Гончарова. Часть вторая, глава IV. Читает tovarisch, LibriVox.')
   },
   wait: pick('Please wait', 'Дождитесь завершения'),
   canStop: pick('You can stop the current task.', 'Текущую операцию можно остановить.'),

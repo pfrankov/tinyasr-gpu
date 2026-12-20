@@ -105,14 +105,14 @@ function recognizer() {
   return engine ??= new Transcriber({ backend:backend.value, language:language.value });
 }
 
-function warmSpeech() {
+function warmSpeech(acousticOnly=false) {
   if (current || preparing || engine || microphone) return;
   const candidate = recognizer();
   releaseWhenIdle();
   const release = () => {
     if (engine === candidate && !current && !microphone) resetEngine();
   };
-  candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
+  candidate.warmup({diarization:true,acousticOnly}).then(loaded => { if (!loaded) release(); }, release);
 }
 
 function cancelPreload() {
@@ -539,6 +539,8 @@ function previewReplacement(file) {
 
 async function recognize(file, signal, {finish:finishLive, previous}) {
   let restore, recognized, voiceProgress, playback, beforeLabels;
+  // An uploaded file with the same name or bytes is still a user recording.
+  const demo = !file || previous?.demo === true;
   const pass = {previous, words:0, phase:previous ? strings.improving : strings.transcribing};
   if (previous) {
     quality.suspend();
@@ -587,7 +589,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
         if (data.type === 'transcribed') {
           recognized = data;
           finishText(data);
-          if (pass.words) quality.ready(file,segments,data,playback);
+          if (pass.words) quality.ready(file,segments,data,playback,demo);
           voiceStatus(voiceProgress, data.duration);
           return;
         }
@@ -597,7 +599,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
     // Run the whole file again. The player and speaker timeline already
     // describe this exact recording and can keep their current state.
     const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
-      signal, ...quality.options(), beam:previous ? 4 : 1, diarization:!previous,
+      signal, ...quality.options(demo), beam:previous ? 4 : 1, diarization:!previous,
       ...(previous ? {onProgress:callbacks.onProgress} : callbacks)
     }));
     if (previous) {
@@ -644,7 +646,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
       $('notice').textContent = message(error);
     }
     if (segments.length) $('statistics').textContent = strings.partial(clock(segments.at(-1).end));
-    if (pass.words) quality.ready(null,segments,undefined,playback);
+    if (pass.words) quality.ready(null,segments,undefined,playback,demo);
   } finally {
     const restoreFocus = previous && document.activeElement === $('stop');
     if (previous) {
@@ -727,8 +729,8 @@ audio.onchange = () => {
   if (file) transcribe(file);
 };
 $('example').onclick = () => transcribe();
-$('example').addEventListener('pointerenter', warmSpeech);
-$('example').addEventListener('focus', warmSpeech);
+$('example').addEventListener('pointerenter', () => warmSpeech(true));
+$('example').addEventListener('focus', () => warmSpeech(true));
 let entered = 0;
 function endDrag() {
   entered = 0;

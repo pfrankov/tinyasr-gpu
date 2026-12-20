@@ -207,21 +207,31 @@ export function initQuality({replace,refine,alternatives,score}) {
   compare.id='listenSource';
   let after=0;
   for (const b of document.querySelectorAll('.editor [data-dismiss]')) b.onclick=()=>b.closest('dialog').close();
-  function options() {
+  function options(demo=false) {
+    if (demo) return {wordScores:true,acousticOnly:true};
     let plan;
     try { plan=store().get(language()); }
     catch { plan={}; }
     return {...plan,wordScores:true};
   }
-  function completeWords(parts,file) {
-    const code=language();
-    let history;
-    try { history=store().history(code); }
+  function observations(demo) {
+    if (demo) return;
+    try { return store().history(language()); }
     catch { /* In-file matches also work with site storage blocked. */ }
+  }
+  function completeWords(parts,file,demo) {
+    const code=language();
+    const history=observations(demo);
     const {suggestions,learned,strong,checks,mentions}=suggestWords(parts,{
-      ...options(),language:code,knownWords:history?.enabled?history.words:[],
+      ...options(demo),language:code,knownWords:history?.enabled?history.words:[],
       strong:history?.enabled?history.strong:[]
     });
+    // The sample can still offer corrections for review. Only the user
+    // may change the measured words after the decoder has finished.
+    if (demo) for (const [word,hint] of suggestions) if (hint.automatic) {
+      delete hint.automatic;
+      checks.add(word);
+    }
     if (file && history?.enabled && learned.length) {
       try {
         store().observe(code,learned,strong,file.size);
@@ -255,7 +265,7 @@ export function initQuality({replace,refine,alternatives,score}) {
     improve.dataset.mode=original?'undo':'improve';
     improve.querySelector('span').textContent=original?strings.undoImprovement:strings.improve;
     improve.setAttribute('aria-label',original?strings.undoImprovement:strings.improve);
-    improve.title=original?strings.undoImprovement:strings.improveHint;
+    improve.title=original?strings.undoImprovement:recording.demo?strings.demoImproveHint:strings.improveHint;
   }
   function showListening(button,playing) {
     button.toggleAttribute('data-playing',playing);
@@ -358,13 +368,10 @@ export function initQuality({replace,refine,alternatives,score}) {
   }
   async function offerChoices(request) {
     const {part,index,count}=request;
-    let knownWords=[];
-    try {
-      const h=store().history(language());
-      if (h.enabled) knownWords=h.words;
-    } catch { /* A recording can still supply its own spellings. */ }
+    const history=observations(recording.demo);
     const list=localChoices(part,index,count,{
-      ...options(),language:language(),knownWords,mentions:recording.mentions,parts:recording.parts
+      ...options(recording.demo),language:language(),knownWords:history?.enabled?history.words:[],
+      mentions:recording.mentions,parts:recording.parts
     });
     for (const choice of list) addChoice(choice);
     selected();
@@ -443,6 +450,7 @@ export function initQuality({replace,refine,alternatives,score}) {
     player.pause();
     const touch=matchMedia('(pointer:coarse)').matches;
     value.autofocus=!touch;
+    $('learnHint').textContent=recording.demo?strings.demoEditHint:strings.learnHint;
     wordDialog.showModal();
     $('wordFields').scrollTop=0;
     if (!touch) value.select();
@@ -471,12 +479,14 @@ export function initQuality({replace,refine,alternatives,score}) {
         revised={...part,words};
       } else {
         revised=correctWords(part,index,count,correction,splitting,source);
-        try {
-          plan=store().learn(language(),source,correction);
-          refresh();
-        } catch (error) {
-          $('notice').textContent=strings.unsavedWord+errorMessage(error);
-          $('notice').hidden=false;
+        if (!recording.demo) {
+          try {
+            plan=store().learn(language(),source,correction);
+            refresh();
+          } catch (error) {
+            $('notice').textContent=strings.unsavedWord+errorMessage(error);
+            $('notice').hidden=false;
+          }
         }
       }
       after=end;
@@ -511,7 +521,7 @@ export function initQuality({replace,refine,alternatives,score}) {
       return s===old ? old : identifyWindow(keepCorrections(old,s,splitting),i);
     });
     if (!parts.some(p=>p.text)) throw Error('No improved speech');
-    recording={...next,audio:recording.audio,...completeWords(parts)};
+    recording={...next,audio:recording.audio,demo:recording.demo,...completeWords(parts,null,recording.demo)};
     after=0;
     replace(recording);
   }
@@ -525,10 +535,10 @@ export function initQuality({replace,refine,alternatives,score}) {
       render();
     } else refine(recording);
   };
-  function ready(file,parts,stats,audio=file) {
+  function ready(file,parts,stats,audio=file,demo=false) {
     locked=true;
     splitting=new Intl.Segmenter(locale(language()),{granularity:'word'});
-    recording={file,audio,stats,...completeWords(parts,file)};
+    recording={file,audio,stats,demo,...completeWords(parts,file,demo)};
     if (recording.parts!==parts) replace({parts:recording.parts});
     original=null;
     after=0;

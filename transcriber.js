@@ -7,7 +7,7 @@ import { isMovie, playbackWave } from './soundtrack.js';
 import { LiveAudio } from './live-audio.js';
 export { LiveAudio };
 import { analyzeVoices } from './diarization.js';
-import { loadFiles, loadModel, loadRanking, modelFor, prepareWeight } from './models.js';
+import { cacheState, loadFiles, loadModel, loadRanking, modelFor, prepareWeight } from './models.js';
 import {rankModelFor} from './rank-models.js';
 export {rankModelFor};
 import { voiceModels } from './voice-models.js';
@@ -39,6 +39,7 @@ export async function prepareModel(language, options = {}) {
 // Cancellation tears down the worker, including in the middle of a CPU pass.
 export class Transcriber {
   #worker;
+  #tableLoaded = false;
   #warming;
   #helpers = [];
   #voiceWorkers = [];
@@ -59,13 +60,22 @@ export class Transcriber {
 
   // A file picker or a drag can leave enough time to verify the saved
   // checkpoint and create the device. Never download weights on intent.
-  async warmup({ diarization = false } = {}) {
+  async warmup({ diarization = false, acousticOnly = false } = {}) {
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
+    if (typeof acousticOnly !== 'boolean') throw new TypeError('Expected a boolean for acousticOnly');
+    const loaded=await this.#prepare(diarization,acousticOnly);
+    // An existing worker (or a concurrent warmup) can be speech-only.
+    // The ordinary path can reuse it once its word table is available.
+    const table=loaded && !acousticOnly && !this.#tableLoaded && rankModelFor(this.#language);
+    return table ? await cacheState(table.sha256)!=='missing' : loaded;
+  }
+
+  async #prepare(diarization,acousticOnly) {
     if (this.#warming) return this.#warming.ready;
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
     if (this.#worker && (!diarization || this.#voiceWorkers.length)) return true;
     const state = this.#warming = { controller:new AbortController() };
-    state.speech = this.#warm(state, diarization);
+    state.speech = this.#warm(state, diarization, acousticOnly);
     state.ready = state.speech.then(async loaded => {
       await state.voice;
       state.controller.signal.throwIfAborted();
@@ -81,13 +91,14 @@ export class Transcriber {
     }
   }
 
-  async #warm(state, diarization) {
+  async #warm(state, diarization, acousticOnly) {
     const {signal} = state.controller;
     const cached={signal,cachedOnly:true};
+    const useTable=!acousticOnly && Boolean(rankModelFor(this.#language));
     const [model,frequency]=this.#worker?[]:await Promise.all([
-      loadModel(this.#language,cached),loadRanking(this.#language,cached)
+      loadModel(this.#language,cached),useTable ? loadRanking(this.#language,cached) : undefined
     ]);
-    if (!this.#worker && (!model || (rankModelFor(this.#language) && !frequency))) return false;
+    if (!this.#worker && (!model || (useTable && !frequency))) return false;
     const runtime = await prepareRuntime(signal);
     // A recording that arrived during the cache read takes priority.
     // It can start the speaker and batched decoder branches on its own.
@@ -135,6 +146,7 @@ export class Transcriber {
       if (signal.aborted) worker.terminate();
       signal.throwIfAborted();
       this.#worker = worker;
+      this.#tableLoaded=Boolean(frequency);
     }
     return true;
   }
@@ -145,7 +157,7 @@ export class Transcriber {
     if (!(file instanceof Blob) || !file.size) throw new TypeError('Expected the playback audio');
     const span=reviewSpan(segment,index,count);
     signal?.throwIfAborted();
-    if (!this.#worker && !await this.warmup()) return [];
+    if (!this.#worker && !await this.warmup({acousticOnly:true})) return [];
     signal?.throwIfAborted();
     if (this.#active || this.#review || !this.#worker) throw Error('Recognizer in use');
     const worker=this.#worker;
@@ -169,7 +181,7 @@ export class Transcriber {
   }
 
   async transcribe(file, { onProgress, onPartial, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
-    dictionary, replacements, vocabulary, beam = 1, wordScores = false } = {}) {
+    dictionary, replacements, vocabulary, beam = 1, wordScores = false, acousticOnly = false } = {}) {
     const live = file instanceof LiveAudio;
     if (!live && (!(file instanceof Blob) || !file.size)) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
@@ -177,6 +189,9 @@ export class Transcriber {
     signal?.throwIfAborted();
     if (beam !== 1 && beam !== 4) throw new RangeError('Expected beam 1 or 4');
     if (typeof wordScores !== 'boolean') throw new TypeError('Expected a boolean for wordScores');
+    if (typeof acousticOnly !== 'boolean') throw new TypeError('Expected a boolean for acousticOnly');
+    if (acousticOnly && (dictionary?.length || replacements?.length || vocabulary?.length))
+      throw new TypeError('acousticOnly excludes dictionary, replacements and vocabulary');
     const start = performance.now();
     const spelling = dictionaryPlan(this.#language, dictionary, replacements, vocabulary);
     if (this.#review) this.close();
@@ -266,6 +281,7 @@ export class Transcriber {
               if (live) onAudio?.(file.wave);
               const { duration, computeMs, elapsedMs, backend, fallback, cpuWorkers } = data;
               const metrics = {duration, computeMs, elapsedMs, backend, fallback, cpuWorkers};
+              if (acousticOnly) metrics.acousticOnly=true;
               const finish = extra => resolve({ text: segments.map(s => s.text).filter(Boolean).join(' '),
                 segments, ...metrics, ...extra, totalMs: performance.now() - start });
               if (voices) {
@@ -283,7 +299,7 @@ export class Transcriber {
         // Only the page owns the Blob. Transfer each requested block to
         // the worker once, even when storage reads overlap.
         const read = pairedReader(file, controller.signal);
-        const useTable=Boolean(rankModelFor(this.#language));
+        const useTable=!acousticOnly && Boolean(rankModelFor(this.#language));
         let table,tableProgress,waitingForTable=false;
         const frequency=()=>table??=loadRanking(this.#language,{
           signal:controller.signal,onProgress(event) {
@@ -303,6 +319,7 @@ export class Transcriber {
               const bytes=await frequency();
               controller.signal.throwIfAborted();
               port.postMessage(bytes,[bytes.buffer]);
+              this.#tableLoaded=true;
               return;
             }
             if (weights) {
@@ -372,7 +389,7 @@ export class Transcriber {
           }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
         }
         worker.postMessage({
-          beam, wordScores, spelling, useTable, live:inputPort, previews:Boolean(onPartial),
+          beam, wordScores, spelling, useTable, acousticOnly, live:inputPort, previews:Boolean(onPartial),
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);
@@ -405,6 +422,7 @@ export class Transcriber {
     this.#helpers.length = 0;
     this.#worker?.terminate();
     this.#worker = null;
+    this.#tableLoaded = false;
     this.#active?.controller.abort();
     this.#active?.reject?.(new DOMException('Распознавание остановлено.', 'AbortError'));
   }
