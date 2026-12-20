@@ -71,13 +71,12 @@ export async function packets(data) {
   };
 }
 
-export async function features({ wasm, input, output, playback, diarization, beam }) {
+export async function features({ wasm, input, output, playback, diarization, beam, recheck }) {
   await init({ module_or_path: wasm });
   const fbank = FeatureExtractor.create(false, beam);
   let voices;
   // The codec can decode the next packet while this worker reads the
-  // previous window for all three consumers. Only features move on to
-  // the recognizer, so the speaker queue can retain the original PCM.
+  // previous window. Only an explicit second pass needs the PCM as well.
   function extract(data) {
     if (data.type === 'open' && diarization) voices = speakerFeed(data.duration);
     if (data.type === 'end') {
@@ -85,16 +84,16 @@ export async function features({ wasm, input, output, playback, diarization, bea
       return voices?.();
     }
     if (data.type !== 'pcm') return output.postMessage(data);
-    const queued = voices?.(data.pcm);
+    const queued = voices?.(recheck ? data.pcm.slice() : data.pcm);
     const part = playback ? playbackPart(data.pcm) : undefined;
     const w = fbank.extract(data.pcm);
     const samples = w.samples,
       levels = w.take_levels(),
       frames = w.into_frames();
-    output.postMessage({ type: 'window', samples, levels, frames, part }, [
-      levels.buffer,
-      frames.buffer
-    ]);
+    const pcm = recheck ? data.pcm : undefined;
+    const transfer = [levels.buffer, frames.buffer];
+    if (pcm) transfer.push(pcm.buffer);
+    output.postMessage({ type: 'window', samples, levels, frames, part, pcm }, transfer);
     return queued;
   }
   // Preserve order and propagate backpressure to the four-window producer.
@@ -109,7 +108,7 @@ export async function features({ wasm, input, output, playback, diarization, bea
 
 // Up to four PCM windows can be in flight. Keep at most one more batch
 // of features ready, independent of file length. Deliver errors in order.
-export function stream({ control, input, waveform }) {
+export function stream({ control, input, waveform }, collectPCM) {
   return new Promise((opened, reject) => {
     const queue = [];
     let samples = 0, total;
@@ -117,9 +116,12 @@ export function stream({ control, input, waveform }) {
       sent = 0,
       wake,
       done = false;
+    // Keep the next refinement batch ready while the GPU runs. A PCM
+    // window is at most 1 MiB. Stay conservative on smaller devices.
+    const ahead = collectPCM ? (navigator.deviceMemory >= 8 ? 48 : 16) : Infinity;
     function prefetch(count) {
       target = Math.max(target, count);
-      const n = Math.min(4 - sent, target - queue.length - sent);
+      const n = Math.min(4 - sent, Math.min(ahead,target) - queue.length - sent);
       if (!done && n > 0) {
         sent += n;
         control.postMessage(n);
@@ -149,7 +151,10 @@ export function stream({ control, input, waveform }) {
       target--;
       const data = queue.shift();
       if (data.type === 'error') throw Error(data.message);
-      if (data.type === 'window') return Features.from_parts(data.samples, data.frames, data.levels);
+      if (data.type === 'window') {
+        collectPCM?.(data.pcm);
+        return Features.from_parts(data.samples, data.frames, data.levels);
+      }
     }
     function free() {
       control.close();
