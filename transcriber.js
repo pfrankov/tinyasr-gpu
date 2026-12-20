@@ -16,10 +16,14 @@ export { suggestWords } from './suggestions.js';
 export { selectRefinedSegments } from './timing.js';
 export { diarize, labelSpeakers, speakerModelState, speakerModelBytes, prepareSpeakerModels, forgetSpeakerModels } from './diarization.js';
 
+function checkBeam(beam) {
+  if (beam!==1 && beam!==4 && beam!==5) throw new RangeError('Expected beam 1, 4 or 5');
+}
+
 export async function prepareModel(language, options = {}) {
   const model = modelFor(language);
   const {beam=1}=options;
-  if (beam!==1 && beam!==4) throw RangeError('Expected beam 1 or 4');
+  checkBeam(beam);
   const ranking=rankModelFor(language);
   const controller = new AbortController();
   const signal = options.signal ? AbortSignal.any([controller.signal,options.signal]) : controller.signal;
@@ -187,7 +191,7 @@ export class Transcriber {
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
     if (this.#active) throw new Error('Дождитесь окончания текущего распознавания.');
     signal?.throwIfAborted();
-    if (beam !== 1 && beam !== 4) throw new RangeError('Expected beam 1 or 4');
+    checkBeam(beam);
     if (typeof wordScores !== 'boolean') throw new TypeError('Expected a boolean for wordScores');
     if (typeof acousticOnly !== 'boolean') throw new TypeError('Expected a boolean for acousticOnly');
     if (acousticOnly && (dictionary?.length || replacements?.length || vocabulary?.length))
