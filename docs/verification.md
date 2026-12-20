@@ -41,17 +41,18 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 December 20, 2026 · MacBook Pro M4 Pro · Chrome 159.0.8154.110 · WebGPU. [Reproduce these checks](benchmarks.md#measure-demo-wer) · [Recordings and independent references](../NOTICE.md#one-hour-recordings)
 
-| Recording | Reference words | Beam 1 | Beam 4 | After missing-speech protection |
-| --- | ---: | ---: | ---: | ---: |
-| [Russian · White Nights, previous sample](../tests/fixtures/white-nights-ru.opus) | 8,541 | 1,652 · 19.34% | 1,615 · 18.91% | 1,563 · 18.30% |
-| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 366 · 4.81% | 346 · 4.55% | 341 · 4.49% |
-| [English · White Nights](../web/example-en.opus) | 9,315 | 423 · 4.54% | 413 · 4.43% | 413 · 4.43% |
+The page learns from the recording as it runs, starting with an empty temporary dictionary each time. It ranks alternatives and checks spellings using the same logic as an upload. The book is only used by the separate WER worker.
 
-All three rows use the same speech weights and decoder. Each first pass and second pass starts without word hints, reranking or automatic corrections. The standalone WASM run received only the model and the audio. A separate scorer then compared each transcript with the published text. Reversing the order of the Russian recordings yielded identical transcript hashes. The final column applies the same missing-speech check as **Improve**. It retained 12, 1 and 0 first-pass windows respectively.
+| Recording | Reference words | First pass | Improve | Previous first pass | Previous Improve |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | 334 · 4.39% | 366 · 4.81% | 341 · 4.49% |
+| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | 409 · 4.39% | 423 · 4.54% | 413 · 4.43% |
+
+The previous page disabled ranking and automatic spelling corrections. On the same audio, the current **SDK** returned 353 and 339 errors in Russian and 416 and 410 in English at beam widths one and four. The **page** counts the text the reader sees, including automatic corrections and the missing-speech check during **Improve**. A separate [acoustic-only comparison](#russian-asr-comparison) keeps the original settings. For the archived Russian *White Nights* sample that mode gave 1,652 errors at beam one and 1,615 at beam four on 8,541 words, with 1,563 after missing-speech protection.
 
 We selected the new Russian hour for clarity and low WER after compression. The difference measures how the choice of recording affects this demo. Use the [held-out test sets](ranking/first-pass.md#accuracy) to assess model changes. Earlier timing, ranking and microphone reports used the original Russian *White Nights* wherever they refer to the Russian example.
 
-The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
+The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Both passes also matched the same Opus file uploaded in a fresh Chrome profile. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
 
 ## Russian ASR comparison
 

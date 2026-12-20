@@ -136,7 +136,7 @@ async function check(locale, language) {
   await el('notice').waitFor();
   assert.match(await el('notice').textContent(),en?/internet connection/:/подключение к интернету/);
   assert.equal(attempts,1);
-  assert.equal(tables,0,'a demo never requests a ranking table');
+  assert.equal(tables,1,'demos request the same language ranker as uploads');
   assert.ok(await el('wer').isHidden());
   assert.deepEqual(local.filter(path=>path.endsWith('.wer.json')),[examples[language].reference]);
   assert.equal(await el('filename').textContent(),en?'White Nights.opus':ruDemo.title+'.opus');

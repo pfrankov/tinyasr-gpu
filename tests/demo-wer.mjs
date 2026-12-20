@@ -104,14 +104,25 @@ try {
         await page.screenshot({path:resolve(process.env.WER_SHOTS,language+'-'+stage+'-'+width+'.png')});
       }
       assert.ok(fits,language+' '+stage+' quality controls at '+width);
+      const visible=await el('localProcessing').evaluate(node=>{
+        const r=node.getBoundingClientRect(),box=node.closest('.state').getBoundingClientRect();
+        return r.width>0 && r.left>=box.left-1 && r.right<=box.right+1 && r.bottom<=box.bottom+1;
+      });
+      assert.ok(visible,'local processing label clipped at '+width);
     }
     const initial=await check('initial');
+    assert.equal(await el('localProcessing').innerText(),language==='ru'?'Полностью локально':'Fully local');
+    assert.ok(await el('localProcessing').isVisible());
+    assert.doesNotMatch(await el('werInfo').textContent(),/without dictionary|без словар/);
+    assert.match(await el('werInfo').textContent(),language==='ru'?/По ходу|во время/:/As it transcribes/);
+    assert.doesNotMatch(await el('improve').getAttribute('title'),/no dictionary|без словар/);
     const baseline=await page.locator('#text p bdi').allTextContents();
     await layout('initial',320,640);
     await layout('initial',1280,820);
     await el('improve').click();
     await page.locator('#improve[data-mode=undo]').waitFor();
     await check('improved',initial);
+    const enhanced=await page.locator('#text p bdi').allTextContents();
     for (const [width,height] of [[320,640],[390,844],[668,375],[768,960],[1280,820]])
       await layout('improved',width,height);
     await el('improve').click();
@@ -141,6 +152,28 @@ try {
     assert.deepEqual(await page.locator('#text p bdi').allTextContents(),baseline);
     await el('home').click();
     await el('browse').waitFor();
+    // The same audio in a fresh profile must use the same ranking, automatic
+    // spelling and missing-speech protection without any reference input.
+    if (!published && !standalone && !process.env.CPU && kind===chromium) {
+      const upload=await browser.newPage({locale:language});
+      try {
+        await stubAppModels(upload,spec(language));
+        await stubSearch(upload,language);
+        const references=[];
+        upload.on('request',r=>{if(r.url().includes('.wer.json')) references.push(r.url())});
+        await upload.goto(url);
+        await upload.locator('#audio').setInputFiles(resolve('web',example.file));
+        await waitForResult(upload,{timeout:180000});
+        const words=()=>upload.locator('#text p bdi').allTextContents();
+        assert.deepEqual(await words(),baseline,'the first pass differs from an upload');
+        assert.ok(await upload.locator('#wer').isHidden());
+        await upload.locator('#improve').click();
+        await upload.locator('#improve[data-mode=undo]').waitFor({timeout:180000});
+        assert.deepEqual(await words(),enhanced,'Improve differs from an upload');
+        assert.deepEqual(references,[]);
+        console.log(language,'demo and same uploaded hour match in both passes');
+      } finally { await upload.close() }
+    }
     if (!published && !standalone && language==='ru') {
       // Keep the original audio digest and JSON size. A changed interior
       // word must invalidate the score without affecting the transcript.

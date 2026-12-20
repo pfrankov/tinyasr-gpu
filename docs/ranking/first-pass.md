@@ -90,7 +90,7 @@ Both builds made six weight requests with an empty cache and zero with saved wei
 
 ## Archived demo scores
 
-This experiment used the two readings of *White Nights* and the [previous demo workflow](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/web/quality.js). The [current demo comparison](../verification.md#one-hour-demo-wer) isolates the decoder and uses a new Russian recording.
+This experiment used the two readings of *White Nights* and the [previous demo workflow](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/web/quality.js). The [current demo comparison](../verification.md#one-hour-demo-wer) uses the new Russian recording and measures both the ranked UI and the isolated decoder.
 
 These are checks of the actual displayed text in a fresh browser profile. The reader includes automatic spelling decisions. Speaker names and timestamps do not enter WER.
 

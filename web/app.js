@@ -105,14 +105,14 @@ function recognizer() {
   return engine ??= new Transcriber({ backend:backend.value, language:language.value });
 }
 
-function warmSpeech(acousticOnly=false) {
+function warmSpeech() {
   if (current || preparing || engine || microphone) return;
   const candidate = recognizer();
   releaseWhenIdle();
   const release = () => {
     if (engine === candidate && !current && !microphone) resetEngine();
   };
-  candidate.warmup({diarization:true,acousticOnly}).then(loaded => { if (!loaded) release(); }, release);
+  candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
 }
 
 function cancelPreload() {
@@ -729,8 +729,8 @@ audio.onchange = () => {
   if (file) transcribe(file);
 };
 $('example').onclick = () => transcribe();
-$('example').addEventListener('pointerenter', () => warmSpeech(true));
-$('example').addEventListener('focus', () => warmSpeech(true));
+$('example').addEventListener('pointerenter', warmSpeech);
+$('example').addEventListener('focus', warmSpeech);
 let entered = 0;
 function endDrag() {
   entered = 0;

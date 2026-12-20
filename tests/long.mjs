@@ -32,7 +32,7 @@ try {
   });
   const problems=[];
   const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubAuxiliary(page, language) :
-    files.some(file=>file!=='--example') ? [rankModelFor(language).url] : [])];
+    [rankModelFor(language).url])];
   const requested=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{

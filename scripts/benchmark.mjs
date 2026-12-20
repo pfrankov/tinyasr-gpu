@@ -18,7 +18,8 @@ if (!['webgpu','cpu','auto'].includes(backend) || !file || (mode && !diarization
 }
 const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
 const demoWER=process.env.DEMO_WER==='1';
-const recognition=await recognitionOptions(language,process.env,demoWER);
+if (demoWER && process.env.DICTIONARY) throw Error('Unset DICTIONARY for a fresh demo vocabulary');
+const recognition=await recognitionOptions(language,process.env,process.env.ACOUSTIC_ONLY==='1');
 async function demoScore(text) {
   const {examples}=await import('../web/examples.js');
   const {normalizeWords,wordErrors}=await import('../web/wer.js');

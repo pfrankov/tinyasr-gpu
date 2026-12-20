@@ -22,7 +22,7 @@ try {
       // A feature worker sees the same beam. Only the recognizer owns
       // the model request port and receives the language with it.
       if (data?.port && data.language && data.size && data.beam) {
-        passes.push({beam:data.beam,size:data.size,language:data.language});
+        passes.push({beam:data.beam,size:data.size,language:data.language,rank:data.useTable && !data.acousticOnly});
         if (data.beam===4) window.secondPass=this;
       }
       return post.call(this,data,...args);
@@ -41,7 +41,8 @@ try {
   const el=id=>page.locator('#'+id);
   await el('example').click();
   await waitForResult(page,{timeout:300000});
-  assert.equal(downloads.filter(u=>u===rankModelFor('en').url).length,0,'the sample runs without word ranking');
+  assert.equal(downloads.filter(u=>u===rankModelFor('en').url).length,1,'use the same ranking table as uploads');
+  assert.equal(await page.evaluate(()=>passes[0].rank),true);
   if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   await el('manageSpeakers').click();
   const timing=await el('speakerTiming').innerText();

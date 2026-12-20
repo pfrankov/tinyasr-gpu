@@ -294,15 +294,18 @@ html.has-result body :is(#stars,#ripples) path:last-child { animation:none; }
 @container (max-width:284px) {
   #filename time { display:none; }
 }
-.replacing #timeline > :not(.description),.replacing #engine,.replacing .document,.replacing #playError { visibility:hidden; }
+.replacing #timeline > :not(.description),.replacing #engine,.replacing #localProcessing,.replacing .document,.replacing #playError { visibility:hidden; }
 #filename { font-size:clamp(1.5rem,2.28vw,1.92rem); font-weight:600; letter-spacing:-.044em; overflow:hidden; text-overflow:ellipsis; line-height:1.2; outline:none; white-space:nowrap; }
 #filename span,.full-length { display:none; }
 /* Only samples have a hidden extension. Their titles fit on two lines. */
 @container (max-width:310px) {
   #filename:has(> span) { white-space:normal; font-size:min(13cqi,1.18rem); line-height:1.1; }
 }
-.state { --space:22px; margin-top:6px; column-gap:var(--space); font-size:.85rem; color:var(--quiet); line-height:1.35; overflow:hidden; }
+.state { --space:22px; margin-top:6px; flex-wrap:wrap; gap:2px var(--space); font-size:.85rem; color:var(--quiet); line-height:1.35; overflow:hidden; }
 #engine { position:relative; font-weight:530; }
+#engine[hidden] + #localProcessing { display:none; }
+#localProcessing { display:inline-flex; align-items:center; gap:.34em; font-weight:530; color:var(--accent); }
+#localProcessing svg { width:1.05em; height:1.05em; flex:none; }
 #engine::before { position:absolute; content:"·"; width:var(--space); text-align:center; right:100%; }
 
 .measure {
@@ -646,7 +649,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   .comparison { font-size:.85rem; }
   #back svg,#forward svg { width:22px; height:22px; }
   #filename { font-size:1.32rem; }
-  .state { flex-wrap:wrap; row-gap:1px; font-size:.74rem; margin-top:3px; }
+  .state { row-gap:1px; font-size:.74rem; margin-top:3px; }
   .text-info h2 { font-size:1.23rem; }
 }
 @media (min-width:761px) and (max-height:790px) {
@@ -811,6 +814,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   .comparison,#transferSize { font-size:.69rem; gap:2px; }
   #filename { font-size:1.06rem; }
   .state { font-size:.705rem; }
+  #localProcessing svg { display:none; }
   .rate select { min-width:0; width:60px; padding-inline:3px 15px; font-size:.78rem; }
   .rate svg { right:3px; width:12px; }
   .track { gap:9px; font-size:.73rem; }

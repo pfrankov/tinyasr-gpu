@@ -208,7 +208,9 @@ export function initQuality({replace,refine,alternatives,score}) {
   let after=0;
   for (const b of document.querySelectorAll('.editor [data-dismiss]')) b.onclick=()=>b.closest('dialog').close();
   function options(demo=false) {
-    if (demo) return {wordScores:true,acousticOnly:true};
+    // A sample starts like an upload in a fresh profile. The worker learns
+    // its own vocabulary in recording order on both passes.
+    if (demo) return {wordScores:true};
     let plan;
     try { plan=store().get(language()); }
     catch { plan={}; }
@@ -226,12 +228,6 @@ export function initQuality({replace,refine,alternatives,score}) {
       ...options(demo),language:code,knownWords:history?.enabled?history.words:[],
       strong:history?.enabled?history.strong:[]
     });
-    // The sample can still offer corrections for review. Only the user
-    // may change the measured words after the decoder has finished.
-    if (demo) for (const [word,hint] of suggestions) if (hint.automatic) {
-      delete hint.automatic;
-      checks.add(word);
-    }
     if (file && history?.enabled && learned.length) {
       try {
         store().observe(code,learned,strong,file.size);
@@ -265,7 +261,7 @@ export function initQuality({replace,refine,alternatives,score}) {
     improve.dataset.mode=original?'undo':'improve';
     improve.querySelector('span').textContent=original?strings.undoImprovement:strings.improve;
     improve.setAttribute('aria-label',original?strings.undoImprovement:strings.improve);
-    improve.title=original?strings.undoImprovement:recording.demo?strings.demoImproveHint:strings.improveHint;
+    improve.title=original?strings.undoImprovement:strings.improveHint;
   }
   function showListening(button,playing) {
     button.toggleAttribute('data-playing',playing);

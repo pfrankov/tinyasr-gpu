@@ -56,7 +56,7 @@ The frequency table and recent phrases supply evidence for one of the model's ow
 
 ### Demo word error rate
 
-Both demos call the decoder with `acousticOnly: true` on both passes. This bypasses personal terms, saved spellings, local word ranking and context from previous windows. The app offers manual review without applying suggestions automatically. Corrections stay in this sample and never populate personal storage. Opening the same bytes as a user file restores the ordinary personalized workflow. [Measured results](verification.md#one-hour-demo-wer).
+Each demo pass starts with an empty temporary vocabulary. The same decoder as for uploads uses earlier high-confidence words, nearby phrases and the language frequency table to rank acoustic alternatives. In-recording automatic spelling corrections apply before scoring. Demo edits and observations stay in that document. Saved personal terms and past recordings never seed a demo. Uploading the identical audio in a fresh profile gives the same text on both passes. The SDK's explicit `acousticOnly: true` option remains available for unranked controls. [Measured results](verification.md#one-hour-demo-wer).
 
 Both one-hour demos show **WER** next to **Improve**. Select it to inspect the number of edits and the reference length. The score follows the whole current transcript, including spelling edits and any passages retained by **Improve**. Speaker names, timestamps and search highlights are excluded. Undo restores the previous version's score. The references come from [the book and audible chapter boundaries](../NOTICE.md#reference-words-for-the-two-demos). A reading difference or a different edition can contribute to WER.
 

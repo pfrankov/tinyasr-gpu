@@ -67,7 +67,7 @@ Use the same SDK, browser and device for all three recordings. The older Russian
 ```sh
 npm run standalone
 export CHROME_CHANNEL=chrome
-unset DICTIONARY
+unset DICTIONARY ACOUSTIC_ONLY
 for beam in 1 4
 do
   DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu tests/fixtures/white-nights-ru.opus ru 2
@@ -80,7 +80,7 @@ CPU=1 node tests/demo-wer.mjs
 BROWSER=webkit node tests/demo-wer.mjs
 ```
 
-`DEMO_WER=1` requires `acousticOnly: true` in the SDK, rejects a supplied dictionary and skips the word table and per-recording context. After timing, the runner verifies the recording and reference hashes. It reports both word counts, WER, the recording hash and transcript hash. Run the two Russian commands again in reverse order to check for state carried between calls.
+`DEMO_WER=1` checks the recording and reference hashes and scores the SDK output after timing. It rejects external dictionary files. Each ranked pass builds context from its own audio. To isolate the acoustic decoder, add `ACOUSTIC_ONLY=1`. The SDK does not run the page's final spelling edits or missing-speech check. Use `tests/demo-wer.mjs` for the actual displayed WER.
 
 The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. The **Improve** button applies missing-speech protection after beam 4. To check an already deployed version, run `node tests/demo-wer.mjs --public` against the matching checkout. See the [results](verification.md#one-hour-demo-wer).
 

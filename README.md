@@ -22,7 +22,7 @@ On the first pass, Russian, Ukrainian, English, French and German can use a clos
 
 **Improve** transcribes the whole recording again with up to four paths, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
 
-The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both run without dictionary hints, word ranking or automatic corrections. Select **WER** (word error rate) to compare the displayed text with the published excerpt. Lower is better. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
+The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both build a temporary dictionary as speech arrives, rank alternatives using earlier phrases and correct spellings just like a new upload. They start with no personal terms or saved history. The book only supplies the reference for scoring. Select **WER** (word error rate) to compare the displayed text with the published excerpt. Lower is better. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
 
 When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Both passes reuse the same weights, including the word table where available (320.5–960.5 KiB). The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
@@ -62,6 +62,10 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 
 ### Russian word error rate
 
+**Current demo** · On the Russian hour, the first pass scores **4.64%** and **Improve** scores **4.39%**. Both include the recording dictionary and ranking. [Check both languages and compare with the same file uploaded from disk](docs/verification.md#one-hour-demo-wer).
+
+**Controlled comparison** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
+
 **Lower is better.** We tested every model on the [Russian FLEURS test set](https://huggingface.co/datasets/google/fleurs) (775 clips, 15,105 words) and the [one-hour Russian demo](NOTICE.md#one-hour-recordings) (7,603 words). All runs used the same scoring rules without external dictionaries or text prompts. FLEURS covers multiple speakers. We chose the demo for its clear narration by one reader.
 
 | Model | Configuration | FLEURS | One-hour demo |
@@ -79,7 +83,7 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 | Parakeet TDT v3 | 0.6B · Q4_0 | 6.22% | 5.41% |
 | Nemotron 3.5 ASR | 0.6B · streaming 560 ms · INT8 | 13.19% | 9.97% |
 
-**Improve** runs beam 4 and keeps first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
+In this control, **Improve** runs beam 4 and keeps first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
 
 **GigaAM v4 E2E** had the lowest WER on FLEURS. Its INT8 model files total 252.6 MB, compared with 38.3 MB for the unpacked TinyASR model. Number formatting matters here. The scorer counts `3` and `три` as different words.
 
