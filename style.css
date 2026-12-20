@@ -903,7 +903,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 /* Keep the recording preview aligned with the final document while the
    review bar waits for the last words. Its size follows the same breakpoints. */
 #result.processing:has(#saveRecording:not([hidden])) #quality[hidden] { display:flex!important; visibility:hidden; }
-#result.processing #quality button { visibility:hidden; }
+#result.processing #quality :is(button,output) { visibility:hidden; }
 #result.processing #reviewHint { display:block; position:absolute; }
 #quality { display:flex; align-items:center; gap:15px; min-height:48px; flex:none; color:var(--quiet); padding:4px var(--inset); background:color-mix(in srgb,var(--surface) 42%,transparent); font-size:.82rem; }
 #quality button { min-height:36px; gap:7px; padding-inline:9px; border-radius:9px; font-size:.86rem; }
@@ -911,16 +911,10 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #reviewWords span { text-decoration:underline dotted var(--review-line) 2px; text-underline-offset:5px; }
 #reviewWords b { font-size:.77rem; font-weight:650; color:var(--review-text); background:var(--review-bg); padding:1px 6px; border-radius:6px; }
 #reviewWords:hover:enabled { background:var(--soft); }
-#quality #wer { margin-left:auto; flex:none; color:var(--quiet); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#quality #wer { display:flex; align-items:baseline; gap:.38em; margin-left:auto; flex:none; color:var(--quiet); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
 #wer[aria-busy] { visibility:hidden; }
 #wer strong { font-weight:625; color:var(--ink); }
-#wer:hover { background:var(--soft); }
 #wer:not([hidden]) + #improve { margin-left:0; }
-#werDialog { --pad:clamp(18px,5vw,26px); padding-bottom:var(--pad); }
-#werDialog p { padding:0 var(--pad); }
-#werDialog #werLine { color:var(--ink); font-size:1rem; font-weight:575; font-variant-numeric:tabular-nums; }
-#werComparison { margin-top:3px; }
-#werLine:not([hidden]) ~ #werInfo { margin-top:14px; }
 #improve { flex:none; margin-left:auto; color:var(--accent); background:var(--tint); }
 #improve:hover { background:var(--primary); color:var(--on-primary); }
 #improve svg { width:17px; height:17px; }
