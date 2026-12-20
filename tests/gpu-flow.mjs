@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { processingRate } from '../web/export.js';
-import { stubAppModels, spec, waitForResult } from './pinned.mjs';
+import { ruDemo, stubAppModels, spec, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const {server,url}=await serve();
@@ -115,7 +115,7 @@ async function verify(limited) {
   assert.ok(await page.locator('#notice').isHidden(),await page.locator('#notice').textContent());
   assert.equal(log.backend,'WebGPU');
   assert.equal(log.duration,3600);
-  assert.equal(log.events.length,279);
+  assert.equal(log.events.length,ruDemo.rows);
   assert.ok(log.totalMs-log.elapsedMs>=2*delay-5);
   assert.ok(log.computeMs>0 && log.computeMs<=log.elapsedMs+1);
   assert.equal(log.events[0].processed,log.events[0].end);

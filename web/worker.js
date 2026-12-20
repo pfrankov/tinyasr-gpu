@@ -305,7 +305,7 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable }) {
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable, acousticOnly }) {
   if (!engine) await init({ module_or_path: wasm });
   const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language, beam);
   try {
@@ -339,7 +339,8 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       port.onmessage=({data})=>resolve(data);
       port.postMessage({ranking:true});
     });
-    const rank=beam===4 || frequency ? createRanker(segmenter,spelling,frequency) : null;
+    // A reused worker may still hold a frequency table from an earlier file.
+    const rank=!acousticOnly && (beam===4 || useTable) ? createRanker(segmenter,spelling,frequency) : null;
     configure({terms:spelling?.terms ?? '',beam,wordScores,rank:Boolean(rank)});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);

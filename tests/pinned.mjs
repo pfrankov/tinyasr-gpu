@@ -7,6 +7,12 @@ import { voiceModels } from '../web/voice-models.js';
 import { searchModelFor } from '../web/search-models.js';
 import { rankModelFor } from '../web/rank-models.js';
 
+// Expectations for the Russian excerpt, independent of the UI manifest.
+export const ruDemo = {
+  title:'Обыкновенная история', rows:275, last:'59:51',
+  phrase:'чаепитие на берегу', time:'42:25'
+};
+
 export const catalog = JSON.parse(await readFile(new URL('../native/tinyasr_cuda/checkpoint.json', import.meta.url)));
 export const spec = code => selectModel(catalog, code);
 const archives = new Map();

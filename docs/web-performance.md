@@ -10,7 +10,7 @@ These timings cover the [measured build](https://github.com/pfrankov/tinyasr-gpu
 
 Each arrow goes from the [previous build](https://github.com/pfrankov/tinyasr-gpu/commit/02712be94dae950642e613db5ec4850c2ddc909d) to the optimized build. The intervening commit changed documentation only. Times start at the SDK call after a short warm-up. This section shows medians of five WebGPU calls per build. The first three times measure the arrival of nonempty text events. Full text can be read or exported while speaker analysis finishes. The final duration includes speaker grouping. The percentage shows the time saved on the full call.
 
-The Russian and English Opus files are the one-hour app examples. The MP4 uses the English sample encoded as 48 kHz AAC, interleaved with video. Its timings include preparing a playable WAV.
+These results used the original one-hour readings of *White Nights* in [Russian](../tests/fixtures/white-nights-ru.opus) and [English](../web/example-en.opus). The current Russian example uses another book. The MP4 uses the English sample encoded as 48 kHz AAC, interleaved with video. Its timings include preparing a playable WAV.
 
 ### MacBook Pro M4 Pro
 

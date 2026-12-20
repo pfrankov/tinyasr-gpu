@@ -1,6 +1,8 @@
 # Benchmark results and verification
 
-[Ordinary transcription and demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
+[Current one-hour demo scores](#one-hour-demo-wer) · [Run both beam widths](benchmarks.md#measure-demo-wer)
+
+[First-pass ranking and archived demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
 
 [Ranking on completed recordings](ranking/) compares the temporary dictionary, neighbouring words and the learned ranker. The [earlier Improve study](improve/) measured quiet speech and missing-phrase protection. Both distinguish model time from the wait for visible text.
 
@@ -34,6 +36,22 @@ Measurements from December 16–17, 2026 and the separately identified reference
 - **MacBook Pro** with Apple M4 Pro, 12 CPU cores, 16 GPU cores, 24 GB unified memory and macOS 27.2.1. Chrome 159.0.8154.59, Playwright WebKit 27.2 and Firefox 162.0. WebKit here is a desktop test engine. We did not test an iPhone or Safari.
 - **Windows with RTX 4090** running Windows 11 Pro build 22631, Intel Core i7-11700KF, 32 GB RAM, NVIDIA GeForce RTX 4090 and driver 581.29. Chrome 158.0.8127.36 and Edge 158.0.4370.33 reported a hardware NVIDIA Lovelace WebGPU adapter. CUDA ran in Ubuntu 24.04.5 on WSL2.
 - **Reference hardware** includes a Linux RTX 3090 and a separate Apple M4 Pro with 20 GPU cores and 48 GiB. The [archived reports](../native/benchmarks/) describe those machines. Their results are kept separate from the MacBook measurements.
+
+## One-hour demo WER
+
+December 20, 2026 · MacBook Pro M4 Pro · Chrome 159.0.8154.110 · WebGPU. [Reproduce these checks](benchmarks.md#measure-demo-wer) · [Recordings and independent references](../NOTICE.md#one-hour-recordings)
+
+| Recording | Reference words | Beam 1 | Beam 4 | After missing-speech protection |
+| --- | ---: | ---: | ---: | ---: |
+| [Russian · White Nights, previous sample](../tests/fixtures/white-nights-ru.opus) | 8,541 | 1,652 · 19.34% | 1,615 · 18.91% | 1,563 · 18.30% |
+| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 366 · 4.81% | 346 · 4.55% | 341 · 4.49% |
+| [English · White Nights](../web/example-en.opus) | 9,315 | 423 · 4.54% | 413 · 4.43% | 413 · 4.43% |
+
+All three rows use the same speech weights and decoder. Each first pass and second pass starts without word hints, reranking or automatic corrections. The standalone WASM run received only the model and the audio. A separate scorer then compared each transcript with the published text. Reversing the order of the Russian recordings yielded identical transcript hashes. The final column applies the same missing-speech check as **Improve**. It retained 12, 1 and 0 first-pass windows respectively.
+
+We selected the new Russian hour for clarity and low WER after compression. The difference measures how the choice of recording affects this demo. Use the [held-out test sets](ranking/first-pass.md#accuracy) to assess model changes. Earlier timing, ranking and microphone reports used the original Russian *White Nights* wherever they refer to the Russian example.
+
+The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
 
 ## Upstream TinyASR benchmarks
 
@@ -252,6 +270,8 @@ The final TXT hashes matched across all ten runs per language, with 274 lines in
 <a id="long-files"></a>
 ## Transcript search
 
+The table below uses the two original readings of *White Nights*. The current [Russian queries](../tests/fixtures/search.json) cover *Обыкновенная история*. Searching for `лодка` visits 55:56 and 56:09. The paraphrase `чаепитие на берегу` reaches 42:25.
+
 Chrome 159.0.8154.59 on the MacBook Pro M4 Pro ran the local app with the two one-hour samples. The CPU worker indexed existing timestamped paragraphs. After warm-up the browser was offline. These are input-to-layout measurements, separate from ASR time and the first download. [Repeat the benchmark](benchmarks.md#transcript-search).
 
 | Sample | Paragraphs | Query runs | Median | 95th percentile | Target present | Unrelated queries with no hits |
@@ -259,7 +279,7 @@ Chrome 159.0.8154.59 on the MacBook Pro M4 Pro ran the local app with the two on
 | Russian | 277 | 95 | 2.1 ms | 5.9 ms | 9/12 | 7/7 |
 | English | 274 | 90 | 2.7 ms | 6.8 ms | 10/12 | 6/6 |
 
-The [queries and target timestamps](../tests/fixtures/search.json) are a small diagnostic set used for tuning. A hit means that at least one target appeared anywhere in the chronological list. It says nothing about the relevance of the other entries. For example, `девочка осталась сиротой` found the reference to losing both parents at 57:56, while `an animal tormented by kids` missed the kitten at 37:34. This check cannot predict accuracy on unrelated recordings or languages.
+The [archived queries and target timestamps](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/tests/fixtures/search.json) are a small diagnostic set used for tuning. A hit means that at least one target appeared anywhere in the chronological list. It says nothing about the relevance of the other entries. For example, `девочка осталась сиротой` found the reference to losing both parents at 57:56, while `an animal tormented by kids` missed the kitten at 37:34. This check cannot predict accuracy on unrelated recordings or languages.
 
 The [browser test](../tests/search.mjs) verifies one cursor, keyboard navigation in both directions, position retention while loading, responsive highlighting, seeking, byte-identical TXT, offline reuse, worker shutdown and independent cache removal. The [recovery test](../tests/search-recovery.mjs) covers cancelled and corrupted downloads, explicit retry, streaming, regrouping, rapid edits, simulated idle time and a German recording with persistent storage blocked.
 
@@ -455,9 +475,9 @@ The digests include the final text, word positions, timestamps and score margins
 - `make test-video` checks MP4 and QuickTime MOV in the app, the standalone file and the SDK. The generated files cover H.264, HEVC, AAC-LC, Apple Lossless, PCM24, MP4 fragments with explicit and implicit offsets, a fragment timestamp gap, a delayed sound track and two audio tracks. It checks the waveform clock, muted native playback, search, copy, TXT, speaker analysis, unsupported sound and a video with no audio. See [the test](../tests/video.mjs).
 - `node tests/streaming.mjs` holds a 135-second WAV after 1 MiB until both ASR and voice models produce a result. The reader consumed exactly 4,320,044 bytes in reads of at most 512 KiB in Chrome on macOS and Windows and in Playwright WebKit and Firefox on macOS. A separate test holds the speaker weights until ASR has completed a 351-second WAV.
 - The [64-bit chunk tests](../tests/movie.test.mjs) cover offsets above 4 GiB, backwards physical seeks, truncated headers and overlapping ranges. In Chrome 159 on the M4 Pro, a one-hour MP4 with a sparse gap (4,535,517,684 logical bytes) and a second, fully populated H.264 video (4,641,252,315 bytes, 10.24 Mb/s video) produced the same text, word timing and speaker hashes as the 240 MB MP4 with identical AAC packets. Two warm SDK calls on the full file in the initial and repeat series took 5.876 s and 9.202 s, with the first words at 127 ms and 171 ms respectively. This local-file run could benefit from the OS disk cache.
-- The current app shows 274 timestamped lines for the English sample, including the change at 28:18 inside one of 273 ASR paragraphs. The [new pause detector](optimization/) yields 279 Russian paragraphs, all unlabelled. Older runs below used 277. See [combined measurements](diarization.md#combined-processing). The following ASR-only checks predate automatic labeling.
+- The current English sample shows 274 timestamped lines, including the change at 28:18 inside one of 273 ASR paragraphs. The Russian sample has 275 paragraphs, all unlabelled. Earlier *White Nights* runs used 277 Russian paragraphs, then 279 with the [new pause detector](optimization/). See [combined measurements](diarization.md#combined-processing). The following checks refer to the earlier release.
 - In a signed-out Chrome session on the [public GitHub Pages site](https://pfrankov.github.io/tinyasr-gpu/), neither weights nor audio were fetched before the first click. We tested each language in a fresh profile with real model downloads. Both hours finished on WebGPU. Seeking to 30:28 kept the player paused and scrolled the transcript. All 273 English and 277 Russian timestamps and paragraphs matched both copy and TXT. With WebGPU disabled in Chrome, Auto transcribed the [5.4-second fixture](../tests/fixtures/ru.wav) on the CPU.
-- The [Russian sample](../web/example.opus) is a continuous excerpt from [LibriVox](https://librivox.org/557), 00:00:28.920–01:00:28.920. It is 2,432,266 bytes and decodes to 57,600,000 mono samples at 16 kHz. The [reproduction script](../scripts/verify_demo.py) uses the original M4B, FFmpeg 9.0.2 and libopus 1.6.1. The app generates all 277 paragraphs from audio.
+- The [archived Russian control](../tests/fixtures/white-nights-ru.opus) was cut at 00:00:28.920–01:00:28.920 from the [LibriVox reading of White Nights](https://librivox.org/557). It is 2,432,266 bytes and decodes to 57,600,000 mono samples at 16 kHz. The [original reproduction script](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/scripts/verify_demo.py) uses the M4B, FFmpeg 9.0.2 and libopus 1.6.1.
 - The [English sample](../web/example-en.opus) is 2,487,574 bytes and has the same sample count. It joins two chapters of [Constance Garnett’s translation](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/). See [exact cuts](../NOTICE.md). Three-second Ogg pages saved 62,883 bytes without changing audio packet hashes or the Metal CLI transcript.
 - Under `/tinyasr-gpu/` the English sample completed on WebGPU in Chrome and WebKit and on the CPU in Firefox. All returned 273 paragraphs. The last starts at 59:54. We checked the opening, chapter transition and ending. Chrome also processed the Russian hour through 59:44. In both languages, copy requests and downloaded UTF-8 files matched the displayed timestamp and text of every paragraph. Tests captured clipboard writes without changing the system clipboard. Reads never exceeded 524,288 bytes.
 - In a clean English Chrome profile, the standalone file downloaded `en-ru-uk.tzf.gz` from GitHub with one network request. After disconnecting and reopening the HTML, both examples completed and exported TXT files. Other automated tests served verified local copies of the pinned archive.

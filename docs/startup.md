@@ -80,7 +80,7 @@ Each recording had identical text, paragraph start times and visible speaker ass
 
 | One-hour input | Paragraphs | Speakers | First query | Match |
 | --- | ---: | ---: | --- | --- |
-| [Russian](../web/example.opus) | 277 | 1 | девочка осталась сиротой | 57:56 |
+| [Russian · White Nights](../tests/fixtures/white-nights-ru.opus) | 277 | 1 | девочка осталась сиротой | 57:56 |
 | [English](../web/example-en.opus) | 274 | 2 | crying girl | 12:38 |
 
 ## What changed

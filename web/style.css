@@ -200,6 +200,7 @@ body:has(#choose.capturing) footer :is(.formats,details) { display:none; }
 .panorama { width:68px; height:48px; border-radius:10px; overflow:hidden; background:#14193d; }
 .book { display:flex; flex-direction:column; gap:2px; }
 .book strong { font-weight:610; font-size:1.02rem; letter-spacing:-.023em; }
+.book strong:lang(ru) { line-height:1.18; }
 .metadata { color:var(--quiet); font-size:.79rem; font-weight:455; white-space:nowrap; }
 .try { display:flex; margin-inline-start:auto; align-items:center; gap:10px; text-align:right; line-height:1.24; color:var(--accent); font-weight:560; font-size:.9rem; }
 .try svg { width:18px; transition:transform .25s var(--ease); }
@@ -296,6 +297,10 @@ html.has-result body :is(#stars,#ripples) path:last-child { animation:none; }
 .replacing #timeline > :not(.description),.replacing #engine,.replacing .document,.replacing #playError { visibility:hidden; }
 #filename { font-size:clamp(1.5rem,2.28vw,1.92rem); font-weight:600; letter-spacing:-.044em; overflow:hidden; text-overflow:ellipsis; line-height:1.2; outline:none; white-space:nowrap; }
 #filename span,.full-length { display:none; }
+/* Only samples have a hidden extension. Their titles fit on two lines. */
+@container (max-width:310px) {
+  #filename:has(> span) { white-space:normal; font-size:min(13cqi,1.18rem); line-height:1.1; }
+}
 .state { --space:22px; margin-top:6px; column-gap:var(--space); font-size:.85rem; color:var(--quiet); line-height:1.35; overflow:hidden; }
 #engine { position:relative; font-weight:530; }
 #engine::before { position:absolute; content:"·"; width:var(--space); text-align:center; right:100%; }

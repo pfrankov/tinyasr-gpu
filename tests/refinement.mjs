@@ -41,7 +41,7 @@ try {
   const el=id=>page.locator('#'+id);
   await el('example').click();
   await waitForResult(page,{timeout:300000});
-  assert.equal(downloads.filter(u=>u===rankModelFor('en').url).length,1,'prepare ranking for offline Improve');
+  assert.equal(downloads.filter(u=>u===rankModelFor('en').url).length,0,'the sample runs without word ranking');
   if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   await el('manageSpeakers').click();
   const timing=await el('speakerTiming').innerText();

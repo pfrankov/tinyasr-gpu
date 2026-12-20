@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
+import { ruDemo, spec, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, firefox, webkit })[process.env.BROWSER || 'chromium'];
@@ -72,8 +72,8 @@ try {
   assert.equal(ready.y,0);
   assert.ok(ready.scrollHeight>ready.h*10);
   assert.equal(await el('length').textContent(),'01:00:00');
-  assert.equal(await page.locator('#text p').count(),en?274:279);
-  assert.equal(await page.locator('#text time:visible').count(),en?274:279);
+  assert.equal(await page.locator('#text p').count(),en?274:ruDemo.rows);
+  assert.equal(await page.locator('#text time:visible').count(),en?274:ruDemo.rows);
   assert.ok(await page.locator('#text i').count()>7500);
   await el('play').click();
   assert.equal((await state()).nativePaused,true);
@@ -130,7 +130,7 @@ try {
   assert.equal(later.y,0);
   await el('follow').click();
   assert.ok((await state()).visible);
-  await el('query').fill(en?'night':'ночь');
+  await el('query').fill(en?'night':'Александр');
   await el('query').press('Enter');
   assert.equal((await state()).t,1996.5);
   assert.equal(await page.locator('mark.current').count(),1);
@@ -152,7 +152,7 @@ try {
   // zero boundary, then check a real hover against the middle paragraph.
   await seek.dispatchEvent('pointermove', {clientX:0});
   assert.equal(await el('previewTime').textContent(), '00:00');
-  assert.match(await el('previewWords').textContent(), en?/^It was a wonderful/:/^Ночь первая/);
+  assert.match(await el('previewWords').textContent(), en?/^It was a wonderful/:/^Отчего это/);
   await seek.hover();
   const excerpt = await el('previewWords').textContent();
   assert.ok(excerpt.length && (await el('text').textContent()).includes(excerpt));
@@ -197,7 +197,7 @@ try {
   }
   const last = await clock(3599.5);
   assert.ok(last.visible && last.y===0);
-  assert.equal(last.stamp,en?'59:54':'59:44');
+  assert.equal(last.stamp,en?'59:54':ruDemo.last);
   assert.equal(last.position,'59:59');
   await el('player').evaluate(a=>{a.pause();a.dispatchEvent(new Event('ended'));});
   assert.equal((await state()).playing,false);
@@ -213,7 +213,7 @@ try {
   // A manual recording choice only changes the recognizer. RU and EN use
   // different slots of the already saved package, even after a complete file.
   await el('language').selectOption('ru');
-  assert.equal(await el('bookTitle').textContent(),'Белые ночи');
+  assert.equal(await el('bookTitle').textContent(),ruDemo.title);
   assert.equal(await el('language').getAttribute('title'),en?'Russian':'Русский');
   await el('audio').setInputFiles('tests/fixtures/ru.wav');
   await waitForResult(page);

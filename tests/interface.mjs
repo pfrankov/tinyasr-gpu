@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
+import { ruDemo, spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 import {rankModelFor} from '../web/rank-models.js';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
@@ -54,6 +54,7 @@ try {
       const demo = await page.locator('#example').boundingBox();
       const file = await page.locator('.model').boundingBox();
       assert.ok(demo.height <= 80 && Math.abs(demo.width-file.width)<1,JSON.stringify(demo));
+      assert.ok(await page.locator('#bookTitle').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
       assert.ok(demo.y >= file.y + file.height);
       for (const id of ['browse','record']) {
         const label=page.locator('#'+id+' span');
@@ -62,6 +63,8 @@ try {
       }
     }
     if (await page.locator('#multiplier').isVisible()) {
+      assert.ok(await page.locator('#filename').evaluate(e=>e.scrollWidth<=e.clientWidth+1),
+        'Sample name clipped at '+width);
       const {player,text,action,parts} = await page.evaluate(() => {
         const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
         const parts = ['#filename','#play','#back','#forward','.rate','.track','#factor','.comparison']
@@ -158,7 +161,7 @@ try {
     return name ? name.textContent + ' — ' + name.nextElementSibling.textContent.trim() : p.lastElementChild.textContent;
   });
   const rows = await page.locator('#text p').evaluateAll(lines);
-  assert.equal(rows.length,en?274:279);
+  assert.equal(rows.length,en?274:ruDemo.rows);
   assert.equal(await page.locator('#seek').getAttribute('aria-valuetext'),
     en?'00:00 of 01:00:00':'00:00 из 01:00:00');
   assert.equal(await page.locator('#text .stamp').first().getAttribute('aria-label'),
@@ -180,7 +183,7 @@ try {
   await shot('result-phone',390,844);
   await page.locator('#searchAction').click();
   const query=page.locator('#query');
-  await query.fill(en?'night':'ночь');
+  await query.fill(en?'night':'Александр');
   assert.ok(await page.locator('mark.current').count());
   await query.press('Enter');
   assert.match(await page.locator('#counter').textContent(),/^2 \/ /);
@@ -196,7 +199,7 @@ try {
   assert.equal(await page.evaluate(()=>document.activeElement.id),'searchAction');
   await page.keyboard.press('/');
   assert.ok(await query.isVisible());
-  await query.fill(en?'night':'ночь');
+  await query.fill(en?'night':'Александр');
   await page.locator('#searchAction').click();
   assert.equal(await query.inputValue(),'');
   assert.equal(await page.locator('#counter').textContent(),'');
@@ -204,7 +207,7 @@ try {
   await page.setViewportSize({width:1366,height:840});
   await query.fill('[.*?]');
   assert.equal(await page.locator('#counter').textContent(),en?'None':'Нет');
-  await query.fill(en?'night':'ночь');
+  await query.fill(en?'night':'Александр');
   assert.deepEqual(await page.locator('#text p').evaluateAll(lines),rows);
   const times=await page.locator('#text time:visible').allTextContents();
   assert.equal(times.length,rows.length);
@@ -216,7 +219,7 @@ try {
   assert.equal(await page.locator('mark.current').count(),0);
   assert.equal(await query.inputValue(),'');
   await page.locator('#seek').press('End');
-  assert.equal(await page.locator('#position').textContent(),en?'59:54':'59:44');
+  assert.equal(await page.locator('#position').textContent(),en?'59:54':ruDemo.last);
   assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-1));
   await page.locator('#seek').press('ArrowLeft');
   assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-2));

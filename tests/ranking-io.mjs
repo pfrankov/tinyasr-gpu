@@ -40,6 +40,13 @@ try {
   assert.equal(await page.evaluate(()=>run({signal:AbortSignal.timeout(4000)}).then(()=>false,()=>true)),true);
   assert.deepEqual(requests,[],'invalid audio must not request either checkpoint');
   await input.setInputFiles('tests/fixtures/ru.wav');
+  // A clean measurement must never need a table or inherit caller hints.
+  for (const options of [{acousticOnly:'true'},{acousticOnly:true,dictionary:['Пример']},
+    {acousticOnly:true,vocabulary:[{text:'Минуты',forms:['минуты']}]},
+    {acousticOnly:true,replacements:[{from:'полчаса',to:'тридцать минут'}]}]) {
+    await assert.rejects(page.evaluate(o=>run(o),options),/acousticOnly/);
+  }
+  assert.deepEqual(requests,[]);
   const pending=[speech,rank].map(m=>page.waitForRequest(m.url,{timeout:8000}));
   await page.evaluate(()=>{
     window.abort=new AbortController();
@@ -86,6 +93,15 @@ try {
       });
       const before=await modelState('ru');
       const incomplete=await asr.warmup();
+      if (!await asr.warmup({acousticOnly:true})) throw Error('Missing cached acoustic model');
+      // Speech is cached, but the ranking table is missing. Both beams
+      // still work without it, even after a ranked recognition on this page.
+      for (const beam of [1,4]) {
+        const {text}=await run({acousticOnly:true,beam});
+        if (!text.includes('полчаса')) throw Error('Missing speech in acoustic pass');
+      }
+      if (await modelState('ru')!=='missing') throw Error('Acoustic pass loaded a word table');
+      if (await asr.warmup()) throw Error('Speech-only warmup incorrectly reported ranking ready');
       await prepareModel('ru');
       const old=await new Promise((resolve,reject)=>{
         const request=db.transaction('weights').objectStore('weights').count(stale);

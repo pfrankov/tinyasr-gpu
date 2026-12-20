@@ -22,7 +22,7 @@ On the first pass, Russian, Ukrainian, English, French and German can use a clos
 
 **Improve** transcribes the whole recording again with up to four paths, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
 
-Both one-hour demos show **WER** (word error rate) beside **Improve**. Select it to see the number of edits against the book excerpt and the previous score after improvement. Lower is better. The score follows your edits. Personal files and microphone recordings have no reference and show no score.
+The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both run without dictionary hints, word ranking or automatic corrections. Select **WER** (word error rate) to compare the displayed text with the published excerpt. Lower is better. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
 
 When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Both passes reuse the same weights, including the word table where available (320.5–960.5 KiB). The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
@@ -86,6 +86,8 @@ const result = await asr.transcribe(file); // File or Blob
 console.log(result.text, result.segments); // Text and timed segments
 // Call asr.close() when you are done.
 ```
+
+For a dictionary-free comparison use `asr.transcribe(file, { acousticOnly: true })`. [Run both beam widths](docs/benchmarks.md#measure-demo-wer).
 
 Pass `{ diarization: true }` as the second argument to detect speakers. For a [custom vocabulary and word review](docs/recognition.md#javascript), pass `{ dictionary: ['Ada Lovelace', 'GitHub | git hub'], wordScores: true }`. Use `prepareModel('en')` to cache speech and ranking data for both passes, and `prepareSpeakerModels()` to cache speaker models. Call `asr.warmup({ diarization: true })` to initialize saved models. See the [SDK guide](sdk/README.md) for examples and TypeScript types.
 

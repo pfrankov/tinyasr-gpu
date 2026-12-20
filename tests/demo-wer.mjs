@@ -48,14 +48,34 @@ try {
     await page.goto(url);
     const el=id=>page.locator('#'+id);
     if (standalone) await offlineAfterDownload(page,spec(language));
+    if (process.env.CPU) await el('backend').selectOption('cpu');
     assert.deepEqual(requests,[]);
+    // Personal spellings and observations must not affect the reference
+    // comparison. A manual demo edit also stays in this transcript.
+    const stored=()=>page.evaluate(code=>['tinyasr.dictionary','tinyasr.observed.'+code]
+      .map(key=>localStorage.getItem(key)),language);
+    await page.evaluate(code=>{
+      localStorage.setItem('tinyasr.dictionary',JSON.stringify({
+        dictionary:['АлекСандр','WonderFul','полЧаса'],vocabulary:{}
+      }));
+      localStorage.setItem('tinyasr.observed.'+code,JSON.stringify({enabled:true,entries:[['ExampleTerm',-1]]}));
+    },language);
+    let saved=await stored();
     await el('example').click();
     await waitForResult(page);
     if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
+    if (process.env.CPU) assert.match(await el('engine').innerText(),/^CPU/);
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
       const text=await page.locator('#text p bdi').allTextContents();
+      assert.deepEqual(await stored(),saved);
+      assert.doesNotMatch(text.join(' '),/АлекСандр|WonderFul/);
       const [edits,words]=score(example.reference,text.join(' '));
+      if (language==='ru' && (stage==='initial' || stage==='improved')) {
+        assert.ok(edits/words<0.06,`Russian demo WER too high at ${stage}: ${edits}/${words}`);
+        assert.ok(await el('manageSpeakers').isHidden());
+        assert.equal(await page.locator('#text .speaker-name').count(),0);
+      }
       const rate=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2}).format(edits/words);
       assert.equal(await el('werValue').textContent(),rate);
       assert.equal(await el('werBefore').evaluate(e=>e.hidden),previous===undefined);
@@ -86,6 +106,7 @@ try {
       assert.ok(fits,language+' '+stage+' quality controls at '+width);
     }
     const initial=await check('initial');
+    const baseline=await page.locator('#text p bdi').allTextContents();
     await layout('initial',320,640);
     await layout('initial',1280,820);
     await el('improve').click();
@@ -96,6 +117,7 @@ try {
     await el('improve').click();
     assert.equal(await check('restored'),initial);
     await page.locator('#text p i').first().click({modifiers:['Alt']});
+    assert.match(await el('learnHint').innerText(),language==='ru'?/только в этом примере/:/only to this sample/);
     await el('wordValue').fill('Zyzzyva');
     await el('saveWord').click();
     assert.notEqual(await check('manual'),initial);
@@ -106,9 +128,19 @@ try {
     await page.waitForFunction(()=>document.querySelector('#player').duration<60);
     await waitForResult(page);
     assert.ok(await el('wer').isHidden());
-    await el('home').click();
+    if (language==='ru') assert.match(await el('text').innerText(),/полЧаса/);
+    await el('again').click();
     await el('browse').waitFor();
     assert.deepEqual(requests,standalone?[]:[example.reference]);
+    // Keep the worker and its loaded word table. Switching back to a
+    // sample must still reproduce the original, unedited transcript.
+    saved=await stored();
+    await el('example').click();
+    await waitForResult(page);
+    assert.equal(await check('after upload'),initial);
+    assert.deepEqual(await page.locator('#text p bdi').allTextContents(),baseline);
+    await el('home').click();
+    await el('browse').waitFor();
     if (!published && !standalone && language==='ru') {
       // Keep the original audio digest and JSON size. A changed interior
       // word must invalidate the score without affecting the transcript.
@@ -122,6 +154,8 @@ try {
       await waitForResult(page);
       await el('wer').waitFor();
       assert.equal(await el('werValue').textContent(),'—');
+      assert.deepEqual(await page.locator('#text p bdi').allTextContents(),baseline);
+      assert.deepEqual(await stored(),saved);
       assert.ok(await el('notice').isHidden());
       assert.ok(await el('save').isEnabled() && (await el('text').textContent()).length>10000);
       await el('wer').click();

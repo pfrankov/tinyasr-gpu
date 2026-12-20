@@ -5,6 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { recognitionOptions } from '../scripts/recognition-options.mjs';
 
+test('an acoustic benchmark rejects a supplied dictionary before reading it',async()=>{
+  await assert.rejects(recognitionOptions('ru',{DICTIONARY:'unused.txt'},true),/DICTIONARY/);
+  assert.deepEqual(await recognitionOptions('ru',{BEAM:'4'},true),{
+    beam:4,wordScores:false,acousticOnly:true
+  });
+});
+
 test('benchmark requests share decoder defaults and validate local spellings before opening a browser',async()=>{
   assert.deepEqual(await recognitionOptions('en',{}),{beam:1,dictionary:[],wordScores:false});
   await assert.rejects(recognitionOptions('en',{BEAM:'2'}),/BEAM/);

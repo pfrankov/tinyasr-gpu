@@ -1,6 +1,6 @@
 """Build both demo word sequences from pinned public-domain book excerpts.
 
-Run with the directory containing en.txt, ru1.html and ru2.html (NOTICE.md).
+Run with the directory containing en.txt and ru.html (NOTICE.md).
 No transcriber output, model or network service is used to build these files.
 """
 
@@ -18,8 +18,7 @@ from tinyasr_cuda.score import norm
 
 SOURCE = {
     "en.txt": "8a3cba4cb71387c07de8d67e3b70e794b2cd985a9a7df55c36a78aaa9c3433f4",
-    "ru1.html": "3308b75a622931e708af1b34eeca3a52f633092c5d8d512116ef2dc3b4f9f438",
-    "ru2.html": "f448e65b3a13230d8fdff0481af27d3ce221ddec5fca821cfb08e20c705e5d0c",
+    "ru.html": "407a7a1a780dc0535c9ed5336e36bf73972f0202af92c54d572b7ac1a3b63fe5",
 }
 
 
@@ -37,35 +36,16 @@ def english(folder):
 
 
 def russian(folder):
+    # The single continuous cut starts after the LibriVox introduction.
+    page = (folder / "ru.html").read_text(encoding="cp1251")
+    chapter = page.split("<h2>IV</h2>", 1)[1].split('<div class="fns">', 1)[0]
     paragraphs = []
-    for chapter in (1, 2):
-        page = (folder / f"ru{chapter}.html").read_text(encoding="cp1251")
-        page = page[page.index("<h3>Ночь"):]
-        for _, body in re.findall(r"<(h3|z)>(.*?)</\1>", page, re.S):
-            prose = re.sub(r"<fn>.*?</fn>|<sup>.*?</sup>", " ", body, flags=re.S)
-            paragraphs.append(html.unescape(re.sub(r"<[^>]*>", "", prose)))
-    text = through(" ".join(paragraphs), "совсем деревянный и такой же старый, как бабушка")
-
-    # Audible cuts in the continuous M4B. Count the complete words of the
-    # false start before the second break, and omit the unfinished syllable.
-    intro = ("This is a LibriVox recording. All LibriVox recordings are in the public domain. "
-             "For more information or to volunteer please visit LibriVox dot org. "
-             "This reading by Яковлев Валерий. ")
-    full = intro + "Федор Михайлович Достоевский. Белые ночи. "
-    for anchor, prefix in [
-        ("Ночь вторая", full),  # 24:28
-        ("Я патетически замолчал", "Я. The end of the part one. " + intro +
-         "Федор Достоевский. Белые ночи. Ночь вторая. Часть вторая. Night two part two. "),  # 47:59
-        ("Половину истории вы уже знаете", "The end of the night two part two. " + full +
-         "История Настеньки. White Nights. History of Nastenka. "),  # 57:07
-    ]:
-        if text.count(anchor) != 1:
-            raise ValueError(f"Ambiguous chapter boundary at {anchor}")
-        text = text.replace(anchor, prefix + anchor)
-    # The reader skips this clause at 33:06 and reads the abbreviation at 03:00 aloud.
-    return text.replace("уходящий приятель хохочет, выйдя за дверь, тут же дает самому себе слово ", "").replace(
-        "и т.\xa0д.", "и так далее"
-    )
+    for body in re.findall(r"<z>(.*?)</z>", chapter, re.S):
+        prose = re.sub(r"<fn>.*?</fn>|<sup>.*?</sup>", " ", body, flags=re.S)
+        paragraphs.append(html.unescape(re.sub(r"<[^>]*>", "", prose)))
+    text = through(" ".join(paragraphs), "тихо взял за руку — отца Лизы.")
+    # The reader says the full phrase at 25:11.
+    return text.replace("и т. п.", "и тому подобное")
 
 
 def build(folder, check):

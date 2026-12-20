@@ -1,4 +1,4 @@
-// Real speech from the Russian example. The first two occurrences are
+// Real speech from the original White Nights fixture. The first two occurrences are
 // weak and differ in case. A third occurrence is already correct.
 import {chromium} from 'playwright';
 import {readFile} from 'node:fs/promises';
@@ -32,10 +32,10 @@ try {
     return count;
   };
   const corrected=['Небо','небо','небо'];
-  async function example() {
+  async function openRecording() {
     await page.goto(address);
     if(process.env.CPU)await el('backend').selectOption('cpu');
-    await el('example').click();
+    await el('audio').setInputFiles('tests/fixtures/white-nights-ru.opus');
     await waitForResult(page);
     await el('improve').waitFor();
     assert.ok(await el('notice').isHidden(),await el('notice').innerText());
@@ -45,7 +45,7 @@ try {
     console.log(await el('engine').innerText(),await words(),count,'review items');
     assert.ok(count>0 && count<=8);
   }
-  await example();
+  await openRecording();
   assert.deepEqual(await words(),['Нёбо','нёбо','небо']);
   await el('reviewWords').click();
   assert.equal(await page.locator('#wordContext mark').textContent(),'Нёбо');
@@ -92,7 +92,7 @@ try {
   await el('openDictionary').click();
   assert.ok(await el('learned').isHidden());
   await page.keyboard.press('Escape');
-  await example();
+  await openRecording();
   assert.deepEqual(await words(),corrected);
   assert.equal(await marked(),remaining);
   const together=page.locator('#text i').filter({hasText:'солидноружёнский'});

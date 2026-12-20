@@ -45,13 +45,14 @@ for (const [language,{file,reference,referenceBytes,referenceHash}] of Object.en
     assert.equal(createHash('sha256').update(data).digest('hex'),referenceHash);
     const {audio,vocabulary,words}=JSON.parse(data);
     assert.equal(audio,createHash('sha256').update(clip).digest('hex'));
-    assert.ok(words.length>8000 && words.length<10000);
+    assert.equal(words.length,language==='ru'?7603:9315);
     assert.deepEqual(normalizeWords(vocabulary.join(' ')),vocabulary);
     assert.equal(new Set(vocabulary).size,vocabulary.length);
     assert.ok(words.every(id=>Number.isInteger(id) && vocabulary[id]));
     const referenceWords=words.map(id=>vocabulary[id]);
     assert.equal(wordErrors(referenceWords,referenceWords),0);
     assert.equal(wordErrors(referenceWords,referenceWords.slice(1)),1);
-    assert.equal(referenceWords.at(-1),language==='ru'?'бабушка':'night');
+    assert.equal(referenceWords[0],language==='ru'?'отчего':'it');
+    assert.equal(referenceWords.at(-1),language==='ru'?'лизы':'night');
   });
 }

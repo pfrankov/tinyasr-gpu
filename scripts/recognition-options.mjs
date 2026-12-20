@@ -3,10 +3,14 @@ import { dictionaryPlan } from '../web/dictionary.js';
 
 // Identical request flags for SDK and low-level corpus benchmarks. Never
 // include the file name or the personal terms in performance summaries.
-export async function recognitionOptions(language,env=process.env) {
+export async function recognitionOptions(language,env=process.env,acousticOnly=false) {
   const {BEAM='1',WORD_SCORES='0',DICTIONARY}=env;
   if (!['1','4'].includes(BEAM)) throw RangeError('Expected BEAM=1 or BEAM=4');
   if (!['0','1'].includes(WORD_SCORES)) throw RangeError('Expected WORD_SCORES=0 or WORD_SCORES=1');
+  if (acousticOnly) {
+    if (DICTIONARY) throw Error('Unset DICTIONARY to measure recognition without word hints');
+    return {beam:Number(BEAM),wordScores:WORD_SCORES==='1',acousticOnly:true};
+  }
   let dictionary=[];
   if (DICTIONARY) {
     const file=await stat(DICTIONARY);

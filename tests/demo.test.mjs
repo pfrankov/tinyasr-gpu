@@ -5,9 +5,15 @@ import { createHash } from 'node:crypto';
 import { examples } from '../web/examples.js';
 
 const expected = {
-  ru: 'c2f3c2c7c55009a0c1f01af09a2249c90385a017c675a73637bda60c5f9bf15b',
+  ru: '6813c582e3562d59f2b0d08b45b71d43ad9a748964eb0b18622f463136213022',
   en: '568fa0866d6d2ba24a9a27ca7b8b80f51b4dc1a8a4ce04ab6e3b20537f3378c0'
 };
+
+test('word review and live latency use the original Russian White Nights recording', async () => {
+  const clip = await readFile('tests/fixtures/white-nights-ru.opus');
+  assert.equal(createHash('sha256').update(clip).digest('hex'),
+    'c2f3c2c7c55009a0c1f01af09a2249c90385a017c675a73637bda60c5f9bf15b');
+});
 
 for (const [language, digest] of Object.entries(expected)) {
   test(language + ' demo contains exactly one hour of mono Opus below 2.5 MB', async () => {

@@ -1,6 +1,7 @@
 // An otherwise empty page hosts the distributable module. Warm up once,
 // then time each complete call and its separate model-only intervals.
 import { chromium, webkit, firefox } from 'playwright';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -16,20 +17,26 @@ if (!['webgpu','cpu','auto'].includes(backend) || !file || (mode && !diarization
   throw Error('Usage: node scripts/benchmark.mjs webgpu|cpu|auto FILE [LANGUAGE] [RUNS 1..10] [--speakers [REFERENCE.rttm]]');
 }
 const reference = rttm ? readRttm(await readFile(rttm,'utf8')) : null;
-const recognition=await recognitionOptions(language);
+const demoWER=process.env.DEMO_WER==='1';
+const recognition=await recognitionOptions(language,process.env,demoWER);
 async function demoScore(text) {
   const {examples}=await import('../web/examples.js');
   const {normalizeWords,wordErrors}=await import('../web/wer.js');
+  const control=language==='ru' && resolve(file)===resolve('tests/fixtures/white-nights-ru.opus');
   const clip=examples[language];
-  if (!clip || resolve(file)!==resolve('web',clip.file))
-    throw Error('DEMO_WER=1 requires the matching web/example*.opus and language');
-  const reference=await readFile(resolve('web',clip.reference));
+  if (!control && (!clip || resolve(file)!==resolve('web',clip.file)))
+    throw Error('DEMO_WER=1 requires a known recording and its matching language');
+  // Keep historical reference words out of the app and all recognition inputs.
+  const reference=control
+    ? execFileSync('git',['show','8becc5c065c5ed89fa7b68014bbc180f12f1ff4b:web/example.wer.json'])
+    : await readFile(resolve('web',clip.reference));
+  const expected=control?'ac615f350c686a6c3840f49bd7baf22dca9c6da66c2f3b964c5ae50df1b2c769':clip.referenceHash;
   const {words,vocabulary,audio}=JSON.parse(reference);
   const sha=data=>createHash('sha256').update(data).digest('hex');
-  if (sha(reference)!==clip.referenceHash || sha(await readFile(file))!==audio)
+  if (sha(reference)!==expected || sha(await readFile(file))!==audio)
     throw Error('Demo or reference changed');
   const errors=wordErrors(words.map(i=>vocabulary[i]),normalizeWords(text));
-  return {wordErrors:errors,referenceWords:words.length,wer:100*errors/words.length};
+  return {audioSha256:audio,wordErrors:errors,referenceWords:words.length,wer:100*errors/words.length};
 }
 const kind = ({chromium,firefox,webkit})[process.env.BROWSER ?? 'chromium'];
 const cpuWorkers = process.env.CPU_WORKERS ? Number(process.env.CPU_WORKERS) : undefined;
@@ -52,6 +59,7 @@ try {
     const [warmup,recording] = document.querySelector('input').files;
     const request={...options.recognition,diarization:options.diarization};
     const warm=await asr.transcribe(warmup,request);
+    if (request.acousticOnly && !warm.acousticOnly) throw Error('This SDK does not support acousticOnly');
     if (warm.speakerError) throw warm.speakerError;
     window.measure = async () => {
       const marks = {};
@@ -123,10 +131,11 @@ try {
     return (sorted[Math.floor((count-1)/2)]+sorted[Math.floor(count/2)])/2;
   }
   const medianComputeMs=median('computeMs');
-  const accuracy=process.env.DEMO_WER==='1'?await demoScore(lastText):{};
+  const accuracy=demoWER?await demoScore(lastText):{};
   console.log(JSON.stringify({browser:browser.version(),language,medianComputeMs,
     ...accuracy,
-    beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
+    beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary?.length??0,
+    acousticOnly:Boolean(recognition.acousticOnly),
     medianTotalMs:median('totalMs'),realtimeX:runs[0].duration*1000/medianComputeMs,
     medianFirstTextMs:median('firstTextMs'), medianSevenPhrasesMs:median('sevenPhrasesMs'),
     medianTwentyPhrasesMs:median('twentyPhrasesMs'),

@@ -21,7 +21,8 @@ const speech=spec(code), auxiliary=[...searchModelFor(code).files,rankModelFor(c
 const files=[speech, ...voiceModels, ...auxiliary];
 process.env.TINYASR_MODELS_DIR ||= '.cache';
 const buffers=await Promise.all([archive(speech),...voiceModels.map(voiceWeights),...auxiliary.map(f=>fixture(f))]);
-const source=resolve(code==='ru'?'web/example.opus':'web/example-en.opus');
+// Keep the manually verified search phrases tied to the same recordings.
+const source=resolve(code==='ru'?'tests/fixtures/white-nights-ru.opus':'web/example-en.opus');
 const phrase=code==='ru'?'девочка осталась сиротой':'crying girl';
 
 // Each tick shares bytes among writable sockets. Stop writing when the browser

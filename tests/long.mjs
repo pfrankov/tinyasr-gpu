@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
+import { ruDemo, spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 import {rankModelFor} from '../web/rank-models.js';
 const en=process.env.PAGE_LANGUAGE==='en';
@@ -31,7 +31,8 @@ try {
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.lastCopy=text;}}});
   });
   const problems=[];
-  const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubAuxiliary(page, language) : [rankModelFor(language).url])];
+  const weights=[model.url,...voiceUrls,...(process.env.STANDALONE ? await stubAuxiliary(page, language) :
+    files.some(file=>file!=='--example') ? [rankModelFor(language).url] : [])];
   const requested=[];
   page.on('pageerror',e=>problems.push(e.message));
   page.on('request',req=>{
@@ -145,11 +146,11 @@ try {
         assert.match(rows.at(-1).text,/by day or by night/i);
         assert.equal(await page.locator('#filename').textContent(),'White Nights.opus');
       } else {
-        assert.equal(rows.length,279);
+        assert.equal(rows.length,ruDemo.rows);
         assert.equal(await page.locator('.speaker-name').count(),0);
-        assert.match(rows[0].text,/Ночь первая/i);
-        assert.match(rows.at(-1).text,/как бабушка/i);
-        assert.equal(await page.locator('#filename').textContent(),'Белые ночи.opus');
+        assert.match(rows[0].text,/^Отчего это,? Александр/i);
+        assert.match(rows.at(-1).text,/отца Лизы/i);
+        assert.equal(await page.locator('#filename').textContent(),ruDemo.title+'.opus');
       }
     }
     assert.equal(await page.locator('#text time:visible').count(),rows.length);
@@ -157,7 +158,7 @@ try {
     await page.locator('#copy').click();
     assert.ok(await page.evaluate(text=>window.lastCopy===text,expected));
     const [dl]=await Promise.all([page.waitForEvent('download'),page.locator('#save').click()]);
-    if (file==='--example') assert.equal(dl.suggestedFilename(),en?'White Nights.txt':'Белые ночи.txt');
+    if (file==='--example') assert.equal(dl.suggestedFilename(),en?'White Nights.txt':ruDemo.title+'.txt');
     const actual=await readFile(await dl.path(),'utf8');
     assert.equal(actual.length,expected.length+1);
     assert.ok(actual===expected+'\n');
@@ -176,10 +177,10 @@ try {
     if (process.env.STANDALONE && file==='--example') {
       // Download now must have prepared search as well as speech and voices.
       // The offline page has never sent a query before this point.
-      await page.locator('#query').fill(en?'crying girl':'девочка осталась сиротой');
+      await page.locator('#query').fill(en?'crying girl':ruDemo.phrase);
       await page.locator('.find[aria-busy=false]').waitFor();
       assert.ok(await page.locator('#retrySearch').isHidden());
-      assert.equal(await page.locator('#text p.found time').textContent(),en?'12:38':'57:56');
+      assert.equal(await page.locator('#text p.found time').textContent(),en?'12:38':ruDemo.time);
     }
     await page.locator('#again').click();
   }

@@ -44,7 +44,7 @@ These are heuristics. Two people can have similar names and a repeated spelling 
 3. **Correct** updates the text and saves your spelling for this recording language. **Keep original** confirms the existing word. Escape closes the editor without saving. Close variants can help immediately at uncertain occurrences in the open document. A rewrite such as a number or an unrelated phrase remains a suggestion elsewhere. If the browser cannot save the word, the edit stays in this document and the app tells you.
 4. To forget a spelling, select its recording language, open **Dictionary**, remove the word under **Your corrections** and save. Clear the text area to remove shared spellings.
 
-The editor first looks in your dictionary, the current transcript and any saved words for the recording language. For example, the Russian sample contains a clear instance of `солидной наружности` later in the hour. It can supply a two-word choice for the earlier fused spelling. If there is room, the model also checks the selected passage locally. Opening the editor never downloads another checkpoint. When there is no close match, the field still accepts your spelling. Previewing a choice leaves the transcript and dictionary unchanged.
+The editor first looks in your dictionary, the current transcript and any saved words for the recording language. For example, the [Russian White Nights upload](../tests/fixtures/white-nights-ru.opus) contains a clear instance of `солидной наружности` later in the hour. It can supply a two-word choice for the earlier fused spelling. If there is room, the model also checks the selected passage locally. Opening the editor never downloads another checkpoint. When there is no close match, the field still accepts your spelling. Previewing a choice leaves the transcript and dictionary unchanged.
 
 The transcript, playback cues, search, clipboard copy and TXT export use the revised words. Edits keep the surrounding audio timeline. Replacing one word with several divides its interval between the new words. Word times are approximate. A phrase must fit in a recognition window.
 
@@ -56,6 +56,8 @@ The frequency table and recent phrases supply evidence for one of the model's ow
 
 ### Demo word error rate
 
+Both demos call the decoder with `acousticOnly: true` on both passes. This bypasses personal terms, saved spellings, local word ranking and context from previous windows. The app offers manual review without applying suggestions automatically. Corrections stay in this sample and never populate personal storage. Opening the same bytes as a user file restores the ordinary personalized workflow. [Measured results](verification.md#one-hour-demo-wer).
+
 Both one-hour demos show **WER** next to **Improve**. Select it to inspect the number of edits and the reference length. The score follows the whole current transcript, including spelling edits and any passages retained by **Improve**. Speaker names, timestamps and search highlights are excluded. Undo restores the previous version's score. The references come from [the book and audible chapter boundaries](../NOTICE.md#reference-words-for-the-two-demos). A reading difference or a different edition can contribute to WER.
 
 The browser divides the minimum number of word insertions, deletions and substitutions by the number of reference words. Both sides use Unicode NFKC normalization, lowercase text, Russian ё → е and runs of letters or numbers. Punctuation separates words. Over 100% is possible. The comparison runs in a short-lived worker outside speech timing. The app checks the exact demo audio and reference before scoring. A personal recording has no reference, even if its file name matches a demo.
@@ -64,7 +66,7 @@ The browser divides the minimum number of word insertions, deletions and substit
 
 [Ranking results](ranking/) · [Earlier second pass](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
 
-Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The app reads the current dictionary and compares up to four hypotheses per step (beam 4). Both passes use the same speech model and language data.
+Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The decoder compares up to four hypotheses per step (beam 4). Personal files and microphone recordings use the current dictionary. Both passes use the same speech model and language data.
 
 Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
 
@@ -155,7 +157,7 @@ Offsets are UTF-16 indices in the segment. `suggestion.count` counts words start
 
 ## Word review results
 
-With the [long-recording update](optimization/), the Russian hour has 279 paragraphs and the first pass learns 587 spellings. The app proposes `Небо` for a repeated weak `Нёбо` when there is a clearer `небо` elsewhere. This comparison stays manual. An isolated lowercase word with uncertainty confined to its ending needs more supporting evidence to reach the queue. This can leave some recognition errors unmarked. Any word remains editable by double-click.
+With the [long-recording update](optimization/), the [*White Nights* test file](../tests/fixtures/white-nights-ru.opus) has 279 paragraphs and the first pass learns 587 spellings. The app proposes `Небо` for a repeated weak `Нёбо` when there is a clearer `небо` elsewhere. This comparison stays manual. An isolated lowercase word with uncertainty confined to its ending needs more supporting evidence to reach the queue. This can leave some recognition errors unmarked. Any word remains editable by double-click.
 
 The review list still contains six entries on the first run and five after accepting `Небо`. We also replayed 775 individual Russian test files on the new cuts with and without the review adjustment. Both runs marked the same three emitted errors with beam 1 and the same four with beam 4. Neither run applied an automatic substitution on that split.
 
@@ -163,7 +165,7 @@ At a recognition cut the model loses context on one side. A stricter review rule
 
 ### Earlier review comparison
 
-We compared [the previous app](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920) with the earlier review implementation in Chrome 159 on a MacBook Pro M4 Pro. Each run processed the complete Russian example with WebGPU.
+We compared [the previous app](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920) with the earlier review implementation in Chrome 159 on a MacBook Pro M4 Pro. Each run processed the complete Russian *White Nights* recording with WebGPU.
 
 | Russian hour, 8,274 words | Previous | Review update |
 | --- | ---: | ---: |
@@ -234,8 +236,8 @@ We also replayed the scored WebGPU words from Russian recordings. Each file had 
 
 | Input | Automatic changes | What we checked |
 | --- | ---: | --- |
-| English example, both beam widths | 1 per pass | `Putersburg` became `Petersburg` in text, search and export. Both the CPU and GPU runs reused the spelling in a separate excerpt after reload. |
-| Russian example, both beam widths | 0 | No changes to the one-hour transcript. |
+| English White Nights upload, both beam widths | 1 per pass | `Putersburg` became `Petersburg` in text, search and export. Both the CPU and GPU runs reused the spelling in a separate excerpt after reload. |
+| Russian White Nights upload, both beam widths | 0 | No changes to the one-hour transcript. |
 | Russian FLEURS, 356 dev and 775 test clips, both beam widths | 0 | Human-reference word error counts stayed the same. Suggestions awaiting review receive no credit. |
 | Balalaika, 193 separate files, 32,645.55 s, beam 1 | 0 | Checked for unexpected changes. This set has machine-generated references. |
 
@@ -336,7 +338,7 @@ STANDALONE=1 node tests/word-choices.mjs
 node tests/word-choices.mjs --public
 ```
 
-The [Russian hour check](../tests/word-review.mjs) covers capitalization, learning, language isolation, review, search, export and improvement. The English automatic check extracts two excerpts of *White Nights* in memory. It transcribes the shorter clip before and after the full hour, plays both occurrences in the longer excerpt, reloads the page, checks a second language, saves a user override, clears the automatic list and rechecks the override. The public run uses the deployed page and actual model downloads.
+The [Russian White Nights upload check](../tests/word-review.mjs) covers capitalization, learning, language isolation, review, search, export and improvement. The English automatic check extracts two excerpts of *White Nights* in memory. It transcribes the shorter clip before and after the full hour, plays both occurrences in the longer excerpt, reloads the page, checks a second language, saves a user override, clears the automatic list and rechecks the override. The public run uses the deployed page and actual model downloads.
 
 For the catalog sweep set `TINYASR_MODELS_DIR` to the directory with all 37 verified archives and both speaker models. Supply one speech WAV per language code in the samples directory, including the full variant label. Some variants can share a recording. We checked 94 codes with 74 distinct clips. This checks execution and CPU/WebGPU agreement separately from accuracy.
 

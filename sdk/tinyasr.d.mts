@@ -41,6 +41,8 @@ export interface Segment {
 export function selectRefinedSegments(first: readonly Segment[], refined: readonly Segment[]): Segment[];
 export interface Result {
   text: string;
+  /** Present on an explicitly requested dictionary-free run. */
+  acousticOnly?: true;
   segments: Segment[];
   duration: number;
   cpuWorkers: 0 | CpuWorkers;
@@ -109,6 +111,9 @@ export interface TranscriptionOptions extends RequestOptions {
   /** Width 1 (default) checks close token alternatives where a word table is available.
    * Width 4 also lifts quiet file windows and compares complete paths. */
   beam?: 1 | 4;
+  /** Return the decoder output without word ranking, previous-window hints or
+   * external spellings. Cannot be combined with nonempty dictionary, vocabulary or replacements. */
+  acousticOnly?: boolean;
   /** Include relative logit margins for manual review. */
   wordScores?: boolean;
   /** Run speaker analysis alongside transcription, sharing the decoded stream. */
@@ -146,7 +151,7 @@ export class LiveAudio {
 export class Transcriber {
   constructor(options?: {language?:string; backend?:Backend; cpuWorkers?:CpuWorkers});
   /** Prepare saved speech and optionally speaker models. No downloads. Returns false if speech or required ranking data is missing. */
-  warmup(options?: {diarization?: boolean}): Promise<boolean>;
+  warmup(options?: {diarization?: boolean; acousticOnly?: boolean}): Promise<boolean>;
   transcribe(file:Blob | LiveAudio, options?:TranscriptionOptions): Promise<Result>;
   /** Request up to four alternative readings for a word or phrase after
    * transcription. Pass the audio Blob from onAudio for a video. Uses the

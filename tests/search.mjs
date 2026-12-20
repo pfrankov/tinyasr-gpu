@@ -8,7 +8,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { searchModelFor } from '../web/search-models.js';
 import {rankModelFor} from '../web/rank-models.js';
-import { fixture, reply, spec, stubAppModels, voiceUrls, waitForResult } from './pinned.mjs';
+import { ruDemo, fixture, reply, spec, stubAppModels, voiceUrls, waitForResult } from './pinned.mjs';
 
 const published = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -127,10 +127,19 @@ async function run(code) {
     }
   }
   await page.goto(url);
+  if (ru) {
+    // Cache the regular recognition path for the offline upload at the end.
+    // The sample itself must also work with this worker already initialized.
+    await el('audio').setInputFiles('tests/fixtures/ru.wav');
+    await waitForResult(page);
+    assert.match(await el('text').innerText(),/полчаса/);
+    await el('again').click();
+    await el('browse').waitFor();
+  }
   await el('example').click();
   await waitForResult(page,{timeout:180000});
   const original = await save();
-  assert.equal(original.trimEnd().split('\n').length,ru?279:274);
+  assert.equal(original.trimEnd().split('\n').length,ru?ruDemo.rows:274);
   const query = el('query');
   reviewing = true;
   assert.equal(await page.locator('.find input').count(),1);
@@ -138,9 +147,9 @@ async function run(code) {
   assert.equal(await el('counter').textContent(),ru?'Нет':'None');
   assert.deepEqual(requests,[]);
   const workers = new Set(page.workers());
-  const term = ru?'мебель':'lonely';
-  const first = ru?'04:41':'00:37';
-  const extra = ru?'07:20':'01:14';
+  const term = ru?'лодка':'lonely';
+  const first = ru?'55:56':'00:37';
+  const extra = ru?'56:09':'01:14';
   const incoming = Promise.all(files.map(f => page.waitForRequest(f.url)));
   await query.fill(term);
   assert.equal(await time(),first);
@@ -149,7 +158,7 @@ async function run(code) {
     // The first hit and keyboard remain usable during a stalled download.
     assert.deepEqual(await number(),ru?[1,1]:[1,3]);
     assert.equal(await found.locator('mark').count(),1);
-    await query.fill(ru?'ночь':'day');
+    await query.fill(ru?'Александр':'day');
     await query.fill(term);
     if (!ru) await query.press('Enter');
     release.resolve();
@@ -176,13 +185,13 @@ async function run(code) {
   await el('next').click();
   assert.equal(await time(),visited[index-1]);
   assert.equal(await el('player').evaluate(p=>p.currentTime),0);
-  const paraphrase = ru?'девочка осталась сиротой':'crying girl';
-  const expected = ru?'57:56':'12:38';
+  const paraphrase = ru?ruDemo.phrase:'crying girl';
+  const expected = ru?ruDemo.time:'12:38';
   await query.fill(paraphrase);
   await settled();
   assert.equal(await time(), expected);
   assert.equal(await found.locator('mark').count(),0);
-  assert.match(await found.locator('bdi').innerText(),ru?/умерли и мать, и отец/:/girl was crying/);
+  assert.match(await found.locator('bdi').innerText(),ru?/Лиза разливала чай/:/girl was crying/);
   assert.equal(await save(),original);
   assert.equal(await el('player').evaluate(p=>p.currentTime),0);
   await page.setViewportSize({width:390,height:844});

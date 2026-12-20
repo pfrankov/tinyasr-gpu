@@ -1,6 +1,6 @@
 """Recreate and verify one hour of LibriVox audio without playing it.
 
-Use the original Russian M4B or both English MP3s in reading order, as linked
+Use the original Russian MP3 or both English MP3s in reading order, as linked
 in NOTICE.md. The website build uses the committed clips directly.
 """
 
@@ -19,7 +19,7 @@ SAMPLES = 3_600 * RATE
 # chapter introductions and credits and join the readers during a pause.
 SOURCES = {
     "ru": [
-        ("de67002728a26a4f0428338e032ce1aa0ca61b1075ba9801da92d0cd20a4de43", 28_920, 3_628_920),
+        ("3b375c49367d683a4d94fc7647f1d91a6871f3b731f4d99cd725a5a6bc80ff86", 9_300, 3_609_300),
     ],
     "en": [
         ("cab94e5df2adb8075f4f259f1d95e697a3d995b7b8b4829e78d11a3a3b065ed4", 39_000, 1_735_800),
@@ -27,7 +27,7 @@ SOURCES = {
     ],
 }
 CLIPS = {
-    "ru": ("example.opus", "c2f3c2c7c55009a0c1f01af09a2249c90385a017c675a73637bda60c5f9bf15b"),
+    "ru": ("example.opus", "6813c582e3562d59f2b0d08b45b71d43ad9a748964eb0b18622f463136213022"),
     "en": ("example-en.opus", "568fa0866d6d2ba24a9a27ca7b8b80f51b4dc1a8a4ce04ab6e3b20537f3378c0"),
 }
 
@@ -70,13 +70,13 @@ def check_recording(language, originals):
                 copy_excerpt(original, start, end, full, out)
             if out.getnframes() != SAMPLES:
                 raise ValueError("Expected exactly one hour")
-        # Three-second Ogg pages keep the English clip under 2.5 MB without
-        # lowering the Opus bit rate or altering a single audio packet.
-        pages = ["-page_duration", "3000000"] if language == "en" else []
+        # Three-second Ogg pages keep framing overhead low on both clips.
+        bitrate = {"ru": "5600", "en": "6k"}[language]
         convert(
             "-i", clip, "-map_metadata", "-1", "-ac", "1", "-ar", str(RATE),
-            "-c:a", "libopus", "-b:a", "6k", "-vbr", "on", "-application", "voip",
-            "-frame_duration", "60", "-compression_level", "10", *pages, "-bitexact", result,
+            "-c:a", "libopus", "-b:a", bitrate, "-vbr", "on", "-application", "voip",
+            "-frame_duration", "60", "-compression_level", "10", "-page_duration", "3000000",
+            "-bitexact", result,
         )
         verify(result, digest)
         print(f"Verified {name}, {SAMPLES} samples, {result.stat().st_size} bytes, SHA-256 {digest}")
@@ -88,5 +88,5 @@ if __name__ == "__main__":
     parser.add_argument("originals", type=Path, nargs="+")
     args = parser.parse_args()
     if len(args.originals) != len(SOURCES[args.language]):
-        parser.error("Pass one Russian M4B or two English MP3s in reading order")
+        parser.error("Pass one Russian MP3 or two English MP3s in reading order")
     check_recording(args.language, args.originals)

@@ -88,7 +88,9 @@ We dropped the same hour on the Windows app with no delay between file entry and
 
 Both builds made six weight requests with an empty cache and zero with saved weights. To reproduce, use `node scripts/benchmark-startup.mjs ru 0 100 1` and repeat with `en` in each checkout. Use the matching benchmark script and tables for each revision.
 
-## What the demo displays
+## Archived demo scores
+
+This experiment used the two readings of *White Nights* and the [previous demo workflow](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/web/quality.js). The [current demo comparison](../verification.md#one-hour-demo-wer) isolates the decoder and uses a new Russian recording.
 
 These are checks of the actual displayed text in a fresh browser profile. The reader includes automatic spelling decisions. Speaker names and timestamps do not enter WER.
 
@@ -99,7 +101,7 @@ These are checks of the actual displayed text in a fresh browser profile. The re
 
 The SDK before app corrections returned 1,652 → 1,633 errors for Russian and 423 → 416 for English. Direct beam 4 gave 1,611 and 410 respectively. The app also checks for omitted passages against the first transcript. This explains why the displayed results can differ from an isolated model run.
 
-The [references](../../NOTICE.md#reference-words-for-the-two-demos) come from the corresponding editions of *White Nights* and the spoken chapter transitions. They are book-based references, with possible differences in diction, edition, contractions and hyphenation. The browser scores each version locally and checks both audio and word sequence hashes. The [browser test](../../tests/demo-wer.mjs) reads the rendered words and recomputes WER independently with the Python scorer after the first pass, improvement, undo and a manual edit. Personal recordings have no reference.
+The [archived references](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/NOTICE.md#reference-words-for-the-two-demos) come from the corresponding editions of *White Nights* and the spoken chapter transitions. They are book-based references, with possible differences in diction, edition, contractions and hyphenation. The browser scores each version locally and checks both audio and word sequence hashes. The [browser test](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/tests/demo-wer.mjs) reads the rendered words and recomputes WER independently with the Python scorer after the first pass, improvement, undo and a manual edit. Personal recordings have no reference.
 
 Chrome, Playwright WebKit and Firefox on the Mac agreed on both displayed scores. On Windows we also reloaded the standalone HTML with the network disabled after saving the models. Both passes, editing and WER worked offline. Cancelling or interrupting a second pass kept the preceding transcript and score. Changing one word in the reference file while keeping the embedded audio digest and file size intact disabled scoring and left playback and export available.
 

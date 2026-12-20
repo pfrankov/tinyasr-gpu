@@ -1,4 +1,4 @@
-// Measure both built-in hours from a fresh profile and then with learned
+// Upload the same two test files from a fresh profile and then with learned
 // spellings. The measurement wrapper is served only inside this browser.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -16,11 +16,11 @@ const measure=`
   export function initQuality(options) {
     const quality=create(options);
     const ready=quality.ready;
-    quality.ready=function(file,parts,stats,audio) {
+    quality.ready=function(...args) {
       const start=performance.now();
-      const result=ready.call(this,file,parts,stats,audio);
+      const result=ready.apply(this,args);
       const end=performance.now();
-      window.reviewTiming={model:stats.computeMs,check:end-start,text:end-window.sampleStart};
+      window.reviewTiming={model:args[2].computeMs,check:end-start,text:end-window.sampleStart};
       return result;
     };
     return quality;
@@ -34,7 +34,7 @@ async function open(site,language) {
   await stubSearch(page,language);
   await page.route(site.url+'quality.js',r=>r.fulfill({contentType:'text/javascript',body:measure}));
   await page.goto(site.url);
-  await page.locator('#example').evaluate(button=>button.addEventListener('click',()=>{
+  await page.locator('#audio').evaluate(input=>input.addEventListener('change',()=>{
     window.reviewTiming=null;
     window.sampleStart=performance.now();
   },{capture:true}));
@@ -42,7 +42,7 @@ async function open(site,language) {
 }
 
 async function run({page,errors,name},language,i) {
-  await page.locator('#example').click();
+  await page.locator('#audio').setInputFiles(language==='ru'?'tests/fixtures/white-nights-ru.opus':'web/example-en.opus');
   await waitForResult(page,{timeout:180000});
   const data=await page.evaluate(language=>{
     const get=id=>document.getElementById(id);

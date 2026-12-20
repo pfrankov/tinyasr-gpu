@@ -96,7 +96,8 @@ try {
   await page.waitForFunction(()=>document.getElementById('player').paused);
   await page.reload();
   if (process.env.CPU) await el('backend').selectOption('cpu');
-  await el('example').click();
+  // Exercise learning on a user file, outside the isolated demo.
+  await el('audio').setInputFiles('web/example-en.opus');
   const hour=await finish();
   assert.doesNotMatch(hour,/Putersburg/);
   assert.match(hour,/Petersburg sky/);

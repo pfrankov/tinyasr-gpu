@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
-import { spec, voiceUrls } from './pinned.mjs';
+import { ruDemo, spec, voiceUrls } from './pinned.mjs';
 import { rankModelFor } from '../web/rank-models.js';
 import { examples } from '../web/examples.js';
 import { checkPreload } from './preload.mjs';
@@ -64,8 +64,8 @@ async function check(locale, language) {
     assert.match(await el(id).getAttribute('aria-label'),en?/with timestamps/:/с таймкодами/);
   }
   assert.equal(await el('language').getAttribute('title'), en?'English':'Русский');
-  assert.equal(await el('bookTitle').textContent(), en?'White Nights':'Белые ночи');
-  assert.equal(await page.locator('.metadata').textContent(), en?'1 hour · 2.49 MB':'1 час · 2,43 МБ');
+  assert.equal(await el('bookTitle').textContent(), en?'White Nights':ruDemo.title);
+  assert.equal(await page.locator('.metadata').textContent(), en?'1 hour · 2.49 MB':'1 час · 2,44 МБ');
   assert.equal(await el('speed').locator('option').first().textContent(), en?'0.5×':'0,5×');
   assert.equal(await el('play').getAttribute('aria-label'), en?'Play':'Воспроизвести');
   assert.equal(await el('query').getAttribute('placeholder'), en?'Find in transcript':'Найти в тексте');
@@ -79,7 +79,7 @@ async function check(locale, language) {
   assert.match(await el('formats').textContent(),/MP4, MOV/);
   assert.match(await el('hint').textContent(),en?/audio or video/:/аудио или видео/);
   assert.match(await el('speakerInfo').textContent(),en ? /Hugging Face \(29\.8 MB\)/ : /Hugging Face \(29,8 МБ\)/);
-  assert.match(await el('credits').textContent(),en?/Constance Garnett/:/Валерий Яковлев/);
+  assert.match(await el('credits').textContent(),en?/Constance Garnett/:/Гончарова.*tovarisch/);
   const labels = await page.evaluate(() => Array.from(document.querySelectorAll('[data-text],[data-label],[data-title]'))
     .flatMap(el=>[
       ...(el.dataset.text?[el.textContent]:[]),
@@ -91,8 +91,9 @@ async function check(locale, language) {
     assert.doesNotMatch(value,en?/undefined|[а-яё]/i:/undefined/);
   }
   await el('language').selectOption(en?'ru':'en');
-  assert.equal(await el('bookTitle').textContent(), en?'Белые ночи':'White Nights');
-  assert.match(await el('bookLink').getAttribute('href'), en?/librivox.org\/557$/:/white-nights-other-stories/);
+  assert.equal(await el('bookTitle').textContent(), en?ruDemo.title:'White Nights');
+  assert.match(await el('bookLink').getAttribute('href'), en?/obyknovennaya-istorya-by-ivan-goncharov/:/white-nights-other-stories/);
+  assert.match(await el('credits').textContent(), en?/Goncharov.*tovarisch/:/Констанс Гарнетт/);
   assert.equal(await page.locator('html').getAttribute('lang'),language);
   await el('language').selectOption('ja');
   assert.ok(await el('example').isHidden());
@@ -131,14 +132,14 @@ async function check(locale, language) {
   const file = en?'example-en.opus':'example.opus';
   const response = page.waitForResponse(url+file);
   await el('example').click();
-  assert.equal((await (await response).body()).length,en?2487574:2432266);
+  assert.equal((await (await response).body()).length,en?2487574:2441895);
   await el('notice').waitFor();
   assert.match(await el('notice').textContent(),en?/internet connection/:/подключение к интернету/);
   assert.equal(attempts,1);
-  assert.equal(tables,1);
+  assert.equal(tables,0,'a demo never requests a ranking table');
   assert.ok(await el('wer').isHidden());
   assert.deepEqual(local.filter(path=>path.endsWith('.wer.json')),[examples[language].reference]);
-  assert.equal(await el('filename').textContent(),en?'White Nights.opus':'Белые ночи.opus');
+  assert.equal(await el('filename').textContent(),en?'White Nights.opus':ruDemo.title+'.opus');
   assert.deepEqual(local.filter(name=>name.endsWith('.opus')),[file]);
   assert.deepEqual(errors,[]);
   await page.close();

@@ -86,16 +86,21 @@ try {
     const word = document.querySelector('#text .spoken')?.getBoundingClientRect();
     return word?.top > pane.top && word.bottom < pane.bottom && !window.scrollY;
   });
-  await page.locator('#player').evaluate(a=>{a.currentTime=1717.65;});
+  // At 28:37 the new reader pauses after «оборвёт» from .40 to .84.
+  await page.locator('#player').evaluate(a=>{a.currentTime=1717.20;});
   await page.waitForFunction(()=>document.getElementById('position').textContent==='28:37');
   assert.ok(await visible(),'a distant seek must not scroll through all paragraphs');
   const word = await page.locator('.spoken').textContent();
+  assert.match(word,/^оборв[её]т$/i);
   for (const [width,height] of [[390,844],[844,390],[1120,750],[320,568]]) {
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
     assert.ok(await visible(), 'resize keeps the current word in view at '+width);
     assert.equal(await page.locator('.spoken').textContent(), word);
   }
+  await page.locator('#player').evaluate(a=>{a.currentTime=1717.65;});
+  await page.waitForFunction(()=>!document.querySelector('#text .spoken'));
+  assert.equal(await page.locator('#text p.target').count(),1);
   await page.locator('#text').evaluate(pane=>pane.dispatchEvent(new WheelEvent('wheel',{deltaY:200})));
   const follow = await page.locator('#follow').boundingBox();
   const text = await page.locator('#text').boundingBox();

@@ -60,15 +60,40 @@ DICTIONARY=terms.txt WORD_SCORES=1 BEAM=4 node scripts/benchmark.mjs webgpu web/
 
 `BEAM` accepts `1` (default) or `4`. `WORD_SCORES=1` requests the same margins as the app. The final summary includes the number of dictionary entries. The SDK reads only the terms supplied in that request. To compare with a warm hour, keep the first long call separate and take the median of the remaining calls. See the [accuracy and review checks](recognition.md#reproduce-the-accuracy-checks) for corpus commands.
 
+### Measure demo WER
+
+Use the same SDK, browser and device for all three recordings. The older Russian control uses its reference from commit [8becc5c](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/web/example.wer.json), so that row requires the commit in local Git history. Both current demos are self-contained in the checkout.
+
+```sh
+npm run standalone
+export CHROME_CHANNEL=chrome
+unset DICTIONARY
+for beam in 1 4
+do
+  DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu tests/fixtures/white-nights-ru.opus ru 2
+  DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu web/example.opus ru 2
+  DEMO_WER=1 BEAM=$beam node scripts/benchmark.mjs webgpu web/example-en.opus en 2
+done
+node tests/demo-wer.mjs
+node tests/demo-wer.mjs --standalone
+CPU=1 node tests/demo-wer.mjs
+BROWSER=webkit node tests/demo-wer.mjs
+```
+
+`DEMO_WER=1` requires `acousticOnly: true` in the SDK, rejects a supplied dictionary and skips the word table and per-recording context. After timing, the runner verifies the recording and reference hashes. It reports both word counts, WER, the recording hash and transcript hash. Run the two Russian commands again in reverse order to check for state carried between calls.
+
+The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. The **Improve** button applies missing-speech protection after beam 4. To check an already deployed version, run `node tests/demo-wer.mjs --public` against the matching checkout. See the [results](verification.md#one-hour-demo-wer).
+
 ### Measure first-pass ranking
 
 See [paired results](ranking/first-pass.md) for both GPUs and the CPU. Build the current SDK and a clean checkout of [5c32008](https://github.com/pfrankov/tinyasr-gpu/tree/5c320086a16ff5639418b1032eec510fcca5a031). Set `OLD_SDK` to the old `target/sdk` directory. Use [local weights](#use-local-weights) and run the commands from the current checkout.
 
 ```sh
-export CHROME_CHANNEL=chrome WORD_SCORES=1 DEMO_WER=1 TINYASR_MODELS_DIR="$PWD/.cache"
+export CHROME_CHANNEL=chrome WORD_SCORES=1 TINYASR_MODELS_DIR="$PWD/.cache"
+unset DEMO_WER DICTIONARY
 for lang in ru en
 do
-  file=web/example.opus
+  file=tests/fixtures/white-nights-ru.opus
   if [ "$lang" = en ]; then file=web/example-en.opus; fi
   CANDIDATE_DIR="$OLD_SDK" BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
   CANDIDATE_DIR=target/sdk BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
@@ -78,7 +103,7 @@ done
 
 Run each of the six possible command orders once. Reverse the order for English and alternate which language starts each round. For CPU, replace `webgpu` with `cpu` and set `CPU_WORKERS=6`. Compare the median and best `computeMs`, time to first segment and `totalMs` separately.
 
-`DEMO_WER=1` verifies the recording and reference hashes and scores the SDK transcript after timing. The last row includes word errors, reference length and WER in percent. To check the displayed text including spelling edits and missing-speech protection, run `node tests/demo-wer.mjs`. Pass `--standalone` for the packaged HTML or `--public` for the deployed site. This check uses Python 3 and the independent corpus scorer.
+For the archived comparison of ranked transcripts, use the [original runner and scoring setup](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/docs/benchmarks.md#measure-first-pass-ranking). The current demo benchmark always isolates the decoder.
 
 ### Measure the Improve button
 
@@ -200,7 +225,7 @@ node scripts/benchmark-live-words.mjs cpu 3 > words-cpu.jsonl
 
 To reproduce the [comparison](verification.md#word-latency), set `BASELINE_DIR` to the built site from `a5fdb86` before running those two commands. The runner alternates the order of the two builds and checks equality within each language and backend. Use `CANDIDATE_DIR` for a build outside `dist`. Run one benchmark at a time with the computer awake. Each pair takes at least a minute per backend.
 
-- The 13.4 s Russian input combines the [FLEURS fixture](../tests/fixtures/ru.wav) and the first eight seconds of the Russian example. The 16 s English input combines eight seconds from the English example at 0 and 1,820 s. Both recordings change speakers.
+- The 13.4 s Russian input combines the [FLEURS fixture](../tests/fixtures/ru.wav) and the first eight seconds of the [Russian White Nights recording](../tests/fixtures/white-nights-ru.opus). The 16 s English input combines eight seconds from the English example at 0 and 1,820 s. Both recordings change speakers.
 - The script lists approximate word endings in milliseconds, marked by listening to the clips and inspecting the waveform. It aligns visible words in order, ignoring case and punctuation. Consecutive words can blend together, so the results describe these clips and have no sample-level precision.
 - `firstMs` measures the delay from the marked end to the first frame in which the correct word reaches 50% opacity. `stableMs` starts at the same boundary and ends when the word stays correct through the final result. Early predictions count as zero delay. Scores cover words shared by the reference and final transcript. A word seen only at completion uses the completion time.
 - Pool individual word delays for the median and 90th percentile. Divide the sum of `singles` by the sum of `updates` to measure how often the draft gains exactly one word. This counts text changes before the fade. Revisions that keep or reduce the word count are excluded.
@@ -324,7 +349,7 @@ The first check intercepts all model URLs and requires no saved weights. For a r
 
 ## Word review and learning
 
-The [word review benchmark](../scripts/benchmark-review.mjs) measures both one-hour examples in Chrome with WebGPU. It checks that the transcript, timestamps and speaker labels stay identical across passes and that the review count matches the actual underlines. Use the [local speech archive](#use-local-weights) to avoid downloading the same weights on each run.
+The [word review benchmark](../scripts/benchmark-review.mjs) loads the Russian and English *White Nights* files as ordinary uploads in Chrome with WebGPU. It checks that the transcript, timestamps and speaker labels stay identical across passes and that the review count matches the actual underlines. Use the [local speech archive](#use-local-weights) to avoid downloading the same weights on each run.
 
 ```sh
 npm run build
@@ -335,9 +360,9 @@ node scripts/benchmark-review.mjs 5 > word-review.csv
 
 Set `BASELINE_DIR` to another built site with the same pause detector and expected transcript. The runner alternates the two sites, each with its own browser storage. It accepts one to seven measured passes per language. Run 0 starts with an empty profile and populates the vocabulary. Use later runs for warm medians.
 
-For the [archived review comparison](https://github.com/pfrankov/tinyasr-gpu/blob/693c94d34ad49013fc9021ff9176fbfdf38d6b66/docs/benchmarks.md#word-review-and-learning), run the script from `693c94d` against `ea44149`. Both used 277 Russian paragraphs. The current example has 279. The [accuracy and queue benchmark](optimization/reproduce.md) can compare different cuts.
+For the [archived review comparison](https://github.com/pfrankov/tinyasr-gpu/blob/693c94d34ad49013fc9021ff9176fbfdf38d6b66/docs/benchmarks.md#word-review-and-learning), run the script from `693c94d` against `ea44149`. Both used 277 Russian paragraphs. The same recording now produces 279 paragraphs. The [accuracy and queue benchmark](optimization/reproduce.md) can compare different cuts.
 
-`model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from the sample click end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
+`model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from file selection end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
 
 ### On-demand spelling choices
 
@@ -352,7 +377,7 @@ The [choice benchmark](../scripts/benchmark-choices.mjs) reopens each selected W
 
 ## Measuring file startup
 
-Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
+The Russian control is [White Nights](../tests/fixtures/white-nights-ru.opus). Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
 
 Prepare the [local speech archive](#use-local-weights) first. These commands time the current app. For the [archived two-build comparison](https://github.com/pfrankov/tinyasr-gpu/blob/97b92981efdf52f987ce6db7816f5ddcc1f99683/docs/benchmarks.md#measuring-file-startup), run the script from `97b9298` against `817f8a4`. That study predates the change to Russian pause detection.
 
@@ -377,7 +402,7 @@ Each JSON line records milliseconds. Compare medians separately by browser, lang
 
 ## Transcript search
 
-Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app.
+Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app. It opens a short Russian upload first to cache the standard word table for an offline file change. The demos skip that table.
 
 ```sh
 npm run standalone
@@ -390,7 +415,7 @@ For a local run with `TINYASR_MODELS_DIR` set, first [prepare the speech archive
 
 Each JSON record gives the browser version, query count, sorted `times` in milliseconds, median, 95th percentile and expected and actual timestamps per query. The test warms the index, disconnects the browser and repeats the [query set](../tests/fixtures/search.json) five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside this timer.
 
-The separate `startup` array covers six searches from a cleared field with a new worker and saved weights. The test focuses the field, then pastes a paraphrase immediately or after 300 ms. Compare `answerMs` for each condition. Add the actual `focusMs` to time from focus. Each Russian run must land on 57:56, each English run on 12:38.
+The separate `startup` array covers six searches from a cleared field with a new worker and saved weights. The test focuses the field, then pastes a paraphrase immediately or after 300 ms. Compare `answerMs` for each condition. Add the actual `focusMs` to time from focus. The current Russian query `чаепитие на берегу` must land on 42:25. The English query `crying girl` must land on 12:38.
 
 For a positive query check whether any manually chosen target appears in the list. An empty target list means the query should return nothing. This small set was used during tuning. Report negative results separately and inspect the extra passages before drawing conclusions about quality. See [reference results](verification.md#transcript-search).
 
@@ -476,11 +501,11 @@ Choose `cpu` for a CPU run or `amd` to require an AMD Vulkan adapter. Discard th
 
 The Russian package requires Python 3.12 and [uv](https://docs.astral.sh/uv/). Choose one of `make cuda` on Linux x86-64 with NVIDIA, `make metal` on Apple Silicon or `make coreml` for Metal plus Core ML. These targets install the pinned package, prepare `.cache/en-ru-uk.tzf` and check a short fixture. See the [platform requirements](../native/README.md).
 
-Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
+Use the archived Russian *White Nights* fixture to reproduce the published measurements. Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
 
 ```sh
 mkdir -p .cache
-ffmpeg -nostdin -n -v error -i web/example.opus -ac 1 -ar 16000 -c:a pcm_s16le -bitexact .cache/ru-1h.wav
+ffmpeg -nostdin -n -v error -i tests/fixtures/white-nights-ru.opus -ac 1 -ar 16000 -c:a pcm_s16le -bitexact .cache/ru-1h.wav
 native/.venv/bin/python - <<'PY'
 from hashlib import file_digest
 from pathlib import Path

@@ -68,7 +68,7 @@ The joint path reproduced all six previously recorded hashes of speaker turns on
 
 ## Speaker analysis alone
 
-Measured on December 17, 2026. All rows use the browser SDK in an otherwise empty page. The inputs are one hour each. The meeting is the same interval of AMI IN1014 on both machines. The English and Russian [LibriVox samples](../NOTICE.md#one-hour-recordings) have two readers and one reader respectively. See [machine specifications](verification.md#test-machines).
+Measured on December 17, 2026. All rows use the browser SDK in an otherwise empty page. The inputs are one hour each. The meeting is the same interval of AMI IN1014 on both machines. The [English](../web/example-en.opus) and [Russian](../tests/fixtures/white-nights-ru.opus) readings of *White Nights* have two readers and one reader respectively. See [machine specifications](verification.md#test-machines).
 
 **Analysis** is the median time spent running the speaker models, including their signal processing, plus global clustering. Overlapping work counts once. **Speed** is audio duration divided by that unrounded time. **SDK call** is the median wall time including worker startup, verification of cached weights, model initialization, file reads and decoding. Neither figure includes transcription, playback or rendering the UI. The first network download is excluded from these warm-cache runs.
 

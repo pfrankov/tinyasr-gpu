@@ -19,7 +19,7 @@ if (!directory || !Number.isInteger(count) || count<1 || count>7 || (option && !
   throw Error('Usage: node scripts/benchmark-batches.mjs CORPUS [RUNS 1..7] [LANGUAGE] [--improve|--candidates|--acoustic]');
 }
 const pack=spec(language);
-const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env);
+const recognition=await recognitionOptions(language,improve||capture?{...process.env,BEAM:'4',WORD_SCORES:'1'}:process.env,acoustic);
 const weights=resolve(process.env.TINYASR_MODELS_DIR || '.cache',pack.name+'.gz');
 const manifest=JSON.parse(await readFile(join(directory,'manifest.json'),'utf8'));
 assert.ok(Array.isArray(manifest.files) && manifest.files.length>0 && manifest.files.length<=10000);
@@ -162,7 +162,7 @@ try {
         // Replay the app's decision step outside model timing. Start each
         // pass with an empty, in-memory vocabulary and keep file boundaries.
         const memory=new Map();
-        const db=personalDictionary({getItem:k=>memory.get(k)??null,
+        const db=recognition.acousticOnly ? null : personalDictionary({getItem:k=>memory.get(k)??null,
           setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)});
         for (const [i,row] of rows.entries()) {
           if (first) {
@@ -176,15 +176,18 @@ try {
             row.text=row.segments.map(s=>s.text).filter(Boolean);
             row.empty_parts=row.parts-row.text.length;
           }
-          const {words:knownWords,strong}=db.history(language);
-          const d=suggestWords(row.segments,{language,dictionary:recognition.dictionary,knownWords,strong});
-          db.observe(language,d.learned,d.strong,audio[i].size);
+          let review;
+          if (db) {
+            const {words:knownWords,strong}=db.history(language);
+            review=suggestWords(row.segments,{language,dictionary:recognition.dictionary,knownWords,strong});
+            db.observe(language,review.learned,review.strong,audio[i].size);
+          }
           row.words=[];
           row.review=[];
           row.automatic=[];
           for (const {text,words} of row.segments) for (const w of words) {
-            const hint=d.suggestions.get(w);
-            if (d.checks.has(w)) row.review.push(row.words.length);
+            const hint=review?.suggestions.get(w);
+            if (review?.checks.has(w)) row.review.push(row.words.length);
             if (hint?.automatic) row.automatic.push([row.words.length,hint.text]);
             row.words.push([text.slice(w.from,w.to),w.margin]);
           }
@@ -224,7 +227,8 @@ try {
     console.error(JSON.stringify({run:i,warmup:i===0,browser:browser.version(),dataset:manifest.dataset,
       ...(improve?{kept:rows.reduce((n,row)=>n+row.kept,0)}:{}),
       ...(score?{rankMs,reranked:rows.reduce((n,row)=>n+row.reranked,0)}:{}),
-      beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary.length,
+      beam:recognition.beam,wordScores:recognition.wordScores,dictionarySize:recognition.dictionary?.length??0,
+      acousticOnly:acoustic,
       language,inputSha256,width,files:rows.length,parts,emptyParts,emptyFiles,groups,audio_s:samples/16000,
       nonempty_s:nonempty/16000,compute_s:milliseconds/1000,realtime_x:(nonempty/16000)/(milliseconds/1000),sha256:digest}));
   }
