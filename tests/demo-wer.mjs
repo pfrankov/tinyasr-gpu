@@ -9,11 +9,11 @@ import {examples} from '../web/examples.js';
 import {serve} from '../scripts/serve.mjs';
 import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload} from './pinned.mjs';
 
-// Observed in the independent beam-5 trial on both one-hour recordings.
+// Observed in the independent selective boundary trial on both hours.
 // These checks live outside the page and never enter the recognition input.
 const expected={
-  ru:{words:7603,initial:353,improved:327},
-  en:{words:9315,initial:415,improved:400}
+  ru:{words:7603,initial:353,improved:317},
+  en:{words:9315,initial:415,improved:397}
 };
 
 const published=process.argv.includes('--public'),standalone=process.argv.includes('--standalone');
@@ -133,6 +133,12 @@ try {
     await page.locator('#improve[data-mode=undo]').waitFor();
     await check('improved',initial);
     const enhanced=await page.locator('#text p bdi').allTextContents();
+    if(language==='ru' && kind===chromium){
+      assert.match(enhanced.join(' '),/смертельно, а расстанетесь/);
+      const [download]=await Promise.all([page.waitForEvent('download'),el('save').click()]);
+      const text=await readFile(await download.path(),'utf8');
+      assert.match(text,/смертельно,\r?\n\[15:59\] а расстанетесь/);
+    }
     for (const [width,height] of [[320,640],[390,844],[668,375],[768,960],[1280,820]])
       await layout('improved',width,height);
     await el('improve').click();

@@ -63,7 +63,8 @@ export type ModelProgress = { type:'download'; loaded:number; total:number }
 export type Progress = { type:'extracting'; total?:number } | ModelProgress | { type:'loading' }
   | ({ type:'transcribed' } & Pick<Result, 'duration'|'computeMs'|'elapsedMs'|'backend'|'fallback'|'cpuWorkers'>)
   | { type:'ready'; total?:number; cpuWorkers:0|CpuWorkers; backend:Segment['backend']; fallback?:string }
-  | (Segment & { type:'segment'; processedSeconds:number; computeMs:number; total?:number; cpuWorkers:0|CpuWorkers; levels:Uint8Array; fallback?:string });
+  | { type:'recheck'; processedSeconds:number; computeMs:number; refinementProgress:number }
+  | (Segment & { type:'segment'; processedSeconds:number; computeMs:number; total?:number; cpuWorkers:0|CpuWorkers; levels:Uint8Array; fallback?:string; refinementProgress?:number });
 export interface RequestOptions<Event = Progress> {
   signal?: AbortSignal;
   onProgress?: (event:Event) => void;
@@ -112,6 +113,11 @@ export interface TranscriptionOptions extends RequestOptions {
    * Widths 4 and 5 lift quiet speech and compare complete paths. Improve uses 5
    * with early pruning for duration-based models. */
   beam?: 1 | 4 | 5;
+  /** Improve a completed file with beam 5. Supply its original, unsplit
+   * recognition windows. Protect missing speech and recheck uncertain
+   * boundaries with the same model. Use the returned segments for final
+   * text and timing, as progress events precede the boundary checks. */
+  previousSegments?: readonly Segment[];
   /** Return the decoder output without word ranking, previous-window hints or
    * external spellings. Cannot be combined with nonempty dictionary, vocabulary or replacements. */
   acousticOnly?: boolean;

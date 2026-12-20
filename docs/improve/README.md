@@ -1,4 +1,6 @@
-# Improve on a completed recording
+# Earlier comparison of two beam-4 passes
+
+This report covers the December 19 experiment. See the [current Improve results](../verification.md#one-hour-demo-wer) for beam 5 with selective boundary checks.
 
 [Try the app](https://pfrankov.github.io/tinyasr-gpu/) · [Reproduce the measurements](../benchmarks.md#measure-the-improve-button) · [SDK and editing behavior](../recognition.md#improve-a-recording) · [Scenarios in Russian](scenarios.ru.md)
 

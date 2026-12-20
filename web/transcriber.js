@@ -185,7 +185,7 @@ export class Transcriber {
   }
 
   async transcribe(file, { onProgress, onPartial, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
-    dictionary, replacements, vocabulary, beam = 1, wordScores = false, acousticOnly = false } = {}) {
+    dictionary, replacements, vocabulary, beam = 1, wordScores = false, acousticOnly = false, previousSegments } = {}) {
     const live = file instanceof LiveAudio;
     if (!live && (!(file instanceof Blob) || !file.size)) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
@@ -196,6 +196,12 @@ export class Transcriber {
     if (typeof acousticOnly !== 'boolean') throw new TypeError('Expected a boolean for acousticOnly');
     if (acousticOnly && (dictionary?.length || replacements?.length || vocabulary?.length))
       throw new TypeError('acousticOnly excludes dictionary, replacements and vocabulary');
+    if (previousSegments !== undefined) {
+      if (live || beam!==5 || acousticOnly || !Array.isArray(previousSegments) || !previousSegments.length)
+        throw new TypeError('previousSegments requires a completed first pass and beam 5');
+      wordScores=true;
+    }
+    const recheck=previousSegments?.length>1;
     const start = performance.now();
     const spelling = dictionaryPlan(this.#language, dictionary, replacements, vocabulary);
     if (this.#review) this.close();
@@ -283,6 +289,10 @@ export class Transcriber {
             }
             if (data.type === 'complete') {
               if (live) onAudio?.(file.wave);
+              // Progress describes the initial windows. Commit both sides of
+              // each verified boundary together, only on a successful pass.
+              if (data.changes) for (const [index,{text,words}] of data.changes)
+                segments[index]={...segments[index],text,words};
               const { duration, computeMs, elapsedMs, backend, fallback, cpuWorkers } = data;
               const metrics = {duration, computeMs, elapsedMs, backend, fallback, cpuWorkers};
               if (acousticOnly) metrics.acousticOnly=true;
@@ -370,7 +380,7 @@ export class Transcriber {
             closeVoice = () => { close(); reader.terminate(); };
             reader.postMessage({type:'live-voices', live:port}, [port]);
           }
-        } else if (movie || diarization || onWaveform || (this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
+        } else if (recheck || movie || diarization || onWaveform || (this.#cpuWorkers > 1 && file.size >= 1024 * 1024)) {
           const filePort = new MessageChannel();
           const control = new MessageChannel();
           const pcm = new MessageChannel();
@@ -380,7 +390,7 @@ export class Transcriber {
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
             {movie:movie ? file : undefined, language:this.#language});
           reader = helper('features', {input:pcm.port2,output:input.port1},
-            {playback:movie && Boolean(onAudio), diarization, beam});
+            {playback:movie && Boolean(onAudio), diarization, beam, recheck});
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
           transfers.push(control.port1, input.port2);
         }
@@ -394,6 +404,7 @@ export class Transcriber {
         }
         worker.postMessage({
           beam, wordScores, spelling, useTable, acousticOnly, live:inputPort, previews:Boolean(onPartial),
+          previous:previousSegments?.map(({start,end,text,words})=>({start,end,text,words})),
           audioPorts, port: port2, size: file.size, backend: this.#backend, cpuWorkers:this.#cpuWorkers,
           language: this.#language, ...(fresh ? { wasm: runtime.wasm } : {})
         }, transfers);

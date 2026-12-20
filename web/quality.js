@@ -4,7 +4,6 @@ import { clock } from './export.js';
 import { personalDictionary } from './personal.js';
 import { applyDictionary, applySuggestions, correctWords, keepCorrections, spellingKey } from './dictionary.js';
 import { suggestWords } from './suggestions.js';
-import { selectRefinedSegments } from './timing.js';
 import { localChoices, MAX_CHOICES } from './choices.js';
 import { needsReview, nextReview, visitSpeaker } from './reader.js';
 
@@ -512,10 +511,7 @@ export function initQuality({replace,refine,alternatives,score}) {
   $('wordForm').onsubmit=e=>{e.preventDefault();commit(false)};
   $('reviewWords').onclick=()=>nextReview(after);
   function switchTo(next) {
-    const parts=selectRefinedSegments(recording.parts,next.parts).map((s,i)=>{
-      const old=recording.parts[i];
-      return s===old ? old : identifyWindow(keepCorrections(old,s,splitting),i);
-    });
+    const parts=next.parts.map(identifyWindow);
     if (!parts.some(p=>p.text)) throw Error('No improved speech');
     recording={...next,audio:recording.audio,demo:recording.demo,...completeWords(parts,null,recording.demo)};
     after=0;

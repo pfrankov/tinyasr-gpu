@@ -2,17 +2,34 @@
 // Local pinned weights keep unrelated network variation out of the run.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
 import {chromium} from 'playwright';
 import {serve} from './serve.mjs';
 import {spec,stubAppModels,stubSearch,waitForResult} from '../tests/pinned.mjs';
+import {examples} from '../web/examples.js';
+import {normalizeWords,wordErrors} from '../web/wer.js';
 
-const [language='ru',count='3']=process.argv.slice(2);
-if (!['en','ru'].includes(language) || !/^[1-7]$/.test(count)) {
-  throw Error('Usage: node scripts/benchmark-improve.mjs ru|en [1..7]');
+const [language='ru',count='3',file,reference,...extra]=process.argv.slice(2);
+if (!['en','ru'].includes(language) || !/^[1-7]$/.test(count) || !!file!==!!reference || extra.length) {
+  throw Error('Usage: node scripts/benchmark-improve.mjs ru|en [1..7] [recording reference.wer.json|references.tsv]');
 }
 const {BASELINE_DIR,CANDIDATE_DIR='dist'}=process.env;
 const versions=BASELINE_DIR?['before','after']:['after'];
 const digests=new Map();
+
+// Score the final reader outside the timed interval. A joined FLEURS file
+// follows the filename order used by benchmark-boundaries.py.
+async function referenceWords() {
+  const source=await readFile(reference??resolve('web',examples[language].reference),'utf8');
+  if(reference?.endsWith('.tsv')) {
+    const rows=source.trim().split(/\r?\n/).map(line=>line.split('\t'));
+    assert.ok(rows.every(row=>row[1] && row[3]));
+    return rows.sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0).flatMap(row=>normalizeWords(row[3]));
+  }
+  const {vocabulary,words}=JSON.parse(source);
+  return words.map(i=>vocabulary[i]);
+}
 
 async function measure(version,pair) {
   const directory=version==='before'?BASELINE_DIR:CANDIDATE_DIR;
@@ -37,9 +54,14 @@ async function measure(version,pair) {
         return result;
       };
     });
-    await page.locator('#example').click();
-    await waitForResult(page);
+    if(file) await page.locator('#audio').setInputFiles(resolve(file));
+    else await page.locator('#example').click();
+    await waitForResult(page,{timeout:180000});
     await page.locator('#improve').waitFor();
+    const visible=async()=>normalizeWords((await page.locator('#text p bdi').allTextContents()).join(' '));
+    const original=await visible();
+    const ref=await referenceWords();
+    assert.ok(ref.length && original.length);
     for (const repeat of [false,true]) {
       const {first,improved,actionMs}=await page.evaluate(async repeat=>{
         const button=document.getElementById('improve');
@@ -66,9 +88,13 @@ async function measure(version,pair) {
       },repeat);
       if (version==='after') assert.equal(improved.beam,5);
       else assert.ok([4,5].includes(improved.beam),'Expected a refinement pass in the comparison build');
+      const words=await visible();
+      assert.ok(words.length);
+      const score={referenceWords:ref.length,firstEdits:wordErrors(ref,original),improvedEdits:wordErrors(ref,words)};
       for (const m of [first,improved]) {
         assert.equal(m.backend,'WebGPU');
-        assert.ok(Math.abs(m.duration-3600)<.02 && m.computeMs>0 && m.totalMs>=m.computeMs-1);
+        assert.ok(m.duration>0 && m.duration===first.duration && m.computeMs>0 && m.totalMs>=m.computeMs-1);
+        if(!file) assert.ok(Math.abs(m.duration-3600)<.02);
         m.sha256=createHash('sha256').update(JSON.stringify(m.segments)).digest('hex');
         m.segments=m.segments.length;
         const key=m===first?'original':version;
@@ -77,7 +103,7 @@ async function measure(version,pair) {
       }
       assert.ok(first.segments>0 && first.segments===improved.segments);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({version,pair,language,chrome:browser.version(),repeat,actionMs,first,improved}));
+      console.log(JSON.stringify({version,pair,language,chrome:browser.version(),repeat,actionMs,first,improved,score}));
     }
   } finally {await browser.close();server.close()}
 }

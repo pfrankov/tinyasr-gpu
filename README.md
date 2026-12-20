@@ -20,7 +20,7 @@ The app [checks spellings](docs/recognition.md#automatic-corrections) against cl
 
 On the first pass, Russian, Ukrainian, English, French and German can use a close second choice for part of a word. The ranker checks the spelling against a small frequency table and earlier phrases in this recording. [Compare speed and accuracy](docs/ranking/first-pass.md).
 
-**Improve** transcribes the recording again with up to five paths (beam 5). On the demo models it discards weak paths early, then checks for missing speech. The temporary vocabulary is discarded after each pass. You can read or listen as it runs. **Stop** keeps the current text. **Undo improvement** restores it after completion. See [how it works](docs/recognition.md#improve-a-recording).
+**Improve** runs the same model again with up to five paths (beam 5). Where two passes disagree near an audio cut or a word has low confidence, it listens again with the words on both sides together. These short checks use beam 1 and require **no additional model download**. The first pass is unchanged. You can read or listen while it runs. **Stop** keeps the current text and **Undo improvement** restores it after completion. [How it works](docs/recognition.md#improve-a-recording)
 
 The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both build a temporary dictionary as speech arrives, rank alternatives using earlier phrases and correct spellings just like a new upload. They start with no personal terms or saved history. The book only supplies the reference for scoring. **WER** shows the word error rate of the displayed text. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
 
@@ -62,7 +62,7 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 
 ### Russian word error rate
 
-**Current demo** · On the Russian hour, the first pass scores **4.64%** and **Improve** scores **4.30%**. On the English hour the scores are **4.46%** and **4.29%**. Both include the recording dictionary and ranking. [Check both languages and compare with the same file uploaded from disk](docs/verification.md#one-hour-demo-wer).
+**Current demo** · On the Russian hour, WER drops from **4.64%** to **4.17%** with **Improve**. On the English hour it drops from **4.46%** to **4.26%**. Both passes use the recording dictionary and ranking. [Compare the two passes and check the same files as uploads](docs/verification.md#one-hour-demo-wer).
 
 **Controlled comparison** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
 

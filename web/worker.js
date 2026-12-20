@@ -5,8 +5,9 @@ import init, { TinyASR, AudioFile, Features, FeatureExtractor } from './tinyasr.
 import { liveSpeech } from './live-asr.js';
 
 import { locale } from './languages.js';
-import { wordTimes } from './timing.js';
-import { applyDictionary } from './dictionary.js';
+import { selectRefinedWindow, wordTimes } from './timing.js';
+import { applyDictionary, keepCorrections } from './dictionary.js';
+import { boundaryClip, checkBoundaries } from './boundaries.js';
 import { createRanker, rankWindow, takeCandidates } from './rerank.js';
 import { readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
@@ -179,7 +180,7 @@ const batchLimit = () => gpuWindowLimit(navigator.hardwareConcurrency, navigator
 // the reader can refill a batch during inference.
 async function parallelGPU(audio, first, emit, time, resumeCPU) {
   audio.prefetch?.(searchWidth ?? batchLimit());
-  const early = !Number.isFinite(audio.duration) || audio.duration >= 120;
+  const early = !audio.prepared && (!Number.isFinite(audio.duration) || audio.duration >= 120);
   // A fresh device can show a paragraph before the token search is built.
   // With a prepared decoder, keep the first projection on the GPU as well.
   const opening = early && !searchWidth && config.beam === 1;
@@ -305,9 +306,50 @@ async function warmup(data) {
   self.postMessage({type:'warmed'});
 }
 
-async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable, acousticOnly }) {
+// Match decoded PCM to completed windows in file order, including on
+// parallel CPU runs. Keep one neighbour and only the selected features.
+function refinement(previous,language) {
+  const limit=Math.min(96,Math.ceil((previous.length-1)/4));
+  const pcm=[],parts=[],clips=[],features=[];
+  let last,extractor;
+  return {
+    parts,clips,
+    collect:limit ? block=>{ if(clips.length<limit) pcm.push(block); } : undefined,
+    select(result) {
+      const i=parts.length,old=previous[i];
+      const chosen=selectRefinedWindow(old,result);
+      const part=chosen===old ? old : keepCorrections(old,chosen,segmenter);
+      parts.push(part);
+      if(clips.length<limit) {
+        const next=pcm.shift();
+        if(next?.length!==Math.round((part.end-part.start)*16000)) throw Error('Different audio timeline');
+        const clip=last && boundaryClip(previous,parts,i-1,last,next,locale(language));
+        last=next;
+        if(clip) {
+          extractor??=FeatureExtractor.create(false,1);
+          features.push(extractor.extract(clip.pcm));
+          clips.push({index:clip.index,start:clip.start});
+          if(clips.length===limit) { last=null; pcm.length=0; }
+        }
+      }
+      return part;
+    },
+    input:{
+      prepared:true,
+      buffered:()=>features.length,
+      next_window:async()=>features.shift()
+    },
+    free() {
+      for(const feature of features) feature.free();
+      extractor?.free();
+    }
+  };
+}
+
+async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable, acousticOnly, previous }) {
   if (!engine) await init({ module_or_path: wasm });
-  const audio = live ? null : audioPorts ? await stream(audioPorts) : await AudioFile.open(source(port, size), size, language, beam);
+  const review=previous && refinement(previous,language);
+  const audio = live ? null : audioPorts ? await stream(audioPorts,review?.collect) : await AudioFile.open(source(port, size), size, language, beam);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
     const first = await audio?.next_window();
@@ -340,7 +382,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       port.postMessage({ranking:true});
     });
     // A reused worker may still hold a frequency table from an earlier file.
-    const rank=!acousticOnly && (beam!==1 || useTable) ? createRanker(segmenter,spelling,frequency) : null;
+    let rank=!acousticOnly && (beam!==1 || useTable) ? createRanker(segmenter,spelling,frequency) : null;
     configure({terms:spelling?.terms ?? '',beam,wordScores,rank:Boolean(rank)});
     async function cpuCount() {
       const size = workerCount(cpuWorkers, total);
@@ -377,10 +419,13 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     function emit(part, actual = options()) {
       const { levels } = part;
       if (!live) measure(part);
-      const result=format(part,samples);
+      const reading=format(part,samples);
+      const result=review ? review.select(reading) : reading;
       samples+=part.samples;
       const processedSeconds = (samples + (part.remaining ?? 0)) / 16000;
-      events.push({type:'segment',total,...result,levels,processedSeconds,cpuWorkers:count(actual.backend),...actual});
+      const event={type:'segment',total,...result,levels,processedSeconds,cpuWorkers:count(actual.backend),...actual};
+      if(review) event.refinementProgress=review.parts.length/(previous.length+review.clips.length);
+      events.push(event);
       if (part.remaining) return;
       for (const event of events) {
         event.computeMs=time.ms;
@@ -388,22 +433,27 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
       }
       events.length=0;
     }
-    function consume(input, start) {
-      if (active > 1) return parallelCPU(input, start, assistants(language, active, cpuWorkers), emit, time);
-      return pipelined(input, start, emit, time);
+    async function runWindows(source,first,output,batch) {
+      function consume(input, start) {
+        if (active > 1) return parallelCPU(input, start, assistants(language, active, cpuWorkers), output, time);
+        return pipelined(input, start, output, time);
+      }
+      async function resumeCPU(pending, finished) {
+        const input = {
+          next_window: () => pending.length ? pending.shift() : finished ? undefined : source.next_window(),
+          buffered: () => pending.length + (source.buffered?.() ?? 0),
+          prefetch: finished ? undefined : source.prefetch
+        };
+        const next = await input.next_window();
+        if (!next) return;
+        active = await cpuCount();
+        await consume(input, next);
+      }
+      if (engine.backend!=='CPU' && batch) return parallelGPU(source,first,output,time,resumeCPU);
+      await consume(source,first);
+      return 0;
     }
-    async function resumeCPU(pending, finished) {
-      const input = {
-        next_window: () => pending.length ? pending.shift() : finished ? undefined : audio.next_window(),
-        buffered: () => pending.length + (audio.buffered?.() ?? 0),
-        prefetch: finished ? undefined : audio.prefetch
-      };
-      const next = await input.next_window();
-      if (!next) return;
-      active = await cpuCount();
-      await consume(input, next);
-    }
-    let setup = 0;
+    let setup = 0,changes;
     if (live) {
       const extractor=FeatureExtractor.create(previews);
       engine.set_live(previews);
@@ -430,15 +480,34 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
         decoder.set_live(false);
         extractor.free();
       }
-    } else if (engine.backend !== 'CPU' && (long || beam !== 1)) {
-      setup = await parallelGPU(audio, first, emit, time, resumeCPU);
     } else {
-      await consume(audio, first);
+      setup = await runWindows(audio,first,emit,long || beam!==1);
+      if(review && review.parts.length!==previous.length) throw Error('Different audio timeline');
+      if(review?.clips.length) {
+        // The primary batch has retired. Reuse its encoder and dictionary
+        // without publishing the overlapping audio a second time.
+        rank=useTable ? createRanker(segmenter,spelling,frequency) : null;
+        configure({terms:spelling?.terms ?? '',beam:1,wordScores:true,rank:Boolean(rank)});
+        let index=0;
+        const collect=part=>{
+          measure(part);
+          const clip=review.clips[index++];
+          Object.assign(clip,format(part,Math.round(clip.start*16000)));
+          if(!part.remaining) self.postMessage({type:'recheck',processedSeconds:samples/16000,
+            computeMs:time.ms,refinementProgress:(previous.length+index)/(previous.length+review.clips.length)});
+        };
+        setup+=await runWindows(review.input,await review.input.next_window(),collect,true);
+        if(index!==review.clips.length) throw Error('Missing boundary audio');
+        const start=stamp();
+        changes=checkBoundaries(review.parts,review.clips,segmenter,frequency,spelling);
+        time.add(start,stamp());
+      }
     }
     const elapsedMs = performance.now() - started - setup;
     self.postMessage({ type: 'complete', duration: samples / 16000, computeMs: time.ms,
-      elapsedMs, ...options(), cpuWorkers:count(engine.backend) });
+      elapsedMs, changes, ...options(), cpuWorkers:count(engine.backend) });
   } finally {
+    review?.free();
     audio?.free();
   }
 }

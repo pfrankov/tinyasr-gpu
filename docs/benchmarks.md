@@ -78,11 +78,15 @@ node tests/demo-wer.mjs
 node tests/demo-wer.mjs --standalone
 CPU=1 node tests/demo-wer.mjs
 BROWSER=webkit node tests/demo-wer.mjs
+node tests/boundary-pass.mjs
+node tests/boundary-pass.mjs --sdk
+CPU=1 node tests/boundary-pass.mjs
+node tests/boundary-pass.mjs --loss
 ```
 
-`DEMO_WER=1` checks the recording and reference hashes and scores the SDK output after timing. It rejects external dictionary files. Each ranked pass builds context from its own audio. To isolate the acoustic decoder, add `ACOUSTIC_ONLY=1`. The SDK does not run the page's final spelling edits or missing-speech check. Use `tests/demo-wer.mjs` for the actual displayed WER.
+`DEMO_WER=1` checks the recording and reference hashes and scores the SDK output after timing. It rejects external dictionary files. Each ranked pass builds context from its own audio. To isolate the acoustic decoder, add `ACOUSTIC_ONLY=1`. These separate beam runs omit `previousSegments` and the page's final spelling edits. Use `tests/demo-wer.mjs` for the actual displayed WER. The shorter boundary test checks the clock, progress and manual edits on a real excerpt. With `--loss`, it deliberately loses the WebGPU device during the extra check and verifies that the CPU completes the same recording.
 
-The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. The **Improve** button applies missing-speech protection after beam 5. For a deployment check, compare `git rev-parse HEAD` with [the published revision](https://pfrankov.github.io/tinyasr-gpu/revision.txt). Run `node tests/demo-wer.mjs` locally and `node tests/demo-wer.mjs --public` on the same browser and device. The four JSON lines include the displayed transcript hash, edit count, reference length and actual backend. The test also checks the WER on screen, undo and a manual edit. See the [results](verification.md#one-hour-demo-wer).
+The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. **Improve** uses beam 5, missing-speech protection and selective boundary checks. For a deployment check, compare `git rev-parse HEAD` with [the published revision](https://pfrankov.github.io/tinyasr-gpu/revision.txt). Run `node tests/demo-wer.mjs` locally and `node tests/demo-wer.mjs --public` on the same browser and device. The four JSON lines include the displayed transcript hash, edit count, reference length and actual backend. The test also checks the WER on screen, undo and a manual edit. See the [results](verification.md#one-hour-demo-wer).
 
 ### Measure first-pass ranking
 
@@ -117,13 +121,29 @@ BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve.mjs en 4 > improve
 
 Each browser starts with the full one-hour demo. It clicks **Improve**, then **Undo improvement** and **Improve** again. Group `repeat: false` and `repeat: true` separately. Compare `improved.computeMs` for model work, `improved.totalMs` for the complete speech request and `actionMs` for the interval from the button click to the first animation frame after the new text is in the document. The first transcription, model download and speaker analysis finish before that click. The speed display uses only model work.
 
+The `score` object counts errors in the visible first and improved transcripts. Divide each count by `referenceWords` for WER. To test a recording as a regular upload, pass the audio and its reference as the last two arguments. The reference stays in Node and is used outside the timed interval. Prepare [Russian FLEURS](optimization/reproduce.md) first. Use a fresh directory for each joined WAV.
+
+```sh
+trial="$(mktemp -d)"
+git show 8becc5c065c5ed89fa7b68014bbc180f12f1ff4b:web/example.wer.json > "$trial/previous.wer.json"
+node scripts/benchmark-improve.mjs ru 1 tests/fixtures/white-nights-ru.opus "$trial/previous.wer.json"
+for split in dev test
+do
+  data=".cache/fleurs-$split"
+  native/.venv/bin/python scripts/benchmark-boundaries.py "$data/references.tsv" join "$data/audio" "$trial/$split.wav"
+  node scripts/benchmark-improve.mjs ru 1 "$trial/$split.wav" "$data/references.tsv"
+done
+```
+
+The joined controls are one recording each. Their pause placement, recording dictionary and WER can differ from the separate-clip scores.
+
 To isolate audio preparation, run the following comparison without model weights. It feeds both WASM builds the same decoded Russian hour and then repeats the comparison at 1/32 amplitude. Exclude the warm-up and compare paired differences in milliseconds. The script checks the original waveform bytes and sample counts.
 
 ```sh
 BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
 ```
 
-For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for all three widths. `--acoustic` measures the decoder without ranking. A single `BEAM=5` call has no first transcript to compare against. The `--improve` option prepares a scored first pass, ranks final readings and checks for missing speech as in the app. It enables word scores and beam 5 itself. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
+For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for all three widths. `--acoustic` measures the decoder without ranking. A single `BEAM=5` call has no first transcript to compare against. The low-level `--improve` comparison prepares a scored first pass, ranks final readings and checks for missing speech. It enables word scores and beam 5 itself. It excludes overlapping boundary checks. Use the button benchmark above and [demo WER checks](#measure-demo-wer) for the complete application path. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
 
 ```sh
 BEAM=1 WORD_SCORES=1 node scripts/benchmark-batches.mjs .cache/test 1 ru --acoustic > acoustic.jsonl
@@ -136,7 +156,7 @@ do
 done
 ```
 
-Use `CANDIDATE_DIR=/path/to/old/dist` with `--acoustic` to measure the previous greedy decoder. To compare complete Improve versions, run the `--improve` command in each checkout. The button benchmark checks for identical first passes, so compare builds with different first passes in separate invocations. The ranking table is served from the pinned repository data in local tests.
+Use `CANDIDATE_DIR=/path/to/old/dist` with `--acoustic` to measure the previous greedy decoder. The button benchmark checks for identical first passes, so compare builds with different first passes in separate invocations. The ranking table is served from the pinned repository data in local tests.
 
 Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains beam 5 readings, transcripts and word timings. Use the corresponding historical checkout to reproduce earlier four-path captures. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
 

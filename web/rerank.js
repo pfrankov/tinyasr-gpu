@@ -81,21 +81,28 @@ function substitute(main,{from,to,value},segmenter) {
   return {...main,text,frames,margins,words};
 }
 
+// Both whole-window ranking and boundary checks respect manual phrases,
+// including their individual words and distinctive prefixes.
+export function reservedSpellings(segmenter,spelling) {
+  const lang=segmenter.resolvedOptions().locale;
+  const manual=new Set(),prefixes=new Set();
+  if (spelling) for (const rules of spelling.rules.values()) for (const rule of rules) {
+    for (const s of [rule.key,rule.text]) for (const u of wordUnits(s,segmenter)) {
+      const t=spellingKey(u.segment,lang);
+      manual.add(t);
+      if (t.length>=5) prefixes.add(t.slice(0,4));
+    }
+  }
+  return w=>manual.has(w) || (w.length>=5 && prefixes.has(w.slice(0,4)));
+}
+
 // One instance per recording. Consume windows in audio order even when
 // recognition runs in parallel. Only original acoustic evidence is learned.
 export function createRanker(segmenter,spelling,bits,{dictionary=true,context=true,model=true}={}) {
   const lang=segmenter.resolvedOptions().locale;
   const key=s=>spellingKey(s,lang);
   const tokens=part=>part.words.map(w=>key(part.text.slice(w.from,w.to)));
-  const manual=new Set(),prefixes=new Set();
-  if (spelling) for (const rules of spelling.rules.values()) for (const rule of rules) {
-    for (const s of [rule.key,rule.text]) for (const u of wordUnits(s,segmenter)) {
-      const t=key(u.segment);
-      manual.add(t);
-      if (t.length>=5) prefixes.add(t.slice(0,4));
-    }
-  }
-  const reserved=w=>manual.has(w) || (w.length>=5 && prefixes.has(w.slice(0,4)));
+  const reserved=reservedSpellings(segmenter,spelling);
   const terms=new Map(),pairs=new Map();
   let index=0;
   const pair=(a,b)=>a+' '+b;

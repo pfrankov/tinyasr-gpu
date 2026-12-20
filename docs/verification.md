@@ -43,18 +43,39 @@ December 20, 2026 · MacBook Pro M4 Pro · Chrome 159.0.8154.110 · WebGPU. [Rep
 
 The page learns from the recording as it runs, starting with an empty temporary dictionary each time. It ranks alternatives and checks spellings using the same logic as an upload. The book is only used by the separate WER worker.
 
-| Recording | Reference words | First pass | Improve · beam 5 | Previous Improve · beam 4 |
-| --- | ---: | ---: | ---: | ---: |
-| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | 327 · 4.30% | 334 · 4.39% |
-| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | 400 · 4.29% | 409 · 4.39% |
+| Recording | Reference words | First pass | Improve with boundary checks | Previous beam 5 | Earlier beam 4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | **317 · 4.17%** | 327 · 4.30% | 334 · 4.39% |
+| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | **397 · 4.26%** | 400 · 4.29% | 409 · 4.39% |
 
-The first pass stayed identical. [Improve](recognition.md#improve-a-recording) now keeps up to five paths and prunes weak continuations early on the two demo models. The prior four-path comparison used the same ranker and dictionary settings. The earlier unranked page had 366 and 341 errors in Russian, and 423 and 413 in English.
+The first pass stayed identical. [Improve](recognition.md#checking-words-across-an-audio-cut) still keeps up to five paths with early pruning on both demo models. It rechecked 51 of 274 Russian cuts and 44 of 272 English cuts with the existing model at beam 1. The earlier unranked page had 366 and 341 errors in Russian, and 423 and 413 in English.
 
-On the same audio, the **SDK** returned 353, 339 and 332 errors in Russian and 416, 410 and 401 in English at beam widths one, four and five. The **page** counts the text the reader sees, including automatic corrections and the missing-speech check during **Improve**. A separate [acoustic-only comparison](#russian-asr-comparison) keeps the original settings. For the archived Russian *White Nights* sample that mode gave 1,652 errors at beam one and 1,615 at beam four on 8,541 words, with 1,563 after missing-speech protection.
+Separate **SDK** calls without `previousSegments` returned 353, 339 and 332 errors in Russian and 416, 410 and 401 in English at beam widths one, four and five. The **page** scores the final visible text, including automatic corrections, missing-speech protection and boundary checks. A separate [acoustic-only comparison](#russian-asr-comparison) keeps the original settings. For the archived Russian *White Nights* sample that mode gave 1,652 errors at beam one and 1,615 at beam four on 8,541 words, with 1,563 after missing-speech protection.
 
 We selected the new Russian hour for clarity and low WER after compression. The difference measures how the choice of recording affects this demo. Use the [held-out test sets](ranking/first-pass.md#accuracy) to assess model changes. Earlier timing, ranking and microphone reports used the original Russian *White Nights* wherever they refer to the Russian example.
 
 The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Both passes also matched the same Opus file uploaded in a fresh Chrome profile. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
+
+### Cost of checking boundaries
+
+The [button benchmark](benchmarks.md#measure-the-improve-button) alternated the previous [beam-5 build](https://github.com/pfrankov/tinyasr-gpu/tree/2cb05e9a36bffdfc32e51d72e4fb71f6580a6b93) and the new build on Chrome WebGPU on the M4 Pro. Each cell shows the median in seconds over three pairs, before → after. The first transcription and downloads finished before the click. Model time covers recognition and ranking. Click time ends at the first displayed frame of the revised document. [All 24 measurements](improve/boundaries.csv) include a repeat after undo.
+
+| Hour | First pass model | Improve model | Click to text | Click after undo |
+| --- | ---: | ---: | ---: | ---: |
+| Russian | 3.87 → 3.87 | 6.78 → 7.31 | 6.88 → 7.51 | 6.81 → 7.52 |
+| English | 3.87 → 3.88 | 5.73 → 6.12 | 5.82 → 6.29 | 5.65 → 6.27 |
+
+### Other recordings
+
+We also uploaded the earlier Russian example and two long files made by joining each Russian FLEURS split in filename order, without added silence. The reference stayed outside the page. These results measure one continuous timeline and dictionary per file. The [individual-clip comparison](#russian-asr-comparison) has different boundaries and resets context between clips.
+
+| Upload | Words | First | Previous Improve | With checks | Cuts checked |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Russian *White Nights* | 8,541 | 1,633 | 1,539 | 1,534 | 70 / 278 |
+| FLEURS dev · 356 clips | 6,501 | 423 | 403 | 389 | 65 / 293 |
+| FLEURS test · 775 clips | 15,105 | 974 | 901 | 888 | 96 / 691 |
+
+The two current demos and FLEURS dev informed the selection rule. The last row was checked after choosing the rule and reached the limit of 96 extra windows. The gain on a recording can include regressions on individual words.
 
 ## Russian ASR comparison
 

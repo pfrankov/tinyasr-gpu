@@ -78,6 +78,14 @@ Personal terms and their spoken forms have priority. The ranker skips mixed Lati
 
 The app then checks for phrases missing from the new reading. When a window loses at least two words, it looks for two consecutive original words that have no overlap with any new cue, even with 160 ms of timing tolerance. At least one must have a score margin of 3 or higher. A correction or substitution cannot supply this evidence. In this case the app keeps the whole original window. This lets the two readings disagree about spelling or word boundaries without splicing together different sentences.
 
+### Checking words across an audio cut
+
+The decoder can split a word at a pause. In the Russian example at about 15:59, two adjacent windows end and begin with `смертно` and `Тельно`. When the model hears both sides together it returns `смертельно`. The comma stays attached to the word.
+
+**Improve** checks the two words on either side when the passes disagree there or the new token margin is at most 1. It builds an overlapping window of at most 16 seconds while reading the file, keeping the disputed words near the middle. It checks the first eligible cuts in chronological order, up to one quarter of all cuts rounded up, with a limit of 96 per file. The same encoder runs those windows with beam 1. No additional model or reread of the recording is required.
+
+The two words on each side of a proposed change must match in spelling and acoustic position. The patch can replace up to four words or insert missing words. It cannot simply delete a passage. Words longer than two characters need support from the existing language table or at least two confident readings in this recording. Languages without a table require two confident readings even for short words. Manual edits and dictionary entries have priority.
+
 The main progress bar, elapsed audio position, model speed and **Stop** button follow the new pass. Read, search or play the previous transcript while it runs. The app keeps the original audio, speaker analysis and names. It replaces the words only after checking that all window boundaries match. Manual corrections carry over by time and context. An ambiguous edit alignment keeps the existing passage.
 
 **Stop** or a failed run leaves the previous transcript in place. **Undo improvement** restores the first version after a completed pass. Even when the overall error rate drops, individual words can get worse.
@@ -99,7 +107,7 @@ This storage is plain text scoped to the browser profile and site origin. A stan
 The SDK takes an explicit dictionary per request. The host application chooses how to store it. Reuse the same instance for the two calls and close it when the user leaves the recording.
 
 ```js
-import { Transcriber, selectRefinedSegments, suggestWords } from './tinyasr.mjs';
+import { Transcriber, suggestWords } from './tinyasr.mjs';
 
 const asr = new Transcriber({ language: 'en' });
 const settings = {
@@ -134,14 +142,18 @@ function spellings(segment, index, signal) {
 
 // Call this only when the user asks for another pass.
 async function improve(signal) {
-  const second = await asr.transcribe(file, { ...settings, beam: 5, signal });
-  return selectRefinedSegments(first.segments, second.segments);
+  const second = await asr.transcribe(file, {
+    ...settings, beam: 5, previousSegments: first.segments, signal
+  });
+  return second.segments;
 }
 
 function closeRecording() {
   asr.close();
 }
 ```
+
+Use `previousSegments` with `beam: 5` on the same completed file, before splitting the transcript into speaker turns. The returned `text` and `segments` include all boundary checks. For a progress bar, use `refinementProgress` on `segment` and `recheck` events. Individual `segment` events arrive before the checks. A plain beam-5 call does not have an earlier transcript to compare.
 
 After transcription finishes, `alternatives` returns zero to four distinct strings from the speech model. Use the playback Blob from `onAudio` so that MP4 and MOV use their extracted audio. Pass 1–12 consecutive words from one segment. The recognizer handles one request at a time. Use an `AbortSignal` when the editor closes. If the weights are no longer in memory or in the browser cache, the list is empty. Keep the field editable if the audio format cannot seek or the request fails.
 

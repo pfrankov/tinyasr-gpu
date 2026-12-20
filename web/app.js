@@ -355,8 +355,8 @@ function handleProgress(data, voiceProgress, pass) {
     if (data.total > 0) progress.value = 0;
     return;
   }
-  if (data.type !== 'segment') return;
-  if (pass.backend !== data.backend) {
+  if (data.type !== 'segment' && data.type !== 'recheck') return;
+  if (data.backend && pass.backend !== data.backend) {
     showEngine(data);
     pass.backend = data.backend;
   }
@@ -365,15 +365,17 @@ function handleProgress(data, voiceProgress, pass) {
     append(data);
     pass.words += data.words.length;
   }
-  if (data.end < data.processedSeconds) return;
-  if (data.total > 0) progress.value = Math.min(1, data.end / data.total);
+  if (data.type==='segment' && data.end < data.processedSeconds) return;
+  if (data.refinementProgress!=null) progress.value=data.refinementProgress;
+  else if (data.total > 0) progress.value = Math.min(1, data.end / data.total);
   if (pass.lastComputeMs != null && data.computeMs - pass.lastComputeMs < 100) return;
   pass.lastComputeMs = data.computeMs;
   showRate(data.processedSeconds, data.computeMs);
   if (pass.words) $('statistics').textContent = statistics(pass.words);
-  const done = data.total > 0 ? strings.percent(progress.value) : clock(data.end);
+  const done = data.total > 0 || data.refinementProgress!=null ? strings.percent(progress.value) : clock(data.end);
   setStatus(pass.phase, ' · ' + done);
-  $('windowTime').textContent = data.total > 0 ? clock(data.end) + ' / ' + clock(data.total) : '';
+  if (data.type==='segment')
+    $('windowTime').textContent = data.total > 0 ? clock(data.end) + ' / ' + clock(data.total) : '';
 }
 
 function statistics(wordCount) {
@@ -600,7 +602,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
     // describe this exact recording and can keep their current state.
     const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
       signal, ...quality.options(demo), beam:previous ? 5 : 1, diarization:!previous,
-      ...(previous ? {onProgress:callbacks.onProgress} : callbacks)
+      ...(previous ? {previousSegments:previous.parts,onProgress:callbacks.onProgress} : callbacks)
     }));
     if (previous) {
       signal.throwIfAborted();
