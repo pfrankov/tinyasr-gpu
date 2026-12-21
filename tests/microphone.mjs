@@ -115,6 +115,7 @@ try {
   assert.equal(await el('filename').innerText(),'Запись');
   assert.ok(await el('saveRecording').isVisible());
   assert.ok(await el('wer').isHidden());
+  assert.ok(await el('modelComparison').isHidden());
   assert.ok(await el('filename').evaluate(e=>e.clientWidth>=e.scrollWidth));
   await p.setViewportSize({width:1280,height:720});
   assert.match(await el('text').textContent(),/уделить полчаса и прогуляться/i);

@@ -145,6 +145,7 @@ async function check(locale, language) {
   assert.equal(attempts,1);
   assert.equal(tables,1,'demos request the same language ranker as uploads');
   assert.ok(await el('wer').isHidden());
+  assert.ok(await el('modelComparison').isHidden());
   assert.deepEqual(local.filter(path=>path.endsWith('.wer.json')),[examples[language].reference]);
   assert.equal(await el('filename').textContent(),en?'White Nights.opus':ruDemo.title+'.opus');
   assert.deepEqual(local.filter(name=>name.endsWith('.opus')),[file]);

@@ -1,6 +1,6 @@
 # Benchmark results and verification
 
-[Russian ASR comparison](#russian-asr-comparison) · [Current one-hour demo scores](#one-hour-demo-wer) · [Compare the beam widths](benchmarks.md#measure-demo-wer)
+[Native CUDA on the two one-hour demos](demo-native.md) · [Russian ASR comparison](#russian-asr-comparison) · [Current one-hour demo scores](#one-hour-demo-wer) · [Compare the beam widths](benchmarks.md#measure-demo-wer)
 
 [First-pass ranking and archived demo WER](ranking/first-pass.md) compares the previous default, first-pass ranking and beam 4 on the MacBook Pro M4 Pro and Windows RTX 4090. It includes full SDK times, separate model times and [all 224 calls](ranking/first-pass-runs.csv).
 
@@ -38,6 +38,8 @@ Measurements from December 16–17, 2026 and the separately identified reference
 - **Reference hardware** includes a Linux RTX 3090 and a separate Apple M4 Pro with 20 GPU cores and 48 GiB. The [archived reports](../native/benchmarks/) describe those machines. Their results are kept separate from the MacBook measurements.
 
 ## One-hour demo WER
+
+These scores follow the live text in Instant Voice to Text. The [separate comparison on an RTX 4090](demo-native.md) scores each native implementation's own output. The CUDA build of TinyASR uses beam 4 and 16-second windows. The browser's **Improve** uses beam 5, longer windows and boundary checks.
 
 December 21, 2026 · Chrome 159.0.8154.110 · WebGPU · [Compare all 218 recordings](file-windows.md) · [Reproduce](benchmarks.md#measure-the-improve-button)
 

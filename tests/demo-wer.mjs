@@ -6,8 +6,10 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {chromium,firefox,webkit} from 'playwright';
 import {examples} from '../web/examples.js';
+import {rankModelFor} from '../web/rank-models.js';
+import {searchModelFor} from '../web/search-models.js';
 import {serve} from '../scripts/serve.mjs';
-import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload} from './pinned.mjs';
+import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload,voiceUrls} from './pinned.mjs';
 
 // Independent first and Improve scores on both hours with 20/24 s windows.
 // These checks live outside the page and never enter the recognition input.
@@ -44,9 +46,13 @@ try {
       viewport:{width:1280,height:820}});
     page.setDefaultTimeout(240000);
     const requests=[],failures=[];
+    const allowed=new Set([spec(language).url,rankModelFor(language).url,...voiceUrls,
+      ...searchModelFor(language).files.map(f=>f.url)]);
     page.on('pageerror',e=>failures.push(e.message));
     page.on('request',req=>{
       if (req.method()!=='GET') failures.push(req.method());
+      if (/^https?:/.test(req.url()) && !req.url().startsWith(url) && !req.redirectedFrom() && !allowed.has(req.url()))
+        failures.push('Unexpected remote request to '+new URL(req.url()).origin);
       if (req.url().endsWith('.wer.json')) requests.push(req.url().split('/').at(-1));
     });
     if (!published) {
@@ -71,6 +77,26 @@ try {
     let saved=await stored();
     await el('example').click();
     await waitForResult(page);
+    // These are fixed measurements on a verified sample. The current
+    // document can change independently through Improve, undo and editing.
+    const comparison=async()=>{
+      const figure=el('modelComparison');
+      assert.ok(await figure.isVisible());
+      assert.equal(await figure.getByRole('table',{name:/RTX 4090/}).count(),1);
+      assert.equal(await figure.locator('button,a,summary,[tabindex]').count(),0);
+      assert.match(await el('comparisonTitle').innerText(),/RTX 4090 · CUDA/);
+      assert.match(await el('comparisonTitle').innerText(),language==='ru'?/Нативный тест/:/Native benchmark/);
+      const rows=await figure.locator('tbody tr').evaluateAll(entries=>entries.map(r=>[
+        r.dataset.model,...[...r.cells].slice(1).map(cell=>cell.textContent)
+      ]));
+      const format=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format;
+      const times=ms=>(ms/1000).toLocaleString(language,{minimumFractionDigits:2,maximumFractionDigits:2})+(language==='ru'?' с':' s');
+      const rates=ms=>(3600000/ms).toLocaleString(language,{useGrouping:true,maximumFractionDigits:3600000/ms<10?1:0})+'×';
+      assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
+        .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
+      assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
+        ['GigaAM v4','Parakeet TDT v3','TinyASR','Whisper v3 Turbo']);
+    };
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
       const text=await page.locator('#text p bdi').allTextContents();
@@ -101,6 +127,7 @@ try {
       }
       const rate=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2}).format(edits/words);
       assert.equal(await el('werValue').textContent(),rate);
+      await comparison();
       assert.equal(await el('werBefore').evaluate(e=>e.hidden),previous===undefined);
       if (previous) assert.equal(await el('werBefore').textContent(),previous+' →');
       assert.ok(await el('wer').evaluate(node=>node.tabIndex<0 &&
@@ -124,17 +151,46 @@ try {
         await page.screenshot({path:resolve(process.env.WER_SHOTS,language+'-'+stage+'-'+width+'.png')});
       }
       assert.ok(fits,language+' '+stage+' quality controls at '+width);
+      const comparisonFits=await el('modelComparison').evaluate(section=>{
+        const bounds=section.getBoundingClientRect();
+        const reader=document.getElementById('text').getBoundingClientRect();
+        return bounds.width>0 && bounds.left>=0 && bounds.right<=innerWidth+1 &&
+          bounds.bottom<=innerHeight+1 && (bounds.bottom<=reader.top+1 || bounds.left>=reader.right-1) &&
+          reader.height>30 && reader.bottom<=innerHeight+1 &&
+          [...section.querySelectorAll('tbody th,td')].every(node=>{
+            const r=node.getBoundingClientRect();
+            return r.width>0 && r.height>0 && r.left>=bounds.left-1 && r.right<=bounds.right+1 &&
+              r.top>=bounds.top-1 && r.bottom<=bounds.bottom+1 && node.scrollWidth<=node.clientWidth+1;
+          });
+      });
+      assert.ok(comparisonFits,language+' '+stage+' comparison layout at '+width+'x'+height);
       const visible=await el('localProcessing').evaluate(node=>{
         const r=node.getBoundingClientRect(),box=node.closest('.state').getBoundingClientRect();
-        return r.width>0 && r.left>=box.left-1 && r.right<=box.right+1 && r.bottom<=box.bottom+1;
+        const rect=id=>document.getElementById(id).getBoundingClientRect();
+        return r.width>0 && r.left>=box.left-1 && r.right<=box.right+1 && r.bottom<=box.bottom+1 &&
+          rect('filename').top>=rect('timeline').top-1 && box.bottom<=rect('wave').top+2;
       });
-      assert.ok(visible,'local processing label clipped at '+width);
+      assert.ok(visible,'file status outside the player or overlapping the waveform at '+width);
     }
     const initial=await check('initial');
     assert.equal(await el('localProcessing').innerText(),language==='ru'?'Полностью локально':'Fully local');
     assert.ok(await el('localProcessing').isVisible());
     assert.doesNotMatch(await el('improve').getAttribute('title'),/no dictionary|без словар/);
     const baseline=await page.locator('#text p bdi').allTextContents();
+    await layout('initial',320,568);
+    await el('searchAction').click();
+    await el('query').fill(language==='ru'?'Александр':'night');
+    await page.locator('#text mark.current').first().waitFor({timeout:10000});
+    for (const [width,height] of [[320,568],[568,320]]) {
+      await layout('search',width,height);
+      await page.waitForFunction(()=>{
+        const hit=document.querySelector('#text mark.current').getBoundingClientRect();
+        const view=document.getElementById('text').getBoundingClientRect();
+        return hit.bottom>view.top && hit.top<view.bottom;
+      },null,{timeout:5000});
+    }
+    await el('searchAction').click();
+    await el('query').waitFor({state:'hidden',timeout:5000});
     await layout('initial',320,640);
     await layout('initial',1280,820);
     await el('improve').click();
@@ -147,7 +203,7 @@ try {
       const text=await readFile(await download.path(),'utf8');
       assert.match(text,/смертельно,\r?\n\[15:59\] а расстанетесь/);
     }
-    for (const [width,height] of [[320,640],[390,844],[668,375],[768,960],[1280,820]])
+    for (const [width,height] of [[320,568],[320,640],[390,844],[540,520],[568,320],[668,375],[768,960],[1024,768],[1280,820]])
       await layout('improved',width,height);
     await el('improve').click();
     assert.equal(await check('restored'),initial);
@@ -163,6 +219,8 @@ try {
     await page.waitForFunction(()=>document.querySelector('#player').duration<60);
     await waitForResult(page);
     assert.ok(await el('wer').isHidden());
+    assert.ok(await el('modelComparison').isHidden());
+    assert.equal(await el('modelScores').locator('tr').count(),0);
     if (language==='ru') assert.match(await el('text').innerText(),/полЧаса/);
     await el('again').click();
     await el('browse').waitFor();
@@ -193,9 +251,11 @@ try {
         const words=()=>upload.locator('#text p bdi').allTextContents();
         assert.deepEqual(await words(),baseline,'the first pass differs from an upload');
         assert.ok(await upload.locator('#wer').isHidden());
+        assert.ok(await upload.locator('#modelComparison').isHidden());
         await upload.locator('#improve').click();
         await upload.locator('#improve[data-mode=undo]').waitFor({timeout:180000});
         assert.deepEqual(await words(),enhanced,'Improve differs from an upload');
+        assert.ok(await upload.locator('#modelComparison').isHidden());
         assert.deepEqual(references,[]);
         console.log(language,'demo and same uploaded hour match in both passes');
       } finally { await upload.close() }
@@ -213,6 +273,7 @@ try {
       await waitForResult(page);
       await el('wer').waitFor();
       assert.equal(await el('werValue').textContent(),'—');
+      assert.ok(await el('modelComparison').isHidden());
       assert.deepEqual(await page.locator('#text p bdi').allTextContents(),baseline);
       assert.deepEqual(await stored(),saved);
       assert.ok(await el('notice').isHidden());

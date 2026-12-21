@@ -3,6 +3,7 @@ import test from 'node:test';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {examples} from '../web/examples.js';
+import {reportTable} from './report-table.mjs';
 import {wordErrors, normalizeWords} from '../web/wer.js';
 
 // Slow row-by-row edit distance, independent of the implementation in the demo.
@@ -56,3 +57,44 @@ for (const [language,{file,reference,referenceBytes,referenceHash}] of Object.en
     assert.equal(referenceWords.at(-1),language==='ru'?'лизы':'night');
   });
 }
+
+// The app carries only the two sets of aggregates, never transcripts,
+// GPU dependencies or the books inside its decoder.
+test('native comparison uses the measured median on the same hour, excluding warm-up', async()=>{
+  const rows=await reportTable('demo-native');
+  const gpu='NVIDIA GeForce RTX 4090';
+  const models=['tinyasr','gigaam','parakeet','whisper-turbo'];
+  const all=[...models,'whisper-large'];
+  assert.equal(rows.length,all.length*4*Object.keys(examples).length);
+  for (const [language,example] of Object.entries(examples)) {
+    const {words,audio}=JSON.parse(await readFile('web/'+example.reference));
+    const group=rows.filter(row=>row.language===language);
+    assert.equal(new Set(group.map(row=>row.wav_sha256)).size,1);
+    assert.deepEqual(Object.keys(example.benchmark).sort(),[...models].sort());
+    for (const model of all) {
+      const series=group.filter(row=>row.model===model);
+      assert.deepEqual(series.map(row=>+row.run),[0,1,2,3]);
+      for (const row of series) {
+        assert.equal(row.gpu,gpu);
+        assert.equal(row.warmup,String(row.run==='0'));
+        assert.equal(row.audio_sha256,audio);
+        assert.equal(row.reference_sha256,example.referenceHash);
+        assert.match(row.wav_sha256,/^[a-f0-9]{64}$/);
+        assert.match(row.transcript_sha256,/^[a-f0-9]{64}$/);
+        assert.equal(+row.reference_words,words.length);
+        assert.ok(+row.output_words>0 && +row.ms>0);
+        assert.equal(row.wer,(100*row.edits/words.length).toFixed(2));
+        assert.ok(Math.abs(+row.realtime_x-3600000/row.ms)<.003);
+      }
+      // Keep the failed large-v3 series in the report, outside the demo ranking.
+      if (model==='whisper-large') {
+        assert.ok(series.every(row=>Number(row.identical_segments)>1 && row.to_ms-row.from_ms>40*60000));
+        continue;
+      }
+      assert.equal(new Set(series.map(row=>row.transcript_sha256)).size,1);
+      assert.equal(new Set(series.map(row=>row.edits)).size,1);
+      const median=series.slice(1).sort((a,b)=>a.ms-b.ms)[1];
+      assert.deepEqual(example.benchmark[model],{edits:+median.edits,ms:+median.ms});
+    }
+  }
+});

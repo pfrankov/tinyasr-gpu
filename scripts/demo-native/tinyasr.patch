@@ -1,0 +1,43 @@
+--- a/ThirdParty/TinyASRGPU/examples/compare.rs
++++ b/ThirdParty/TinyASRGPU/examples/compare.rs
+@@ -9,5 +9,5 @@
+ use tinyasr_gpu::server::Engine;
+
+-const WAV_LIMIT: usize = 44 + 7200 * 32000;
++const WAV_LIMIT: usize = 58 + 3600 * 16000 * 4;
+
+ fn read(path: &str, limit: usize) -> Result<Vec<u8>, String> {
+@@ -23,21 +23,21 @@
+
+ fn audio(data: &[u8]) -> Result<Vec<f32>, String> {
+-    if data.len() < 44 + 5120
+-        || data.len() > WAV_LIMIT
+-        || !data.len().is_multiple_of(2)
++    if data.len() != WAV_LIMIT
+         || &data[..4] != b"RIFF"
+-        || data[4..8] != ((data.len() - 8) as u32).to_le_bytes()
+-        || &data[8..20] != b"WAVEfmt \x10\0\0\0"
+-        || &data[20..36] != b"\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0"
+-        || &data[36..40] != b"data"
+-        || data[40..44] != ((data.len() - 44) as u32).to_le_bytes()
++        || data[4..8] != ((WAV_LIMIT - 8) as u32).to_le_bytes()
++        || &data[8..20] != b"WAVEfmt \x12\0\0\0"
++        || &data[20..38] != b"\x03\0\x01\0\x80\x3e\0\0\0\xfa\0\0\x04\0\x20\0\0\0"
++        || &data[38..46] != b"fact\x04\0\0\0"
++        || data[46..50] != 57_600_000u32.to_le_bytes()
++        || &data[50..54] != b"data"
++        || data[54..58] != ((WAV_LIMIT - 58) as u32).to_le_bytes()
+     {
+-        return Err("Expected a canonical mono 16 kHz PCM16 WAV with a 44-byte header".into());
++        return Err("Expected a one-hour mono 16 kHz IEEE float demo WAV".into());
+     }
+-    Ok(data[44..]
+-        .as_chunks::<2>()
++    Ok(data[58..]
++        .as_chunks::<4>()
+         .0
+         .iter()
+-        .map(|&b| f32::from(i16::from_le_bytes(b)) / 32768.)
++        .map(|&b| f32::from_le_bytes(b))
+         .collect())
+ }

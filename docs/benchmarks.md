@@ -2,14 +2,15 @@
 
 [Streaming, input queues and pause detection](optimization/reproduce.md) · [File startup comparison](startup.md) · [Browser computation](web-performance.md) · [Raw SDK timings and output digests](web-runs.csv)
 
-[Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
+[Native CUDA comparison on both demos](demo-native.md#reproduce-the-benchmark) · [Results by machine](verification.md) · [Browser SDK](#browser-sdk) · [Native Rust CLI](#native-rust-cli) · [Native model only](#model-only) · [File and resident PCM](#file-and-resident-pcm) · [Corpora and accuracy](#corpora-and-accuracy) · [Recalculate the results](#recalculate-the-results)
 
-Run commands from the repository root. Shell examples use Bash. On Windows, use PowerShell for the browser and Rust CLI, and a Linux shell in WSL2 for CUDA. Keep other GPU jobs idle. Record the commit, the actual backend, driver, model, input SHA-256 and repeat count.
+Run commands from the repository root. Shell examples use Bash. On Windows, use PowerShell for the browser, the Rust CLI and the native demo comparison. The separate tinyasr-ru CUDA package runs under Linux or WSL2. Keep other GPU jobs idle. Record the commit, the actual backend, driver, model, input SHA-256 and repeat count.
 
 ## Choose the timing boundary
 
 | Question | Measurement | Rate |
 | --- | --- | --- |
+| How long do different native models take for one hour? | [Time from decoded PCM to text](demo-native.md) on one RTX 4090 | `3600000 / median(ms)` over three warm runs |
 | How fast is the browser model? | `computeMs`, the union of active model intervals | `duration * 1000 / computeMs` |
 | How long until the web caller gets the transcript? | `totalMs`, including preparation and delivery | `duration * 1000 / totalMs` |
 | How fast is the Rust model on this device? | `compute_s` from one CLI JSON row | `duration_s / compute_s` |
