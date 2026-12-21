@@ -151,10 +151,16 @@ try {
       const fits=await page.evaluate(()=>{
         const bar=document.querySelector('#quality');
         const visible=[...bar.children].filter(e=>e.getBoundingClientRect().width);
-        return bar.scrollWidth<=bar.clientWidth+1 && visible.every((el,i)=>{
-          const r=el.getBoundingClientRect();
-          return r.left>=0 && r.right<=innerWidth && (!i || visible[i-1].getBoundingClientRect().right<=r.left+1);
-        });
+        const middle=selector=>{
+          const r=bar.querySelector(selector).getBoundingClientRect();
+          return r.y+r.height/2;
+        };
+        const center=middle('#improve');
+        return Math.abs(middle('#werValue')-center)<=1 && Math.abs(middle('#wer svg')-center)<=1 &&
+          bar.scrollWidth<=bar.clientWidth+1 && visible.every((el,i)=>{
+            const r=el.getBoundingClientRect();
+            return r.left>=0 && r.right<=innerWidth && (!i || visible[i-1].getBoundingClientRect().right<=r.left+1);
+          });
       });
       if (process.env.WER_SHOTS) {
         await page.screenshot({path:resolve(process.env.WER_SHOTS,language+'-'+stage+'-'+width+'.png')});

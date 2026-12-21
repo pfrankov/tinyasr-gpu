@@ -923,7 +923,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #reviewWords span { text-decoration:underline dotted var(--review-line) 2px; text-underline-offset:5px; }
 #reviewWords b { font-size:.77rem; font-weight:650; color:var(--review-text); background:var(--review-bg); padding:1px 6px; border-radius:6px; }
 #reviewWords:hover:enabled { background:var(--soft); }
-#quality #wer { display:flex; align-items:baseline; gap:.38em; margin-left:auto; flex:none; color:var(--quiet); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
+#quality #wer { display:flex; align-items:center; gap:.38em; margin-left:auto; flex:none; color:var(--quiet); font-size:.8rem; font-variant-numeric:tabular-nums; white-space:nowrap; }
 #wer .wer-short { display:none; }
 @media (max-width:760px) {
   #wer .wer-label { display:none; }
