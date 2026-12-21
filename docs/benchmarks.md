@@ -114,6 +114,8 @@ For the archived comparison of ranked transcripts, use the [original runner and 
 
 ### Measure the Improve button
 
+See the [file window comparison](file-windows.md) for the 16, 20 and 24 second experiments. The runner compares the first and improved timeline inside each build. Across builds the number of first-pass windows can change. Repeated runs must reproduce each build’s own transcript and cues.
+
 Use a hardware WebGPU adapter. Build the current app with `npm run build`. Point `BASELINE_DIR` at a separate built `dist` directory to alternate old and new builds, or omit it for the current build alone. The runner accepts `ru` or `en` and 1–7 pairs. Leave `TINYASR_MODELS_DIR` unset to fetch the pinned assets, or supply a directory containing the speech, speaker and search assets for both languages.
 
 ```sh
@@ -248,6 +250,21 @@ node scripts/benchmark-live-words.mjs cpu 3 > words-cpu.jsonl
 
 To reproduce the [comparison](verification.md#word-latency), set `BASELINE_DIR` to the built site from `a5fdb86` before running those two commands. The runner alternates the order of the two builds and checks equality within each language and backend. Use `CANDIDATE_DIR` for a build outside `dist`. Run one benchmark at a time with the computer awake. Each pair takes at least a minute per backend.
 
+For the current 20-second clock, repeat each sequence three times in a single take with `--long`. This gives 40.2 s of Russian and 48 s of English, crossing several full windows. Compare with a separately built [16-second release](https://github.com/pfrankov/tinyasr-gpu/tree/273b6e8d8f115aed71cf1445600525eed1de8910).
+
+```sh
+export BASELINE_DIR=/path/to/previous/dist
+export CHROME_CHANNEL=chrome
+for backend in webgpu cpu; do
+  node scripts/benchmark-live-words.mjs "$backend" 3 --long > "long-$backend.jsonl"
+  node scripts/benchmark-live-words.mjs "$backend" 3 --long --load > "work-$backend.jsonl"
+done
+```
+
+Use independent latency and load runs. The runner checks the final text, every cue, margins and speaker turns against an upload of the recorded WAV within each build. A change of window size can change the digest across builds. The latency comparison stops if the two versions match different word positions in the reference. Review those transcripts before comparing latency. The words shown during a draft never become reference material.
+
+For the [20-second recording comparison](file-windows.md#live-speech), use `273b6e8` for the earlier build. Keep the machine free of other benchmarks. Match each pair by backend, input hash, language and pair number. Pool the matched positions across both languages for the median, arithmetic mean and nearest-rank 90th percentile. Sum browser CPU time and WebGPU pass time separately over the same audio duration. The two workloads can overlap. On macOS, set `TINYASR_MAC_COUNTERS=1` before the load runs to include the Chrome processes’ energy counters. Keep the CPU and GPU time columns separate from those counters.
+
 - The 13.4 s Russian input combines the [FLEURS fixture](../tests/fixtures/ru.wav) and the first eight seconds of the [Russian White Nights recording](../tests/fixtures/white-nights-ru.opus). The 16 s English input combines eight seconds from the English example at 0 and 1,820 s. Both recordings change speakers.
 - The script lists approximate word endings in milliseconds, marked by listening to the clips and inspecting the waveform. It aligns visible words in order, ignoring case and punctuation. Consecutive words can blend together, so the results describe these clips and have no sample-level precision.
 - `firstMs` measures the delay from the marked end to the first frame in which the correct word reaches 50% opacity. `stableMs` starts at the same boundary and ends when the word stays correct through the final result. Early predictions count as zero delay. Scores cover words shared by the reference and final transcript. A word seen only at completion uses the completion time.
@@ -302,7 +319,7 @@ If another workload interrupts a comparison, exclude the affected measurement an
 
 For separate launches, omit `BASELINE_DIR` and run each build as `CANDIDATE_DIR`. Label the outputs by build, since a single-build run always reports `after`. Alternate the order between pairs. Verify matching browser versions, input and output hashes before calculating a difference.
 
-For each backend, compare matching `input` digests in alternating order and verify identical `output` digests. Sum times over equal amounts of audio. Divide total time by the number of runs for cost per recording. Divide it by total recorded time for cost per second.
+For each backend, compare matching `input` digests in alternating order and verify identical `output` digests within each build. Sum times over equal amounts of audio. Divide total time by the number of runs for cost per recording. Divide it by total recorded time for cost per second.
 
 - `cpuMs` sums the change in CPU time across processes in the isolated Chrome instance, including the renderer, browser, utility processes and GPU process. Multiple threads can run at once. This includes the overhead of the timing hooks in profiled runs.
 - WebGPU needs the adapter's `timestamp-query` feature. `gpuMs` sums the measured durations of compute passes on the speech and speaker devices. `devices` gives each worker's breakdown, including passes rounded to zero. `groups` counts dispatched workgroups. Workgroups vary in cost, and passes can overlap. Neither metric covers graphics rendering or data transfers.
@@ -436,9 +453,9 @@ CHROME_CHANNEL=chrome node tests/search.mjs --public --benchmark
 
 For a local run with `TINYASR_MODELS_DIR` set, first [prepare the speech archive](#use-local-weights) and run `node scripts/cache-speakers.mjs --with-search`. Without that variable the test fetches the pinned files. The public run uses GitHub Pages with no request interception.
 
-Each JSON record gives the browser version, query count, sorted `times` in milliseconds, median, 95th percentile and expected and actual timestamps per query. The test warms the index, disconnects the browser and repeats the [query set](../tests/fixtures/search.json) five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside this timer.
+Each JSON record gives the browser version, query count, sorted `times` in milliseconds, median, 95th percentile and expected and actual timestamps per query. The [query set](../tests/fixtures/search.json) anchors each target to the spoken passage in seconds. The runner finds the current paragraph containing that instant, so it can compare builds with different pause choices. It warms the index, disconnects the browser and repeats the queries five times. Each measurement starts at the input event and ends when the result list is ready and the highlighted row's layout is read. Downloads, initial indexing, navigating between results and waiting for a display refresh are outside this timer.
 
-The separate `startup` array covers six searches from a cleared field with a new worker and saved weights. The test focuses the field, then pastes a paraphrase immediately or after 300 ms. Compare `answerMs` for each condition. Add the actual `focusMs` to time from focus. The current Russian query `чаепитие на берегу` must land on 42:25. The English query `crying girl` must land on 12:38.
+The separate `startup` array covers six searches from a cleared field with a new worker and saved weights. The test focuses the field, then pastes a paraphrase immediately or after 300 ms. Compare `answerMs` for each condition. Add the actual `focusMs` to time from focus. The current Russian query `чаепитие на берегу` must land on 42:30. The English query `crying girl` must land on 12:30.
 
 For a positive query check whether any manually chosen target appears in the list. An empty target list means the query should return nothing. This small set was used during tuning. Report negative results separately and inspect the extra passages before drawing conclusions about quality. See [reference results](verification.md#transcript-search).
 

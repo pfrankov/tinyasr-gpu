@@ -17,8 +17,10 @@ try {
   page.on('pageerror',e=>failures.push(e.message));
   await page.addInitScript(()=>{
     window.passes=[];
+    window.speakerCuts=[];
     const post=Worker.prototype.postMessage;
     Worker.prototype.postMessage=function(data,...args){
+      if (data?.type==='packets' && data.gaps) speakerCuts.push([...data.gaps]);
       // A feature worker sees the same beam. Only the recognizer owns
       // the model request port and receives the language with it.
       if (data?.port && data.language && data.size && data.beam) {
@@ -106,11 +108,19 @@ try {
   const count=modelCount();
   await el('improve').click();
   await page.waitForSelector('#improve[data-mode="undo"]',{timeout:300000});
+  if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
   assert.equal(await el('notice').isVisible(),false,await el('notice').innerText());
   await el('wer').waitFor();
   assert.equal(await el('werBefore').textContent(),before.wer+' →');
   const after=await snapshot();
   assert.deepEqual(await page.evaluate(()=>passes.map(r=>r.beam)),[1,5,5,5]);
+  const cuts=await page.evaluate(()=>speakerCuts);
+  assert.equal(cuts.length,3);
+  for (const positions of cuts) {
+    assert.deepEqual(positions,cuts[0]);
+    assert.equal(positions.length,2);
+    assert.ok(positions[0]/50<1699 && positions[1]/50>1697,'Missing change of reader');
+  }
   assert.equal(await el('phase').textContent(),'Improved');
   assert.equal(await el('stop').isHidden(),true);
   assert.equal(await el('progress').isHidden(),true);

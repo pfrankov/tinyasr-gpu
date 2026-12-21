@@ -88,6 +88,7 @@ test-web: standalone
 	node tests/word-review.mjs
 	node tests/word-choices.mjs
 	node tests/refinement.mjs
+	CPU=1 node tests/boundary-pass.mjs
 	node tests/demo-wer.mjs
 	node tests/processing.mjs
 	node tests/parallel.mjs
@@ -104,6 +105,8 @@ test-gpu: web
 	TINYASR_MODELS_DIR="$${TINYASR_MODELS_DIR:-.cache}" node tests/gpu-flow.mjs
 	node tests/live-encoder.mjs
 	node tests/gpu-batch.mjs
+	node tests/boundary-pass.mjs --sdk
+	node tests/boundary-pass.mjs --loss
 	node tests/speaker-batch.mjs
 
 test-speakers: standalone

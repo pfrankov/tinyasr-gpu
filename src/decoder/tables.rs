@@ -3,11 +3,15 @@
 //! GPU lanes then read neighbouring output rows. Checkpoint matrices are
 //! already rounded to binary16 by the loader. Only the gated projection
 //! has been rescaled since then and must stay in f32.
-use super::{Beam, D, Decoded, Decoder};
+use super::{Beam, D, Decoded, Decoder, MAX_FRAMES};
 use half::f16;
 
-pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
-const _: () = assert!(MAX_FRAMES <= 512);
+// A single u32 per emitted token. The ID addresses the selected rows,
+// not the full multilingual embedding table. Margins keep all seven bits.
+pub(crate) const ID_BITS: u32 = 15;
+const ID_MASK: u32 = (1 << ID_BITS) - 1;
+const FRAME_MASK: u32 = (1 << (25 - ID_BITS)) - 1;
+const _: () = assert!(MAX_FRAMES <= FRAME_MASK as usize + 1);
 // Beam search can exhaust five zero-duration rounds and emit once again
 // before it is forced to advance to the next frame.
 pub(crate) const fn token_stride(frames: usize, refine: bool) -> usize {
@@ -162,8 +166,8 @@ impl Decoder {
             && records.len() == token_stride(MAX_FRAMES, false)
             && used <= records.len().div_ceil(2);
         for (i, &packed) in records[1..used].iter().enumerate() {
-            let k = (packed & 0xffff) as usize;
-            let t = ((packed >> 16) & 511) as usize;
+            let k = (packed & ID_MASK) as usize;
+            let t = ((packed >> ID_BITS) & FRAME_MASK) as usize;
             if k == 0 || k >= self.ids.len() || t >= frames || t < previous {
                 return Err("Invalid GPU token or time".into());
             }
@@ -262,11 +266,12 @@ mod tests {
         );
         data[stride - 1] = u32::MAX;
         assert!(d.render(&data, 1).is_err());
-        data[0] = 1002;
-        data[1..1002].fill(1);
+        let crowded = stride.div_ceil(2) + 1;
+        data[0] = crowded as u32;
+        data[1..crowded].fill(1);
         let dense = d.render(&data, MAX_FRAMES).unwrap();
         assert!(dense.substitutions.is_empty());
-        assert_eq!(dense.text.split_whitespace().count(), 1001);
+        assert_eq!(dense.text.split_whitespace().count(), crowded - 1);
     }
 
     #[test]
@@ -277,7 +282,7 @@ mod tests {
             1,
             0.625f32.to_bits(),
             2,
-            (15 << 25) | (2 << 16) | 2,
+            (15 << 25) | (2 << ID_BITS) | 2,
             0xffff_ffff,
         ];
         assert!(d.render(&records, 3).is_err());
@@ -297,7 +302,7 @@ mod tests {
             (2, (-1f32).to_bits()),
             (3, 0),
             (3, 99),
-            (4, 3 << 16 | 1),
+            (4, 3 << ID_BITS | 1),
         ] {
             let mut broken = records;
             broken[at] = v;
@@ -328,21 +333,28 @@ mod tests {
     #[test]
     fn last_frame_and_token_margin_share_one_readback_word() {
         let d = model();
+        let last = (MAX_FRAMES - 1) as u32;
         let s = d
             .render(
-                &[3, (12 << 25) | (1 << 16) | 1, (127 << 25) | (399 << 16) | 2],
+                &[
+                    3,
+                    (12 << 25) | (1 << ID_BITS) | 1,
+                    (127 << 25) | (last << ID_BITS) | 2,
+                ],
                 MAX_FRAMES,
             )
             .unwrap();
         assert_eq!(s.text, "тест🌙");
-        assert_eq!(s.frames, [1, 1, 1, 1, 399, 399]);
+        assert_eq!(s.frames, [1, 1, 1, 1, last as u16, last as u16]);
         assert_eq!(s.margins, [12, 12, 12, 12, 127, 127]);
     }
 
     #[test]
     fn token_readback_enforces_bounds_and_preserves_utf16_frames() {
         let d = model();
-        let s = d.render(&[4, 1, (3 << 16) | 3, (4 << 16) | 2], 5).unwrap();
+        let s = d
+            .render(&[4, 1, (3 << ID_BITS) | 3, (4 << ID_BITS) | 2], 5)
+            .unwrap();
         assert_eq!(s.text, "тест🌙");
         assert_eq!(s.frames, [0, 0, 0, 0, 4, 4]);
         assert_eq!(d.render(&[1, 100], 1).unwrap().text, "");
@@ -353,7 +365,7 @@ mod tests {
         assert!(d.render(&[3, 1], 4).is_err());
         assert!(d.render(&[2, 0], 4).is_err());
         assert!(d.render(&[2, 4], 4).is_err());
-        assert!(d.render(&[2, (4 << 16) | 2], 4).is_err());
-        assert!(d.render(&[3, (2 << 16) | 1, 2], 4).is_err());
+        assert!(d.render(&[2, (4 << ID_BITS) | 2], 4).is_err());
+        assert!(d.render(&[3, (2 << ID_BITS) | 1, 2], 4).is_err());
     }
 }

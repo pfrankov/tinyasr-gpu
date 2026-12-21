@@ -3,9 +3,9 @@
 use super::{Batch, Gpu, Plan, Usage, check, error_scopes, make_buffer, w};
 use crate::{
     decoder::{
-        Beam, Decoded, Decoder,
+        Beam, Decoded, Decoder, MAX_FRAMES,
         context::MAX_TABLE,
-        tables::{MAX_FRAMES, beam_bytes, token_stride},
+        tables::{ID_BITS, beam_bytes, token_stride},
     },
     fbank,
 };
@@ -15,8 +15,10 @@ const SEARCH_STEPS: usize = 96;
 // Four cursor fields, six token IDs, alignment, hidden/cell/prediction rows.
 const STATE_BYTES: usize = (12 + 3 * WIDTH) * 4;
 const MAX_WINDOWS: usize = 96;
-const BEAM_WINDOWS: usize = 48;
-// A shared mapping buffer also serves a single 16 s encoder result.
+// Five-path search for 72 full review windows fits a 128 MiB binding.
+// The requested device budget and encoder capacity can lower this ceiling.
+const BEAM_WINDOWS: usize = 72;
+// A shared mapping buffer also serves a single full encoder result.
 const _: () = assert!(MAX_WINDOWS * token_stride(MAX_FRAMES, false) <= (MAX_FRAMES - 2) * WIDTH);
 const _: () = assert!(BEAM_WINDOWS * token_stride(MAX_FRAMES, true) <= (MAX_FRAMES - 2) * WIDTH);
 
@@ -45,6 +47,9 @@ impl Search {
         let beam = decoder.beam;
         let tables = decoder.tables();
         let vocab = tables.offsets[0] as usize;
+        if vocab > 1 << ID_BITS {
+            return Err("GPU search vocabulary exceeds the token layout".into());
+        }
         let kind = tables.offsets[15];
         let params = make_buffer(
             device,
@@ -92,7 +97,7 @@ impl Search {
         );
         let shader = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("TinyASR token search"),
-            source: w::ShaderSource::Wgsl(super::search_shader(beam)),
+            source: w::ShaderSource::Wgsl(super::search_shader(beam).into()),
         });
         let pipeline_for = |name| {
             device.create_compute_pipeline(&w::ComputePipelineDescriptor {
@@ -170,7 +175,7 @@ impl Search {
         })
     }
 
-    fn run(&self, gpu: &Gpu, spans: &mut [[u32; 2]], hints: &[u32]) -> u64 {
+    async fn run(&self, gpu: &Gpu, spans: &mut [[u32; 2]], hints: &[u32]) -> Result<u64, String> {
         let n = spans.len();
         let longest = spans.iter().map(|s| s[1]).max().unwrap() as usize;
         let blocks = (longest * self.steps_per_frame + usize::from(self.beam.refines()))
@@ -188,19 +193,33 @@ impl Search {
         }
         gpu.queue
             .write_buffer(&self.spans, 0, bytemuck::cast_slice(spans));
-        let mut commands = gpu.device.create_command_encoder(&Default::default());
-        commands.clear_buffer(&self.sequences, 0, Some((n * self.state_bytes) as u64));
-        {
-            let mut pass = commands.begin_compute_pass(&Default::default());
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.binding, &[]);
-            for _ in 0..blocks {
-                pass.dispatch_workgroups(n as u32, 1, 1);
+        // Each beam dispatch resumes in device memory. Limit the queued
+        // work as well as each command buffer to stay within GPU watchdog
+        // deadlines. The CPU reads only the final token batch.
+        let limit = if self.beam.refines() { 8 } else { blocks };
+        for first in (0..blocks).step_by(limit) {
+            if self.beam.refines() {
+                super::ready(&gpu.queue).await?;
             }
+            let end = (first + limit).min(blocks);
+            let mut commands = gpu.device.create_command_encoder(&Default::default());
+            if first == 0 {
+                commands.clear_buffer(&self.sequences, 0, Some((n * self.state_bytes) as u64));
+            }
+            {
+                let mut pass = commands.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.binding, &[]);
+                for _ in first..end {
+                    pass.dispatch_workgroups(n as u32, 1, 1);
+                }
+            }
+            if end == blocks {
+                commands.copy_buffer_to_buffer(&self.output, 0, &gpu.readback, 0, bytes);
+            }
+            gpu.queue.submit([commands.finish()]);
         }
-        commands.copy_buffer_to_buffer(&self.output, 0, &gpu.readback, 0, bytes);
-        gpu.queue.submit([commands.finish()]);
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -274,7 +293,15 @@ impl Gpu {
         // several large workspaces alive while the GPU drains its queue.
         let mut largest = 0;
         let mut offset = 0;
-        let capacity = (search.width / 8).max(1).min(self.capacity);
+        let mut capacity = (search.width / 8).max(1).min(self.capacity);
+        if features[*sorted.last().unwrap()].len()
+            > fbank::Fbank::num_frames(crate::audio::FILE_WINDOW) * fbank::BINS
+        {
+            capacity = capacity.min(Batch::capacity(
+                template,
+                self.device.limits().max_storage_buffer_binding_size,
+            ));
+        }
         let mut groups = Vec::with_capacity(sorted.len().div_ceil(capacity));
         for group in sorted.chunks(capacity) {
             let inputs: Vec<_> = group.iter().map(|&i| features[i]).collect();
@@ -299,7 +326,8 @@ impl Gpu {
             .search
             .as_ref()
             .unwrap()
-            .run(self, &mut spans, &decoder.hints.data);
+            .run(self, &mut spans, &decoder.hints.data)
+            .await?;
         let result = self.download::<u32>(bytes, scopes).await?;
         spans
             .iter()

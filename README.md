@@ -18,9 +18,9 @@ Use **Dictionary** to save names and technical terms in this browser. For exampl
 
 The app [checks spellings](docs/recognition.md#automatic-corrections) against clear mentions throughout the recording. It corrects strong matches automatically and flags a short list of disputed words for review. This browser can remember up to 1,024 spellings per recording language. Your edits take priority.
 
-On the first pass, Russian, Ukrainian, English, French and German can use a close second choice for part of a word. The ranker checks the spelling against a small frequency table and earlier phrases in this recording. [Compare speed and accuracy](docs/ranking/first-pass.md).
+For uploads and microphone recordings, the browser looks for a quiet cut between 10 and 20 seconds. While recording, it revises short drafts so words appear before a full window is ready. On the first pass, Russian, Ukrainian, English, French and German can use a close second choice for part of a word. The ranker checks the spelling against a small frequency table and earlier phrases in this recording. [Compare speed and accuracy](docs/ranking/first-pass.md).
 
-**Improve** runs the same model again with up to five paths (beam 5). Where two passes disagree near an audio cut or a word has low confidence, it listens again with the words on both sides together. These short checks use beam 1 and require **no additional model download**. The first pass is unchanged. You can read or listen while it runs. **Stop** keeps the current text and **Undo improvement** restores it after completion. [How it works](docs/recognition.md#improve-a-recording) · [Why we use 5 + 1](docs/verification.md#beam-widths-for-improve)
+**Improve** gives the same model up to 24 seconds of context and five decoder paths (beam 5). It reuses speaker turns to prefer quiet changes of voice, while keeping the original paragraph times and your edits. Where two passes disagree near an audio cut or a word has low confidence, it listens again with the words on both sides together. These short checks use beam 1 and require **no additional model download**. You can read or listen while it runs. **Stop** keeps the current text and **Undo improvement** restores it after completion. [How it works](docs/recognition.md#improve-a-recording) · [Why we use 5 + 1](docs/verification.md#beam-widths-for-improve)
 
 The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both build a temporary dictionary as speech arrives, rank alternatives using earlier phrases and correct spellings just like a new upload. They start with no personal terms or saved history. The book only supplies the reference for scoring. **WER** shows the word error rate of the displayed text. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [See the measured results](docs/verification.md#one-hour-demo-wer).
 
@@ -28,7 +28,7 @@ When you drag in a file, open the file picker or start recording, the app reques
 
 ### Record your voice
 
-Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. The app can check the latest audio every 128 ms on a fast device. It briefly waits for more speech when the last word is uncertain. Short words can still arrive together. [See the word latency measurements](docs/verification.md#time-to-readable-words).
+Choose **Record** and allow [microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). New words appear as you speak. The app can check the latest audio every 128 ms on a fast device. It briefly waits for more speech when the last word is uncertain. Short words can still arrive together. [Compare word latency and CPU/GPU time](docs/file-windows.md#live-speech).
 
 Scroll up to read earlier lines and select **Jump to latest** to follow the conversation again.
 
@@ -54,7 +54,7 @@ Higher is faster. **Bold** = fastest in that column. A dash means not measured.
 | Linux with RTX 3090 | — | 12,534× (CUDA) | — |
 | Windows with RTX 4090 | 74× (Core i7-11700KF) | **23,352×** (CUDA in WSL2) | **6,609×** |
 
-1,000× means 1,000 seconds of audio per second of measured time. CPU numbers include the whole call after warm-up; WebGPU numbers time the model only. Native tests use different audio or settings. These are peak speeds, not a head-to-head comparison or first-run times.
+1,000× means 1,000 seconds of audio per second of measured time. The table shows historical peaks from separate benchmarks. CPU times include the whole call after warm-up. WebGPU times cover model computation. Native tests used different audio or settings. [Current browser medians for both demo hours](docs/file-windows.md#timing) include the second pass and the wait from clicking **Improve** to seeing the result.
 
 For continuous speech, the RTX 4090 processed one preloaded stream at **110×** with TinyASR CUDA 0.3.2, up from 94.6×. See the [streaming comparison, slow file tests and long-recording accuracy](docs/optimization/).
 
@@ -62,9 +62,9 @@ For continuous speech, the RTX 4090 processed one preloaded stream at **110×** 
 
 ### Russian word error rate
 
-**Current demo** · On the Russian hour, WER drops from **4.64%** to **4.17%** with **Improve**. On the English hour it drops from **4.46%** to **4.26%**. Both passes use the recording dictionary and ranking. [Compare the two passes and check the same files as uploads](docs/verification.md#one-hour-demo-wer).
+**Current demo** · On the Russian hour, WER drops from **4.68%** to **4.18%** with **Improve**. On the English hour it drops from **4.64%** to **4.09%**. Both passes use the recording dictionary and ranking. [Demo scores before and after the change](docs/verification.md#one-hour-demo-wer) · [Window sizes on 218 recordings](docs/file-windows.md).
 
-**Controlled comparison** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
+**Controlled comparison from December 20, 2026** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
 
 **Lower is better.** We tested every model on the [Russian FLEURS test set](https://huggingface.co/datasets/google/fleurs) (775 clips, 15,105 words) and the [one-hour Russian demo](NOTICE.md#one-hour-recordings) (7,603 words). All runs used the same scoring rules without external dictionaries or text prompts. FLEURS covers multiple speakers. We chose the demo for its clear narration by one reader.
 

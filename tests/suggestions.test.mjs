@@ -114,6 +114,26 @@ test('clear repetitions confirm spellings without making ordinary words fuzzy co
   assert.equal(r.suggestions.get(prior.words[0]).text,'профилирование');
 });
 
+test('three consistent name cues can agree across window shifts without a single high peak',()=>{
+  const weak=part('Cold Putersburg sky.',[3,[.25,1,3],4],'en',2479);
+  const mentions=scores=>scores.map((m,i)=>part('in Petersburg.',[6,m],'en',500+i*400));
+  const cues=mentions([3,3.75,3.875]);
+  const get=(rows,options={})=>suggestWords([weak,...rows],{language:'en',...options});
+  // The file is chronological. Move the clearest cue between the
+  // beginning and end of the recording.
+  for (const rows of [cues,mentions([3.875,3.75,3])]) {
+    const result=get(rows);
+    assert.deepEqual(result.strong,['Petersburg']);
+    assert.ok(result.suggestions.get(weak.words[1]).automatic);
+    assert.equal(result.mentions[0].start,rows.find(p=>p.words[1].margin===3.875).words[1].start);
+  }
+  assert.equal(get(cues,{dictionary:['Putersburg']}).suggestions.size,0);
+  for (const third of [cues[1],part('in Petersburg.',[6,2.875],'en',1300),
+    part('in petersburg.',[6,3.875],'en',1300),part('Petersburg now.',[3.875,4],'en',1300)]) {
+    assert.deepEqual(get([cues[0],cues[1],third]).strong,[]);
+  }
+});
+
 test('only distinct confident mentions establish an automatic spelling, in either order',()=>{
   const weak=part('Cold Putersburg sky.',[3,[.25,1,3],4],'en',2479);
   const sightings=[3.5,3.75,4.125].map((score,i)=>part('in Petersburg.',[6,score],'en',573+i*400));

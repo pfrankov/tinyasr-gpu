@@ -323,7 +323,7 @@ impl Program {
             preference,
             w::Features::empty(),
             "TinyASR encoder",
-            include_str!("encoder.wgsl"),
+            &encoder_shader(),
             |_| {
                 let Some(template) = template else {
                     return KERNELS.into_iter().collect();
@@ -523,10 +523,11 @@ impl Gpu {
             Some(ready) => ready?,
             None => Program::speech(preference, Some(template)).await?,
         };
-        // The largest legal window bounds both reusable buffers.
+        // Keep the usual queue width for the first pass. Longer review
+        // windows can use fewer lanes within the same binding limit.
         let capacity = if cfg!(target_arch = "wasm32") {
             Batch::capacity(
-                template,
+                &template.window(crate::fbank::Fbank::num_frames(crate::audio::FILE_WINDOW)),
                 program.device.limits().max_storage_buffer_binding_size,
             )
         } else {
@@ -737,20 +738,38 @@ impl Gpu {
     }
 }
 
+fn encoder_shader() -> String {
+    format!(
+        "const MAX_TIME={}u;\n{}",
+        crate::weights::MAX_TIME,
+        include_str!("encoder.wgsl")
+    )
+}
+
 // Array sizes in WGSL must be constants. Compile just the selected
 // decoder and keep the first pass independent of the beam program.
 #[cfg(any(target_arch = "wasm32", test))]
-fn search_shader(beam: crate::decoder::Beam) -> std::borrow::Cow<'static, str> {
-    use crate::decoder::{Beam, tables::MAX_FRAMES};
-    let decoder = include_str!("decoder.wgsl");
+fn search_shader(beam: crate::decoder::Beam) -> String {
+    use crate::decoder::{
+        Beam, MAX_FRAMES,
+        tables::{ID_BITS, token_stride},
+    };
+    let decoder = format!(
+        "const ID_BITS={ID_BITS}u; const MAX_FRAMES={MAX_FRAMES}u; const GREEDY_STRIDE={}u; const BEAM_STRIDE={}u;\n{}",
+        token_stride(MAX_FRAMES, false),
+        token_stride(MAX_FRAMES, true),
+        include_str!("decoder.wgsl")
+    );
     if !beam.refines() {
-        return decoder.into();
+        return decoder;
     }
     let search = include_str!("beam.wgsl");
     format!(
-        "{decoder}\nconst PATHS={}u; const MAX_FRAMES={MAX_FRAMES}u; const PRUNE_GAP={}f;\n{search}",
-        beam.width(), Beam::GAP
-    ).into()
+        "{decoder}\nconst PATHS={}u; const PRUNE_GAP={}f; const RANK_SCALE={}f;\n{search}",
+        beam.width(),
+        Beam::GAP,
+        Beam::RANK_SCALE
+    )
 }
 
 #[cfg(test)]
@@ -765,7 +784,7 @@ mod tests {
 
     #[test]
     fn all_compute_entry_points_translate_to_vulkan_and_direct3d() {
-        translate(include_str!("encoder.wgsl"), &KERNELS, None);
+        translate(&super::encoder_shader(), &KERNELS, None);
         translate(&search_shader(Beam::Greedy), &["prepare", "search"], None);
         for beam in [Beam::Four, Beam::Five] {
             translate(

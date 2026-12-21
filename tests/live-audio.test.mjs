@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {LiveAudio, liveReader} from '../web/live-audio.js';
 import {playbackPart, playbackWave} from '../web/soundtrack.js';
-import {liveSpeech} from '../web/live-asr.js';
+import {liveSpeech,previewPrefix} from '../web/live-asr.js';
 import {liveVoices,voiceBatches,voiceGrid} from '../web/voice-batches.js';
 
 test('live ASR and speakers read independent slices of the exact PCM16 download', async t => {
@@ -59,11 +59,13 @@ test('a steady noise floor limits speculative work without starving a faint voic
   const signal=Promise.withResolvers();
   const pcm=n=>Float32Array.from({length:n},(_,i)=>.002*Math.sin(i*Math.PI/8));
   const run=liveSpeech(port,{
+    cut:()=>6*16000,
     infer:data=>data.length,
     commit:n=>sent.push(n),
     preview(parts) {
-      reads.push(parts[0].part);
-      if (parts[0].part===10*16000+2048) signal.resolve();
+      const last=parts.at(-1);
+      reads.push(last.at+last.part);
+      if (reads.at(-1)===10*16000+2048) signal.resolve();
     }
   });
   const write=async block=>{
@@ -187,10 +189,11 @@ test('fast speech previews keep up with a new word even late in a phrase',async 
   const spoken=n=>new Float32Array(n).fill(.1);
   const first=12*16000;
   const run=liveSpeech(port,{
+    cut:()=>6*16000,
     infer:pcm=>pcm.length,
     commit:samples=>commits.push(samples),
     preview(parts) {
-      previews.push(parts.at(-1).part);
+      previews.push(parts.at(-1).at+parts.at(-1).part);
       if (previews.length===1) audio.write(spoken(2048)); // one 128 ms microphone block
       else audio.finish();
     }
@@ -219,21 +222,21 @@ test('a consumer without previews only processes confirmed audio',async t=>{
   audio.write(new Float32Array(9000).fill(.1));
   audio.flush();
   await new Promise(resolve=>setImmediate(resolve));
-  audio.write(new Float32Array(19*16000-9000).fill(.2));
+  audio.write(new Float32Array(23*16000-9000).fill(.2));
   audio.finish();
   await run;
-  assert.deepEqual(calls,[12*16000,7*16000]);
+  assert.deepEqual(calls,[12*16000,11*16000]);
   assert.deepEqual(sent,calls);
 });
 
-test('only complete cuts commit, and a paused draft can be committed without another inference', async t=>{
+test('only complete file cuts commit, independently of the draft clock', async t=>{
   const audio=new LiveAudio();
   const {port,close}=audio.connect();
   t.after(close);
   const sent=[],calls=[],views=[],cuts=[];
   const voiced=n=>new Float32Array(n*16000).fill(.2);
   const speech=liveSpeech(port,{
-    cut(pcm) { cuts.push(pcm.length/16000);return Math.min(12*16000,pcm.length); },
+    cut(pcm) { cuts.push(pcm.length/16000);return (pcm.length===8*16000?6:12)*16000; },
     infer(pcm) {
       calls.push(pcm.length/16000);
       return pcm.length/16000;
@@ -250,12 +253,84 @@ test('only complete cuts commit, and a paused draft can be committed without ano
       }
     }
   });
-  audio.write(voiced(17));
+  audio.write(voiced(21));
   await speech;
-  assert.deepEqual(views,[[[0,12],[12,5]],[[12,7]]]);
-  assert.deepEqual(sent,[12,7]);
-  assert.deepEqual(cuts,[17,18]);
-  assert.deepEqual(calls,[12,5,7]);
+  assert.deepEqual(views,[[[0,12],[12,6],[18,3]],[[12,6],[18,5]]]);
+  assert.deepEqual(sent,[12,11]);
+  assert.deepEqual(cuts,[16,8,22]);
+  assert.deepEqual(calls,[12,6,3,5,11]);
+});
+
+test('a longer draft revisits short cuts without confirming or training on them',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const views=[],commits=[],calls=[];
+  const write=seconds=>audio.write(new Float32Array(seconds*16000).fill(.2));
+  const speech=liveSpeech(port,{
+    cut(pcm,draft) {assert.ok(draft);return pcm.length===8*16000 ? 5*16000 : 13*16000;},
+    infer(pcm) {calls.push(pcm.length/16000);return pcm.length/16000;},
+    commit:n=>commits.push(n),
+    preview(parts) {
+      assert.deepEqual(commits,[]);
+      views.push(parts.map(p=>p.length/16000));
+      if(views.length===1)write(8);
+      else if(views.length===2)write(1);
+      else audio.finish();
+    }
+  });
+  write(8);
+  await speech;
+  assert.deepEqual(views,[[5,3],[13,3],[13,4]]);
+  assert.deepEqual(commits,[17]);
+  assert.deepEqual(calls,[5,3,13,3,4,17]);
+});
+
+test('a clipped preview saves a repeated inference but can never become a final window',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const calls=[],sent=[];
+  const original={start:0,end:7,text:'Первое. «Второе»',words:[
+    {from:0,to:6,start:5,end:6.1},{from:9,to:15,start:6.1,end:6.7}]};
+  const expected=previewPrefix(original,6);
+  assert.equal(expected.text,'Первое.');
+  assert.equal(expected.words[0].end,6);
+  assert.equal(original.words[0].end,6.1);
+  const speech=liveSpeech(port,{
+    cut:()=>6*16000,
+    infer(pcm) {calls.push(pcm.length/16000);return pcm.length/16000;},
+    commit:n=>sent.push(n),
+    preview(parts) {
+      if (parts.length===1) {
+        parts[0].cues=original;
+        audio.write(new Float32Array(16000).fill(.2));
+      } else {
+        assert.deepEqual(parts[0].cues,expected);
+        assert.equal(parts[0].part,undefined);
+        audio.finish();
+      }
+    }
+  });
+  audio.write(new Float32Array(7*16000).fill(.2));
+  await speech;
+  assert.deepEqual(calls,[7,2,8]);
+  assert.deepEqual(sent,[8]);
+});
+
+test('a paused short draft commits without a second inference',async t=>{
+  const audio=new LiveAudio();
+  const {port,close}=audio.connect();
+  t.after(close);
+  const calls=[],sent=[];
+  const speech=liveSpeech(port,{
+    infer(pcm) {calls.push(pcm.length);return pcm.length;},
+    commit:n=>sent.push(n),preview:()=>audio.finish()
+  });
+  audio.write(new Float32Array(4*16000).fill(.2));
+  await speech;
+  assert.deepEqual(calls,[4*16000]);
+  assert.deepEqual(sent,calls);
 });
 
 test('the last short recording reports the same minimum as a file',async t=>{
@@ -300,15 +375,15 @@ test('a hidden recorder keeps full speech cuts and refreshes immediately on retu
   const commits=[],drafts=[],first=Promise.withResolvers(),visible=Promise.withResolvers();
   audio.previewEnabled=false;
   const run=liveSpeech(port,{
-    cut:pcm=>Math.min(13*16000,pcm.length),
+    cut:(pcm,draft)=>Math.min((draft?6:13)*16000,pcm.length),
     infer:pcm=>pcm.length,
     commit:n=>{commits.push(n);first.resolve();},
     preview:parts=>{
-      drafts.push([audio.previewEnabled,parts[0].at,parts[0].part]);
+      drafts.push([audio.previewEnabled,parts[0].at,...parts.map(p=>p.part)]);
       if (audio.previewEnabled) visible.resolve();
     }
   });
-  audio.write(new Float32Array(18*16000).fill(.1));
+  audio.write(new Float32Array(22*16000).fill(.1));
   await first.promise;
   audio.write(new Float32Array(16000).fill(.12));
   await new Promise(r=>setTimeout(r,20));
@@ -318,8 +393,8 @@ test('a hidden recorder keeps full speech cuts and refreshes immediately on retu
   clearTimeout(timer);
   audio.finish();
   await run;
-  assert.deepEqual(commits,[13*16000,6*16000]);
-  assert.deepEqual(drafts,[[true,13*16000,6*16000]]);
+  assert.deepEqual(commits,[13*16000,10*16000]);
+  assert.deepEqual(drafts,[[true,13*16000,6*16000,4*16000]]);
 });
 
 test('the speaker grid covers intermediate lengths without gaps or duplicate padding',()=>{

@@ -39,6 +39,17 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 ## One-hour demo WER
 
+December 21, 2026 · Chrome 159.0.8154.110 · WebGPU · [Compare all 218 recordings](file-windows.md) · [Reproduce](benchmarks.md#measure-the-improve-button)
+
+| Recording | Words | Earlier first pass | Current first pass | Earlier Improve | Current Improve |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Russian · Обыкновенная история](../web/example.opus) | 7,603 | 353 · 4.64% | 356 · 4.68% | 317 · 4.17% | **318 · 4.18%** |
+| [English · White Nights](../web/example-en.opus) | 9,315 | 415 · 4.46% | 432 · 4.64% | 397 · 4.26% | **381 · 4.09%** |
+
+Both hours lost some first-pass accuracy with the new cuts. Improve left one extra edit in Russian and removed 16 in English. The choice of windows uses the broader evaluation. Neither recording supplies words to the decoder, dictionary or ranker from its reference.
+
+### Earlier boundary checks with 16-second windows
+
 December 20, 2026 · MacBook Pro M4 Pro · Chrome 159.0.8154.110 · WebGPU. [Reproduce these checks](benchmarks.md#measure-demo-wer) · [Recordings and independent references](../NOTICE.md#one-hour-recordings)
 
 The page learns from the recording as it runs, starting with an empty temporary dictionary each time. It ranks alternatives and checks spellings using the same logic as an upload. The book is only used by the separate WER worker.
@@ -329,7 +340,11 @@ The final TXT hashes matched across all ten runs per language, with 274 lines in
 <a id="long-files"></a>
 ## Transcript search
 
-The table below uses the two original readings of *White Nights*. The current [Russian queries](../tests/fixtures/search.json) cover *Обыкновенная история*. Searching for `лодка` visits 55:56 and 56:09. The paraphrase `чаепитие на берегу` reaches 42:25.
+In the 20-second build, `лодка` and `в лодке` share the paragraph at 55:58. The paraphrase `чаепитие на берегу` finds 42:30 in *Обыкновенная история*. In English, `crying girl` finds 12:30. The [query fixture](../tests/fixtures/search.json) stores spoken positions in seconds so that a different paragraph boundary does not silently move the target.
+
+On these recordings, at least one target appeared for 12 of 12 Russian paraphrases and 9 of 12 English ones. None of the 13 unrelated queries returned a hit. The three misses were `sobbing young lady`, `an animal tormented by kids` and `what fell out of his hands while reading`. The results depend on the recognized words and which ones share a paragraph.
+
+The table below uses the two original readings of *White Nights* from an earlier version.
 
 Chrome 159.0.8154.59 on the MacBook Pro M4 Pro ran the local app with the two one-hour samples. The CPU worker indexed existing timestamped paragraphs. After warm-up the browser was offline. These are input-to-layout measurements, separate from ASR time and the first download. [Repeat the benchmark](benchmarks.md#transcript-search).
 
@@ -344,9 +359,11 @@ The [browser test](../tests/search.mjs) verifies one cursor, keyboard navigation
 
 ## Microphone recording
 
+[Current longer recording checks](file-windows.md) compare the shared 20-second clock with the previous 16-second build. Time to the first visible word is measured with live drafts enabled. The historical results below retain the original hardware and capture settings.
+
 The [recorder](../web/microphone.js) starts after **Record** and permission. A Web Audio worklet sends 16 kHz mono blocks without connecting to the speakers. The [live source](../web/live-audio.js) stores PCM16 once. Speech and voice workers independently read those same samples during capture. The recording clock excludes pauses. Finishing releases the microphone and audio context, then leaves a seekable WAV for playback, download and a second pass.
 
-The [speech worker](../web/live-asr.js) revises the newest phrase. With 18 seconds buffered, the file decoder's 16-second window has enough context to choose an immutable low-energy cut. Pausing flushes the last block. A draft that exactly covers the final samples can be reused. The [voice reader](../web/voice-batches.js) keeps complete observations and revises the current one. Its final grouping uses the [same grid as file input](diarization.md#live-microphone-and-file-consistency). Drafts stay out of the personal vocabulary, search and export.
+The [speech worker](../web/live-asr.js) revises the newest phrase. With 22 seconds buffered, the shared 20-second window has enough context to choose an immutable low-energy cut. Pausing flushes the last block. A draft that exactly covers the final samples can be reused. The [voice reader](../web/voice-batches.js) keeps complete observations and revises the current one. Its final grouping uses the [same grid as file input](diarization.md#live-microphone-and-file-consistency). Drafts stay out of the personal vocabulary, search and export.
 
 On an M4 Pro, Chrome 159.0.8154.110 recorded speech through its virtual microphone on WebGPU and CPU. Firefox 162.0 and Playwright WebKit 27.2 used a 48 kHz Web Audio input on CPU. The checks covered the personal dictionary, playback, search, TXT export, **Improve** and re-uploading the downloaded WAV. No physical microphone was opened.
 
@@ -534,7 +551,7 @@ The digests include the final text, word positions, timestamps and score margins
 - `make test-video` checks MP4 and QuickTime MOV in the app, the standalone file and the SDK. The generated files cover H.264, HEVC, AAC-LC, Apple Lossless, PCM24, MP4 fragments with explicit and implicit offsets, a fragment timestamp gap, a delayed sound track and two audio tracks. It checks the waveform clock, muted native playback, search, copy, TXT, speaker analysis, unsupported sound and a video with no audio. See [the test](../tests/video.mjs).
 - `node tests/streaming.mjs` holds a 135-second WAV after 1 MiB until both ASR and voice models produce a result. The reader consumed exactly 4,320,044 bytes in reads of at most 512 KiB in Chrome on macOS and Windows and in Playwright WebKit and Firefox on macOS. A separate test holds the speaker weights until ASR has completed a 351-second WAV.
 - The [64-bit chunk tests](../tests/movie.test.mjs) cover offsets above 4 GiB, backwards physical seeks, truncated headers and overlapping ranges. In Chrome 159 on the M4 Pro, a one-hour MP4 with a sparse gap (4,535,517,684 logical bytes) and a second, fully populated H.264 video (4,641,252,315 bytes, 10.24 Mb/s video) produced the same text, word timing and speaker hashes as the 240 MB MP4 with identical AAC packets. Two warm SDK calls on the full file in the initial and repeat series took 5.876 s and 9.202 s, with the first words at 127 ms and 171 ms respectively. This local-file run could benefit from the OS disk cache.
-- The current English sample shows 274 timestamped lines, including the change at 28:18 inside one of 273 ASR paragraphs. The Russian sample has 275 paragraphs, all unlabelled. Earlier *White Nights* runs used 277 Russian paragraphs, then 279 with the [new pause detector](optimization/). See [combined measurements](diarization.md#combined-processing). The following checks refer to the earlier release.
+- The English sample shows 243 timestamped lines, including the change at 28:18 inside one of 242 ASR paragraphs. The Russian sample has 240 paragraphs, all unlabelled. Earlier *White Nights* runs used 277 Russian paragraphs, then 279 with the [new pause detector](optimization/). See [combined measurements](diarization.md#combined-processing). The following checks refer to the earlier release.
 - In a signed-out Chrome session on the [public GitHub Pages site](https://pfrankov.github.io/tinyasr-gpu/), neither weights nor audio were fetched before the first click. We tested each language in a fresh profile with real model downloads. Both hours finished on WebGPU. Seeking to 30:28 kept the player paused and scrolled the transcript. All 273 English and 277 Russian timestamps and paragraphs matched both copy and TXT. With WebGPU disabled in Chrome, Auto transcribed the [5.4-second fixture](../tests/fixtures/ru.wav) on the CPU.
 - The [archived Russian control](../tests/fixtures/white-nights-ru.opus) was cut at 00:00:28.920–01:00:28.920 from the [LibriVox reading of White Nights](https://librivox.org/557). It is 2,432,266 bytes and decodes to 57,600,000 mono samples at 16 kHz. The [original reproduction script](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/scripts/verify_demo.py) uses the M4B, FFmpeg 9.0.2 and libopus 1.6.1.
 - The [English sample](../web/example-en.opus) is 2,487,574 bytes and has the same sample count. It joins two chapters of [Constance Garnett’s translation](https://librivox.org/white-nights-other-stories-by-fyodor-dostoyevsky/). See [exact cuts](../NOTICE.md). Three-second Ogg pages saved 62,883 bytes without changing audio packet hashes or the Metal CLI transcript.
@@ -545,7 +562,13 @@ The digests include the final text, word positions, timestamps and score margins
 <a id="languages"></a>
 ## Language coverage
 
-[Batched and sequential decoding](../tests/gpu-batch.mjs) matched for all 94 codes on text, token frames, lengths and levels. Tests covered silence, repetition and varying windows up to 16 seconds, with a near-full group for three architectures.
+With the 20-second first pass, Chrome 159 on a MacBook Pro M4 Pro produced the same initial and improved text on CPU and WebGPU for all 94 language codes. A separate Chrome run on Windows with an RTX 4090 checked the batched decoder against sequential WASM on the same GPU projection. All 94 passed the text, frame and confidence checks. The GPU queue held one submission at a time with up to eight beam dispatches. [Samples, checksums and results](file-windows/language-samples.csv) · [Additional sources](file-windows/extra-audio.csv)
+
+These checks used 74 distinct recordings. Some dialects and alternative writing systems used the same speech. Matching the two decoders checks compatibility. The [word error study](file-windows.md) covers Russian, English and Ukrainian.
+
+### Earlier catalog checks
+
+In the earlier 16-second build, [batched and sequential decoding](../tests/gpu-batch.mjs) matched for all 94 codes on text, token frames, lengths and levels. Tests covered silence, repetition and varying windows up to 16 seconds, with a near-full group for three architectures.
 
 Chrome WebGPU and CPU also returned identical text for all 94 codes across 74 distinct speech recordings. Several dialects and scripts reused the same input. This establishes compatibility only. Against upstream greedy TinyASR, 90 of 94 transcripts matched. Two differed by a comma (`el`, `hi-Deva`) and two by one word (`pt`, `si`).
 

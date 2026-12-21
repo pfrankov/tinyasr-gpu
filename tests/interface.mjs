@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { readFile, mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { ruDemo, spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
+import { enDemo, ruDemo, spec, voiceUrls, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 import {rankModelFor} from '../web/rank-models.js';
 
 const kind = ({chromium,webkit,firefox})[process.env.BROWSER || 'chromium'];
@@ -167,7 +167,7 @@ try {
     return name ? name.textContent + ' — ' + name.nextElementSibling.textContent.trim() : p.lastElementChild.textContent;
   });
   const rows = await page.locator('#text p').evaluateAll(lines);
-  assert.equal(rows.length,en?274:ruDemo.rows);
+  assert.equal(rows.length,en?enDemo.rows:ruDemo.rows);
   assert.equal(await page.locator('#seek').getAttribute('aria-valuetext'),
     en?'00:00 of 01:00:00':'00:00 из 01:00:00');
   assert.equal(await page.locator('#text .stamp').first().getAttribute('aria-label'),
@@ -225,7 +225,7 @@ try {
   assert.equal(await page.locator('mark.current').count(),0);
   assert.equal(await query.inputValue(),'');
   await page.locator('#seek').press('End');
-  assert.equal(await page.locator('#position').textContent(),en?'59:54':ruDemo.last);
+  assert.equal(await page.locator('#position').textContent(),en?enDemo.last:ruDemo.last);
   assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-1));
   await page.locator('#seek').press('ArrowLeft');
   assert.equal((await page.locator('#text p.target').evaluateAll(lines))[0],rows.at(-2));

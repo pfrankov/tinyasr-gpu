@@ -44,6 +44,7 @@ export async function readVoices(data) {
 export async function packets(data) {
   const { control, output } = data;
   const audio = await openAudio(data);
+  if (data.gaps) audio.refine(data.gaps);
   output.postMessage({ type: 'open', duration: audio.duration });
   let demand = 0,
     busy = false;
@@ -116,8 +117,8 @@ export function stream({ control, input, waveform }, collectPCM) {
       sent = 0,
       wake,
       done = false;
-    // Keep the next refinement batch ready while the GPU runs. A PCM
-    // window is at most 1 MiB. Stay conservative on smaller devices.
+    // Each queued review window holds at most 1.47 MiB of PCM. Limit
+    // read-ahead independently of the number of windows in flight.
     const ahead = collectPCM ? (navigator.deviceMemory >= 8 ? 48 : 16) : Infinity;
     function prefetch(count) {
       target = Math.max(target, count);
@@ -170,7 +171,7 @@ export function stream({ control, input, waveform }, collectPCM) {
     input.onmessage = ({ data }) => {
       if (data.type === 'open') {
         total = data.duration;
-        opened({ duration: data.duration, buffered:() => queue.length, prefetch, waitFor, next_window, free });
+        opened({ duration: data.duration, hasTranscript:Boolean(collectPCM), buffered:() => queue.length, prefetch, waitFor, next_window, free });
         return;
       }
       if (waveform && data.type === 'window') {

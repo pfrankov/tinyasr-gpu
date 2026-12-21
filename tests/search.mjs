@@ -8,7 +8,7 @@ import { chromium, firefox, webkit } from 'playwright';
 import { serve } from '../scripts/serve.mjs';
 import { searchModelFor } from '../web/search-models.js';
 import {rankModelFor} from '../web/rank-models.js';
-import { ruDemo, fixture, reply, spec, stubAppModels, voiceUrls, waitForResult } from './pinned.mjs';
+import { enDemo, ruDemo, fixture, reply, spec, stubAppModels, voiceUrls, waitForResult } from './pinned.mjs';
 
 const published = process.argv.includes('--public');
 const standalone = process.argv.includes('--standalone');
@@ -75,10 +75,17 @@ async function benchmark(page, code, paraphrase, expected) {
     return {times,matches,startup};
   },{queries:cases[code],paraphrase});
   for (const item of runs.startup) assert.equal(item.found,expected);
-  const details = cases[code].map(([term,expected],i) => {
+  // Ground each query in the spoken passage. A different ASR cut can
+  // move a timestamp or put two relevant phrases in the same paragraph.
+  const rows=await page.locator('#text p time').evaluateAll(list=>list.map(node=>({
+    start:Number(node.dateTime.slice(2,-1)), time:node.textContent
+  })));
+  assert.ok(rows.length && rows.every((row,i)=>Number.isFinite(row.start) && (!i||row.start>=rows[i-1].start)));
+  const details = cases[code].map(([term,seconds],i) => {
+    const expected=[...new Set(seconds.map(t=>rows.findLast(row=>row.start<=t).time))];
     const found = runs.matches[i];
     const ok = expected.length ? expected.some(t=>found.includes(t)) : !found.length;
-    return {term,expected,found,ok};
+    return {term,seconds,expected,found,ok};
   });
   runs.times.sort((a,b)=>a-b);
   const quantile = q => runs.times[Math.ceil(runs.times.length*q)-1];
@@ -139,7 +146,7 @@ async function run(code) {
   await el('example').click();
   await waitForResult(page,{timeout:180000});
   const original = await save();
-  assert.equal(original.trimEnd().split('\n').length,ru?ruDemo.rows:274);
+  assert.equal(original.trimEnd().split('\n').length,ru?ruDemo.rows:enDemo.rows);
   const query = el('query');
   reviewing = true;
   assert.equal(await page.locator('.find input').count(),1);
@@ -147,9 +154,11 @@ async function run(code) {
   assert.equal(await el('counter').textContent(),ru?'Нет':'None');
   assert.deepEqual(requests,[]);
   const workers = new Set(page.workers());
-  const term = ru?'лодка':'lonely';
-  const first = ru?'55:56':'00:37';
-  const extra = ru?'56:09':'01:14';
+  // "лодка" and "лодке" now share one paragraph. Exercise navigation
+  // between distinct literal and semantic hits (рыбак and рыболов).
+  const term = ru?'рыбак':'lonely';
+  const first = ru?'35:20':'00:37';
+  const extra = ru?'32:16':'30:21';
   const incoming = Promise.all(files.map(f => page.waitForRequest(f.url)));
   await query.fill(term);
   assert.equal(await time(),first);
@@ -180,18 +189,26 @@ async function run(code) {
   assert.deepEqual(visited,visited.slice().sort());
   assert.equal(new Set(visited).size,visited.length);
   assert.ok(visited.includes(extra));
+  if (ru) {
+    await query.fill('лодка');
+    await settled();
+    assert.equal(await time(),'55:58');
+    assert.match(await found.locator('bdi').innerText(),/лодка.*в лодке/);
+    await query.fill(term);
+    await settled();
+  }
   await query.press('Shift+Enter');
   assert.equal(await time(),visited[(index-2+count)%count]);
   await el('next').click();
   assert.equal(await time(),visited[index-1]);
   assert.equal(await el('player').evaluate(p=>p.currentTime),0);
-  const paraphrase = ru?ruDemo.phrase:'crying girl';
-  const expected = ru?ruDemo.time:'12:38';
+  const paraphrase = ru?ruDemo.phrase:enDemo.phrase;
+  const expected = ru?ruDemo.time:enDemo.time;
   await query.fill(paraphrase);
   await settled();
   assert.equal(await time(), expected);
   assert.equal(await found.locator('mark').count(),0);
-  assert.match(await found.locator('bdi').innerText(),ru?/Лиза разливала чай/:/girl was crying/);
+  assert.match(await found.locator('bdi').innerText(),ru?/на берег самовар.*разливала чай/:/girl was crying/);
   assert.equal(await save(),original);
   assert.equal(await el('player').evaluate(p=>p.currentTime),0);
   await page.setViewportSize({width:390,height:844});

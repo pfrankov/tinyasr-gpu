@@ -7,11 +7,13 @@ import { voiceModels } from '../web/voice-models.js';
 import { searchModelFor } from '../web/search-models.js';
 import { rankModelFor } from '../web/rank-models.js';
 
-// Expectations for the Russian excerpt, independent of the UI manifest.
+// Clocks of the spoken passages with 20 s file windows. The English
+// voice change divides one of the 242 ASR windows into two display rows.
 export const ruDemo = {
-  title:'Обыкновенная история', rows:275, last:'59:51',
-  phrase:'чаепитие на берегу', time:'42:25'
+  title:'Обыкновенная история', rows:240, last:'59:46',
+  phrase:'чаепитие на берегу', time:'42:30'
 };
+export const enDemo = {rows:243,last:'59:40',phrase:'crying girl',time:'12:30'};
 
 export const catalog = JSON.parse(await readFile(new URL('../native/tinyasr_cuda/checkpoint.json', import.meta.url)));
 export const spec = code => selectModel(catalog, code);

@@ -10,6 +10,13 @@ struct Layout {
     dw:u32, dw_bias:u32, input_matrix:u32, input_bias:u32,
     output_matrix:u32, output_bias:u32, scale:u32, reserved:u32,
 }
+// The host supplies ID_BITS, MAX_FRAMES and both output strides. Both
+// decoders store the same timed token format, independent of beam width.
+const ID_MASK = (1u<<ID_BITS)-1u;
+fn timed_token(id:u32, frame:u32, margin:u32)->u32 {
+    return (margin<<25u)|(frame<<ID_BITS)|id;
+}
+
 // One bounded slice of the search at a time, even on long runs of
 // zero-duration tokens. Each dispatch resumes only unfinished sequences.
 struct Sequence {
@@ -227,7 +234,7 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
     let chunk = vec2u(spans[2u*seq],spans[2u*seq+1u]);
     let contextual = chunk.y>65535u;
     var prefix=sequences[seq].pad.x;
-    let offset = seq*2001u;
+    let offset = seq*GREEDY_STRIDE;
     if lane==0u {
         length = chunk.y&65535u;
         cursor = sequences[seq].cursor;
@@ -320,11 +327,11 @@ fn search(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
             if lane==0u {
                 let raw=result.x==u32(best[0].y);
                 let margin=select(0u,word_margin(best[0].x,best[0].z),raw);
-                tokens[offset+1+emitted]=(margin<<25u)|(position<<16u)|result.x;
+                tokens[offset+1+emitted]=timed_token(result.x,position,margin);
                 // Reuse the unused tail in reverse. Extremely dense windows
                 // may overwrite it with primary tokens and use only those.
-                if emitted<1000u {
-                    tokens[offset+2000u-emitted]=select(0u,u32(best[0].w),raw && bonus==0.);
+                if emitted<GREEDY_STRIDE/2u {
+                    tokens[offset+GREEDY_STRIDE-1u-emitted]=select(0u,u32(best[0].w),raw && bonus==0.);
                 }
             }
             emitted++;

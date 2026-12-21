@@ -48,7 +48,7 @@ fn same_text(left:u32,right:u32)->bool {
     while i!=j {
         let a=beams[win].history[i];
         let b=beams[win].history[j];
-        if (a.y&65535u)!=(b.y&65535u) {return false;}
+        if (a.y&ID_MASK)!=(b.y&ID_MASK) {return false;}
         i=a.x;
         j=b.x;
     }
@@ -76,14 +76,21 @@ fn choose_live(bucket:u32) {
     let count=beams[win].buckets[bucket].count;
     var keep=empty_top();
     for(var i=0u;i<count;i++){
-        keep=insert(keep,beams[win].buckets[bucket].paths[i].score,i);
+        // Match the host's stable order for tied duration paths. Round
+        // only the sorting key, never the scores used by add_mass.
+        let at=select(i,count-1u-i,params.kind!=0u);
+        let score=beams[win].buckets[bucket].paths[at].score;
+        let key=select(score,round(score*RANK_SCALE),params.kind!=0u);
+        keep=insert(keep,key,at);
     }
     var size=0u;
     for(var i=0u;i<min(count,PATHS);i++){
         // Duration paths at the same frame have already merged. RNN-T
         // combines identical histories only after its global ranking.
-        if PATHS==5u && params.kind!=0u && keep[i].score < keep[0].score-PRUNE_GAP {break;}
         let path=beams[win].buckets[bucket].paths[keep[i].id];
+        // A tied rank can straddle the unrounded pruning threshold.
+        if PATHS==5u && params.kind!=0u &&
+            path.score < beams[win].buckets[bucket].paths[keep[0].id].score-PRUNE_GAP {continue;}
         var found=false;
         if params.kind==0u{
             for(var j=0u;j<size;j++){
@@ -130,8 +137,8 @@ fn publish(n:u32) {
     let k=selected[select(0,1,mass.y>mass.x)];
     var winner_path=beams[win].buckets[b].paths[k];
     if params.kind==0u {winner_path=beams[win].live[k];}
-    if winner_path.length>2400u {beams[win].stage=3u;return;}
-    let offset=win*2401u;
+    if winner_path.length>=BEAM_STRIDE {beams[win].stage=3u;return;}
+    let offset=win*BEAM_STRIDE;
     write_path(winner_path,offset);
     // Use the unused tail of this window's readback. A rival always
     // includes its score gap and complete timed tokens. Never cross into
@@ -143,7 +150,7 @@ fn publish(n:u32) {
             if id==0xffffffffu {break;}
             var p=beams[win].buckets[b].paths[id];
             if params.kind==0u {p=beams[win].live[id];}
-            if used+2u+p.length>2401u {break;}
+            if used+2u+p.length>BEAM_STRIDE {break;}
             tokens[offset+used]=bitcast<u32>(winner_path.score-p.score);
             write_path(p,offset+used+1u);
             used+=p.length+2u;
@@ -175,7 +182,7 @@ fn next_task(n:u32)->vec4u {
     var node=h.head;
     for(var j=6u;j>0u;j--){
         let e=beams[win].history[node];
-        ctx_beam[j-1u]=e.y&65535u;
+        ctx_beam[j-1u]=e.y&ID_MASK;
         node=e.x;
     }
     return vec4u(2u*beams[win].frame+h.pending,h.prior,slot,h.prefix);
@@ -261,7 +268,7 @@ fn expand(top:Ranking,n:u32,task:vec4u,contextual:bool) {
             let margin=select(0u,word_margin(top[0].score-bonus,second),i==0u);
             beams[win].nodes++;
             child.head=beams[win].nodes;
-            beams[win].history[child.head]=vec2u(h.head,(margin<<25u)|(t<<16u)|id);
+            beams[win].history[child.head]=vec2u(h.head,timed_token(id,t,margin));
         }
         if jump==0u&&beams[win].round_id<5u {
             stage_path(5u,child);
@@ -294,7 +301,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         }
         atomicOr(&validity,flags);
         workgroupBarrier();
-        if lane==0u {tokens[win*2401u]=0u;action=vec2u(atomicLoad(&validity),0u);}
+        if lane==0u {tokens[win*BEAM_STRIDE]=0u;action=vec2u(atomicLoad(&validity),0u);}
         if workgroupUniformLoad(&action).x!=1u {return;}
     }
     for(var iteration=0u;iteration<96u;iteration++){

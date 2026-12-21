@@ -1,6 +1,6 @@
 //! Incremental file decoding shared by the native CLI and the browser worker.
 //! Keep the resampler state across packets and recognition boundaries.
-use crate::audio::{self, RATE, WINDOW};
+use crate::audio::{self, RATE};
 use audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{
     Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, SincInterpolationType,
@@ -178,6 +178,7 @@ impl Converter {
 
 pub struct Recording {
     boundary: audio::Boundary,
+    turns: Vec<[u32; 2]>,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
@@ -233,6 +234,7 @@ impl Recording {
             .filter(|s| *s > 0.);
         Ok(Self {
             boundary: audio::Boundary::STANDARD,
+            turns: Vec::new(),
             track: track.id,
             opus_skip: opus.then_some((delay as usize + 1) / 3),
             format,
@@ -340,7 +342,7 @@ impl Recording {
             || !end.is_finite()
             || start < 0.
             || end <= start
-            || ((end - start) * RATE as f64).round() > WINDOW as f64
+            || ((end - start) * RATE as f64).round() > self.boundary.limit as f64
         {
             return Err("Invalid review interval".into());
         }
@@ -391,16 +393,38 @@ impl Recording {
         Ok(self.pending)
     }
 
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn file_windows(mut self) -> Self {
+        self.boundary = self.boundary.file();
+        self
+    }
+
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn refine(&mut self, hints: &[u32]) -> Result<(), &'static str> {
+        let (turns, tail) = hints.as_chunks::<2>();
+        if self.read != 0 || !tail.is_empty() || !hints.is_sorted() {
+            return Err("Invalid speaker change intervals");
+        }
+        self.turns = turns.to_vec();
+        self.boundary.limit = audio::REVIEW_WINDOW;
+        Ok(())
+    }
+
     pub fn next_chunk(&mut self) -> Result<Option<Vec<f32>>, String> {
         // Two seconds of look-ahead protect the last utterance even for
         // compressed formats whose duration is not known until EOF.
-        while !self.eof && self.pending.len() < WINDOW + 2 * RATE {
+        while !self.eof && self.pending.len() < self.boundary.limit + 2 * RATE {
             self.packet()?;
         }
         if self.pending.is_empty() && self.read > 0 {
             return Ok(None);
         }
-        let n = self.boundary.cut(&self.pending, self.pending.len())?;
+        let n = self.boundary.cut_near_turns(
+            &self.pending,
+            self.pending.len(),
+            self.read,
+            &self.turns,
+        )?;
         self.read += n as u64;
         Ok(Some(self.pending.drain(..n).collect()))
     }
@@ -442,6 +466,26 @@ mod tests {
             assert!(open().excerpt(-1., 1.).is_err());
             assert!(open().excerpt(f64::NAN, 1.).is_err());
         }
+    }
+
+    #[test]
+    fn browser_file_limits_include_the_whole_review_window() {
+        let open = || {
+            Recording::open(Box::new(Cursor::new(
+                include_bytes!("../web/example.opus").as_slice(),
+            )))
+            .unwrap()
+            .file_windows()
+        };
+        assert_eq!(open().excerpt(0., 20.).unwrap().len(), 20 * RATE);
+        assert!(open().excerpt(0., 20.1).is_err());
+        let mut improved = open();
+        assert!(improved.refine(&[12]).is_err());
+        assert!(improved.refine(&[90, 72]).is_err());
+        improved.refine(&[230, 241]).unwrap();
+        assert_eq!(improved.boundary.limit, 24 * RATE);
+        improved.next_chunk().unwrap();
+        assert!(improved.refine(&[]).is_err());
     }
 
     #[test]

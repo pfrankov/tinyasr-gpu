@@ -29,6 +29,31 @@ try {
         resolve('tests/fixtures/ru.wav')
       ]);
       const result = await page.evaluate(async ({lang,pack})=>{
+        // Check actual submissions. A large beam pass can exceed the
+        // device watchdog even when all bindings fit in memory.
+        const pass=GPUComputePassEncoder.prototype;
+        const pipeline=pass.setPipeline,dispatch=pass.dispatchWorkgroups;
+        const submit=GPUQueue.prototype.submit,done=GPUQueue.prototype.onSubmittedWorkDone;
+        let refining=false,pending=0,peak=0,submitted=0,completed=0,inFlight=0;
+        pass.setPipeline=function(p){
+          refining=p.label==='refine';
+          return pipeline.call(this,p);
+        };
+        pass.dispatchWorkgroups=function(...args){
+          if(refining) pending++;
+          return dispatch.apply(this,args);
+        };
+        GPUQueue.prototype.submit=function(...args){
+          if (pending) inFlight=Math.max(inFlight,++submitted-completed);
+          peak=Math.max(peak,pending);
+          pending=0;
+          return submit.apply(this,args);
+        };
+        GPUQueue.prototype.onSubmittedWorkDone=async function(){
+          const n=submitted;
+          await done.call(this);
+          completed=Math.max(completed,n);
+        };
         const {default:init,TinyASR,AudioFile,Features,FeatureExtractor}=await import('./tinyasr.js');
         await init();
         const [archive,speech,fixture]=document.querySelector('input').files;
@@ -84,10 +109,11 @@ try {
           }
         }
         const inputs=[];
-        for(const bytes of [new Uint8Array(await speech.arrayBuffer()),clip(2560,true),clip(256000),clip(38549)]) {
+        for(const bytes of [new Uint8Array(await speech.arrayBuffer()),clip(2560,true),clip(256000),clip(38549),clip(320000)]) {
           const audio=await AudioFile.open({read:async(a,b)=>bytes.subarray(a,b)},bytes.length);
           for(let w; (w=await audio.next_window());) {
             const samples=w.samples, levels=w.take_levels(), frames=w.into_frames();
+            if (bytes.length===44+2*320000 && samples!==320000) throw Error('Split a 20 s file');
             inputs.push(()=>Features.from_parts(samples,frames,levels));
           }
           audio.free();
@@ -160,7 +186,34 @@ try {
               evidence.some(s=>s>127)||decoder.decode(await engine.encode(inputs[0]()))!==refined) {
             failures.push({field:'beam '+beam});
           }
-          await engine.prepare_search(decoder,48);
+          const beamWidth=await engine.prepare_search(decoder,beam===5?96:48);
+          if (beamWidth>72 || (beam===4 && beamWidth>48)) throw Error('Beam batch exceeded the device budget');
+          if (beam===5 && (lang==='ru'||lang==='am')) {
+            // A final emission past 20.48 s crosses the old nine-bit clock.
+            const wave=clip(24*16000);
+            const file=await AudioFile.open({read:async(a,b)=>wave.subarray(a,b)},wave.length,lang,beam);
+            file.refine(new Uint32Array());
+            const input=await file.next_window();
+            if (input.samples!==24*16000 || await file.next_window()) throw Error('Split the full Improve window');
+            file.free();
+            const levels=input.take_levels(),frames=input.into_frames();
+            const make=()=>Features.from_parts(24*16000,frames,levels);
+            const ref=decoder.decode(await engine.encode(make()));
+            const times=decoder.take_frames(),scores=decoder.take_margins();
+            if (lang==='ru' && !(times.at(-1)>511)) throw Error('Missing late speech');
+            const [result,...rest]=await engine.recognize(
+              [make(),...Array.from({length:beamWidth-1},()=>inputs[1]())],decoder);
+            if (rest.length!==beamWidth-1) throw Error('Dropped a review window');
+            for (const short of rest) {
+              if (short.text.trim()) throw Error('Long-window data leaked into silence');
+              short.free();
+            }
+            const framesGPU=result.frames,scoresGPU=result.margins;
+            if (result.text!==ref || times.length!==framesGPU.length || scores.length!==scoresGPU.length ||
+                times.some((t,i)=>t!==framesGPU[i]) || scores.some((x,i)=>Math.abs(x-scoresGPU[i])>1))
+              failures.push({field:'24 s clock or margin',lang});
+            result.free();
+          }
           const [gpuBeam]=await engine.recognize([inputs[0]()],decoder);
           if(gpuBeam.text!==refined||gpuBeam.frames.length!==timings.length ||
             gpuBeam.frames.some((f,i)=>f!==timings[i]))failures.push({field:'device beam',actual:gpuBeam.text,expected:refined});
@@ -201,10 +254,12 @@ try {
         }
         const backend=engine.backend;
         decoder.free(); engine.free();
-        return {lang,backend,width,count:inputs.length,failures};
+        return {lang,backend,width,count:inputs.length,peak,inFlight,failures};
       },{lang,pack:spec(lang)});
       console.log(JSON.stringify(result));
       assert.equal(result.backend,'WebGPU');
+      assert.ok(result.peak>0 && result.peak<=8,'Unbounded or missing beam submission');
+      assert.equal(result.inFlight,1,'Beam submissions must wait for earlier work');
       assert.ok(result.width>=result.count);
       assert.deepEqual(result.failures,[],lang);
       assert.deepEqual(errors,[]);

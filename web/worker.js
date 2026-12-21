@@ -1,6 +1,6 @@
 import { source, stream, packets, features, readVoices } from './audio-worker.js';
 import { InferenceTime } from './compute.js';
-import { gpuWindowLimit, workerCount } from './parallelism.js';
+import { fileWindowSeconds, gpuWindowLimit, workerCount } from './parallelism.js';
 import init, { TinyASR, AudioFile, Features, FeatureExtractor } from './tinyasr.js';
 import { liveSpeech } from './live-asr.js';
 
@@ -8,6 +8,7 @@ import { locale } from './languages.js';
 import { selectRefinedWindow, wordTimes } from './timing.js';
 import { applyDictionary, keepCorrections } from './dictionary.js';
 import { boundaryClip, checkBoundaries } from './boundaries.js';
+import { alignWindows, keepSupportedNames, takePCM } from './refinement.js';
 import { createRanker, rankWindow, takeCandidates } from './rerank.js';
 import { readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
@@ -180,7 +181,9 @@ const batchLimit = () => gpuWindowLimit(navigator.hardwareConcurrency, navigator
 // the reader can refill a batch during inference.
 async function parallelGPU(audio, first, emit, time, resumeCPU) {
   audio.prefetch?.(searchWidth ?? batchLimit());
-  const early = !audio.prepared && (!Number.isFinite(audio.duration) || audio.duration >= 120);
+  // Improve keeps the previous text visible. Fill the first GPU batch
+  // immediately, reserving the low-latency ramp for a new transcript.
+  const early = !audio.hasTranscript && (!Number.isFinite(audio.duration) || audio.duration >= 120);
   // A fresh device can show a paragraph before the token search is built.
   // With a prepared decoder, keep the first projection on the GPU as well.
   const opening = early && !searchWidth && config.beam === 1;
@@ -308,21 +311,20 @@ async function warmup(data) {
 
 // Match decoded PCM to completed windows in file order, including on
 // parallel CPU runs. Keep one neighbour and only the selected features.
-function refinement(previous,language) {
+function refinement(previous,language,spelling) {
   const limit=Math.min(96,Math.ceil((previous.length-1)/4));
   const pcm=[],parts=[],clips=[],features=[];
   let last,extractor;
   return {
-    parts,clips,
+    parts,clips,align:alignWindows(previous),
     collect:limit ? block=>{ if(clips.length<limit) pcm.push(block); } : undefined,
     select(result) {
       const i=parts.length,old=previous[i];
       const chosen=selectRefinedWindow(old,result);
-      const part=chosen===old ? old : keepCorrections(old,chosen,segmenter);
+      const part=chosen===old ? old : keepCorrections(old,keepSupportedNames(old,chosen,spelling),segmenter);
       parts.push(part);
       if(clips.length<limit) {
-        const next=pcm.shift();
-        if(next?.length!==Math.round((part.end-part.start)*16000)) throw Error('Different audio timeline');
+        const next=takePCM(pcm,Math.round((part.end-part.start)*16000));
         const clip=last && boundaryClip(previous,parts,i-1,last,next,locale(language));
         last=next;
         if(clip) {
@@ -335,7 +337,7 @@ function refinement(previous,language) {
       return part;
     },
     input:{
-      prepared:true,
+      hasTranscript:true,
       buffered:()=>features.length,
       next_window:async()=>features.shift()
     },
@@ -348,7 +350,7 @@ function refinement(previous,language) {
 
 async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts, live, previews, beam, spelling, wordScores, useTable, acousticOnly, previous }) {
   if (!engine) await init({ module_or_path: wasm });
-  const review=previous && refinement(previous,language);
+  const review=previous && refinement(previous,language,spelling);
   const audio = live ? null : audioPorts ? await stream(audioPorts,review?.collect) : await AudioFile.open(source(port, size), size, language, beam);
   try {
     // Decode first, so a rejected file doesn't trigger a model download.
@@ -357,7 +359,7 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     if (audio) self.postMessage({type:'opened', total});
     // Avoid preparing a second program for a single window. Once it is
     // resident, the same transcriber can batch shorter recordings too.
-    const long = total >= 120 || (searchWidth > 1 && total > 16) ||
+    const long = total >= 120 || (searchWidth > 1 && total > fileWindowSeconds) ||
       (!Number.isFinite(total) && size >= 262144);
     if (long && backend !== 'cpu') audio.prefetch?.(16);
     else audio?.prefetch?.(workerCount(cpuWorkers, total));
@@ -417,15 +419,18 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     // ranking those same windows before publishing its compute time.
     const events=[];
     function emit(part, actual = options()) {
-      const { levels } = part;
       if (!live) measure(part);
       const reading=format(part,samples);
-      const result=review ? review.select(reading) : reading;
       samples+=part.samples;
       const processedSeconds = (samples + (part.remaining ?? 0)) / 16000;
-      const event={type:'segment',total,...result,levels,processedSeconds,cpuWorkers:count(actual.backend),...actual};
-      if(review) event.refinementProgress=review.parts.length/(previous.length+review.clips.length);
-      events.push(event);
+      function publish(row,levels) {
+        const result=review ? review.select(row) : row;
+        const event={type:'segment',total,...result,levels,processedSeconds,cpuWorkers:count(actual.backend),...actual};
+        if(review) event.refinementProgress=review.parts.length/(previous.length+review.clips.length);
+        events.push(event);
+      }
+      if(review) review.align(reading,part.levels,publish);
+      else publish(reading,part.levels);
       if (part.remaining) return;
       for (const event of events) {
         event.computeMs=time.ms;
@@ -455,12 +460,12 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
     }
     let setup = 0,changes;
     if (live) {
-      const extractor=FeatureExtractor.create(previews);
+      const extractor=FeatureExtractor.create(previews,beam);
       engine.set_live(previews);
       decoder.set_live(previews);
       try {
         await liveSpeech(live,{
-          cut:pcm=>FeatureExtractor.cut(pcm,language),
+          cut:(pcm,draft)=>FeatureExtractor.cut(pcm,language,draft),
           async infer(pcm) {
             const part=decode(await encode(extractor.extract(pcm)));
             measure(part);
@@ -471,7 +476,9 @@ async function run({ port, size, backend, language, wasm, cpuWorkers, audioPorts
           preview:previews ? parts=>{
             // A revisable draft must not teach the language model or pay
             // for ranking every time an unfinished word changes.
-            const segments=parts.map(({part,at})=>({...format(part,at,true),backend:engine.backend}));
+            const segments=parts.map(item=>item.cues??={
+              ...format(item.part,item.at,true),backend:engine.backend
+            });
             self.postMessage({type:'partial',segments});
           } : undefined
         });

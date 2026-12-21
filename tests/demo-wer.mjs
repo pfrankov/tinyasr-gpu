@@ -9,11 +9,11 @@ import {examples} from '../web/examples.js';
 import {serve} from '../scripts/serve.mjs';
 import {spec,stubAppModels,stubSearch,waitForResult,offlineAfterDownload} from './pinned.mjs';
 
-// Observed in the independent selective boundary trial on both hours.
+// Independent first and Improve scores on both hours with 20/24 s windows.
 // These checks live outside the page and never enter the recognition input.
 const expected={
-  ru:{words:7603,initial:353,improved:317},
-  en:{words:9315,initial:415,improved:397}
+  ru:{words:7603,initial:356,improved:318},
+  en:{words:9315,initial:432,improved:381}
 };
 
 const published=process.argv.includes('--public'),standalone=process.argv.includes('--standalone');
@@ -71,8 +71,6 @@ try {
     let saved=await stored();
     await el('example').click();
     await waitForResult(page);
-    if (process.env.REQUIRE_WEBGPU) assert.equal(await el('engine').innerText(),'WebGPU');
-    if (process.env.CPU) assert.match(await el('engine').innerText(),/^CPU/);
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
       const text=await page.locator('#text p bdi').allTextContents();
@@ -83,6 +81,8 @@ try {
         const sha256=createHash('sha256').update(text.join(' ')).digest('hex');
         const backend=await el('engine').innerText();
         console.log(JSON.stringify({language,stage,backend,edits,words,sha256}));
+        if (process.env.REQUIRE_WEBGPU) assert.equal(backend,'WebGPU',language+' '+stage);
+        if (process.env.CPU) assert.match(backend,/^CPU/);
         assert.deepEqual([edits,words],[expected[language][stage],expected[language].words],
           language+' '+stage+' demo score');
         // WER ignores speaker labels. A failed local PCM read can leave every

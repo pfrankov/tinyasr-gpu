@@ -1,6 +1,6 @@
 //! Full-context search for a finished audio window. The acoustic encoder
 //! runs once. Predictor states are shared until a surviving path emits.
-use super::{D, Decoded, Decoder, State, context::Context, load4};
+use super::{BEAM_TOKENS, D, Decoded, Decoder, MAX_FRAMES, State, context::Context, load4};
 use std::rc::Rc;
 use wide::f32x4;
 
@@ -27,6 +27,9 @@ impl TryFrom<u32> for Beam {
 
 impl Beam {
     pub(crate) const GAP: f32 = 4.0;
+    // Only bucket ranking uses this resolution. Keep path probabilities,
+    // confidence margins and the pruning gap in their original precision.
+    pub(crate) const RANK_SCALE: f32 = 32768.;
 
     pub(crate) const fn refines(self) -> bool {
         !matches!(self, Self::Greedy)
@@ -57,6 +60,14 @@ struct Path {
 
 fn log_add(a: f32, b: f32) -> f32 {
     a.max(b) + (-(a - b).abs()).exp().ln_1p()
+}
+
+// CPU and GPU reductions can differ by a few units in the last place.
+// Prefer the latest arrival at tied ranks, as in choose_live. Keep the
+// original scores for pruning and for merging identical token histories.
+fn rank_duration_paths(live: &mut [Path]) {
+    live.reverse();
+    live.sort_by_key(|h| -(h.score * Beam::RANK_SCALE).round_ties_even() as i64);
 }
 
 fn spoken(path: &Path, pieces: &[String]) -> bool {
@@ -173,7 +184,7 @@ impl Decoder {
             let mut used = winner.text.len();
             for path in choices.into_iter().take(self.beam.width() - 1) {
                 used += 2 + path.text.len();
-                if used > 2400 {
+                if used > BEAM_TOKENS {
                     break;
                 }
                 result.add_rival(winner.score - path.score, self.render_path(path));
@@ -208,7 +219,7 @@ impl Decoder {
     ) -> Result<Vec<Path>, &'static str> {
         if ep.is_empty()
             || !ep.len().is_multiple_of(D)
-            || ep.len() > 400 * D
+            || ep.len() > MAX_FRAMES * D
             || !ep.iter().all(|v| v.is_finite())
             || self.ids.len() < WIDTH
         {
@@ -239,7 +250,11 @@ impl Decoder {
                 if live.is_empty() {
                     break;
                 }
-                live.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                if tdt && !review {
+                    rank_duration_paths(&mut live);
+                } else {
+                    live.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+                }
                 live.truncate(width);
                 // Duration paths have already merged at this frame. Do not
                 // prune RNN-T paths before their global path/token ranking.
@@ -379,6 +394,33 @@ mod tests {
             bias: vec![-100., 0., -100., -100., -100.],
         });
         d
+    }
+
+    #[test]
+    fn close_duration_scores_keep_the_same_fifth_path_on_both_reductions() {
+        let predictor = Rc::new(five_words().initial_state());
+        // Two observed GPU reductions reverse the order of the last
+        // two paths. Their different histories also change a word time.
+        for (early, late) in [(-9.4077425, -9.40775), (-9.407759, -9.407753)] {
+            let scores = [-9.36, -9.09, -8.29, early, late, -7.09];
+            let mut live: Vec<_> = scores
+                .iter()
+                .enumerate()
+                .map(|(i, &score)| Path {
+                    predictor: predictor.clone(),
+                    score,
+                    prefix: i as u32,
+                    text: Rc::new(vec![]),
+                    pending: false,
+                })
+                .collect();
+            rank_duration_paths(&mut live);
+            assert_eq!(
+                live.iter().map(|h| h.prefix).collect::<Vec<_>>(),
+                [5, 2, 1, 0, 4, 3]
+            );
+            assert!(live.iter().all(|h| h.score == scores[h.prefix as usize]));
+        }
     }
 
     #[test]

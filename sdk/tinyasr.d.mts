@@ -100,7 +100,8 @@ export function suggestWords(segments: readonly Segment[], options: {
 export interface TranscriptionOptions extends RequestOptions {
   /** Live input only. Replace the entire unconfirmed suffix with this draft.
    * A segment event commits its time range and supersedes overlapping drafts.
-   * Omit this callback to skip speculative speech recognition. */
+   * Omit this callback to skip speculative speech recognition. On a long
+   * take the first confirmed window then needs 22 s of buffered audio. */
   onPartial?: (segments:Segment[]) => void;
   /** Preferred spellings, optionally followed by spoken forms separated by |. */
   dictionary?: readonly string[];
@@ -114,10 +115,15 @@ export interface TranscriptionOptions extends RequestOptions {
    * with early pruning for duration-based models. */
   beam?: 1 | 4 | 5;
   /** Improve a completed file with beam 5. Supply its original, unsplit
-   * recognition windows. Protect missing speech and recheck uncertain
+   * recognition windows. Decode up to 24 s of context, then return each
+   * paragraph on its original clock. Protect missing speech and recheck uncertain
    * boundaries with the same model. Use the returned segments for final
    * text and timing, as progress events precede the boundary checks. */
   previousSegments?: readonly Segment[];
+  /** Optional ordered turns from the first pass. Prefer quiet changes
+   * of voice when choosing Improve windows. Requires previousSegments.
+   * Pass first.diarization?.turns, with no second diarization request. */
+  speakerTurns?: readonly SpeakerTurn[];
   /** Return the decoder output without word ranking, previous-window hints or
    * external spellings. Cannot be combined with nonempty dictionary, vocabulary or replacements. */
   acousticOnly?: boolean;
@@ -126,7 +132,8 @@ export interface TranscriptionOptions extends RequestOptions {
   /** Run speaker analysis alongside transcription, sharing the decoded stream. */
   diarization?: boolean;
   onSpeakerProgress?: (event: SpeakerProgress) => void;
-  /** Relative levels (one byte per 100 ms) as each window decodes, before its text. */
+  /** Relative levels (one byte per 100 ms) before the corresponding text.
+   * Improve uses the original recording intervals, just like segment events. */
   onWaveform?: (window:{start:number; end:number; total?:number; levels:Uint8Array}) => void;
   /** Original audio or a local PCM16 WAV. An interrupted movie can return its recognized prefix. */
   onAudio?: (audio:Blob, partialSeconds?:number) => void;

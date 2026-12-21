@@ -234,7 +234,7 @@ async function checkSdk(page) {
     }
   });
   assert.equal(partial.error, 'AbortError');
-  assert.ok(partial.end > 0 && partial.end <= 16);
+  assert.ok(partial.end > 0 && partial.end <= 20);
   assert.equal(partial.partialSeconds, partial.end);
   assert.equal(partial.size, 44 + 2 * Math.round(16000 * partial.end));
 }

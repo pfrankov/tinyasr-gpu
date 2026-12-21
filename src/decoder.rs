@@ -13,6 +13,12 @@ use std::collections::BTreeMap;
 use wide::f32x4;
 
 pub(crate) const D: usize = 512;
+/// One transducer frame per 40 ms. Share the output budget between the
+/// two search implementations, including CPU-only WebAssembly builds.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) const BEAM_TOKENS: usize = MAX_FRAMES * 6;
 type Row = [f32; D];
 type Tensors = BTreeMap<String, Vec<f32>>;
 
@@ -255,8 +261,8 @@ pub(crate) struct History(Vec<State>);
 #[derive(Default)]
 pub(crate) struct Decoded {
     pub text: String,
-    // JS and Intl.Segmenter index UTF-16 code units. A 16 s window has at
-    // most 400 emission frames. Native text-only builds need no timing buffer.
+    // JS and Intl.Segmenter index UTF-16 code units. Native text-only
+    // builds need no timing buffer.
     #[cfg(any(target_arch = "wasm32", test))]
     pub frames: Vec<u16>,
     #[cfg(any(target_arch = "wasm32", test))]

@@ -7,9 +7,14 @@ const protectedWord = w => w.corrected || w.reviewed || w.replacement || w.sugge
 
 // Move the original cut inside a new window. Each side contributes at
 // most eight seconds, with a quiet endpoint near the middle of the audio.
-function middle(pcm,radius) {
-  const lo=Math.ceil(Math.max(.4*pcm.length,pcm.length-128000)/320)*320;
-  const hi=Math.floor(Math.min(.6*pcm.length,128000)/320)*320;
+function endpoint(pcm,radius,tail) {
+  // A long source window has no midpoint within eight seconds of
+  // both ends. Search only the side adjacent to the disputed cut.
+  const long=pcm.length>256000;
+  const lo=long ? (tail ? pcm.length-128000 : 102400) :
+    Math.ceil(Math.max(.4*pcm.length,pcm.length-128000)/320)*320;
+  const hi=long ? (tail ? pcm.length-102400 : 128000) :
+    Math.floor(Math.min(.6*pcm.length,128000)/320)*320;
   let at=lo,best=Infinity;
   for(let n=lo;n<=hi;n+=320) {
     let power=0;
@@ -34,7 +39,7 @@ export function boundaryClip(first,parts,index,left,right,lang) {
   }
   if(!disputed) return;
   const radius=lang==='ru'||lang==='uk'?1600:960;
-  const tail=left.subarray(middle(left,radius)),head=right.subarray(0,middle(right,radius));
+  const tail=left.subarray(endpoint(left,radius,true)),head=right.subarray(0,endpoint(right,radius,false));
   const pcm=new Float32Array(tail.length+head.length);
   pcm.set(tail);
   pcm.set(head,tail.length);

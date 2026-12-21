@@ -587,7 +587,7 @@ fn specialize_all_lengths() {
             .read_to_end(&mut data)
             .unwrap();
         let (w, _) = pollster::block_on(crate::Weights::load(&data, lang)).unwrap();
-        let last = crate::fbank::Fbank::num_frames(crate::audio::WINDOW);
+        let last = crate::fbank::Fbank::num_frames(crate::audio::MAX_WINDOW);
         let max = Plan::new(&w.index, last);
         for frames in crate::fbank::Fbank::num_frames(crate::audio::MIN_SAMPLES)..=last {
             let reference = Plan::new(&w.index, frames);
@@ -611,7 +611,7 @@ fn specialize_all_lengths() {
         // microphone window grows, is cut back, or no longer shares a prefix.
         let bank = crate::fbank::Fbank::new();
         let mut cache = Prefix::default();
-        let mut pcm: Vec<_> = (0..crate::audio::WINDOW)
+        let mut pcm: Vec<_> = (0..crate::audio::FILE_WINDOW)
             .map(|i| (i as f32 * 0.031).sin() * 0.25)
             .collect();
         for (end, change) in [

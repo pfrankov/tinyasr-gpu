@@ -91,13 +91,17 @@ async function measure(version,pair) {
       const words=await visible();
       assert.ok(words.length);
       const score={referenceWords:ref.length,firstEdits:wordErrors(ref,original),improvedEdits:wordErrors(ref,words)};
+      // File window limits may change between releases. Within a release
+      // Improve must preserve every original editor interval.
+      const clock=pass=>pass.segments.map(({start,end})=>[start,end]);
+      assert.deepEqual(clock(improved),clock(first));
       for (const m of [first,improved]) {
         assert.equal(m.backend,'WebGPU');
         assert.ok(m.duration>0 && m.duration===first.duration && m.computeMs>0 && m.totalMs>=m.computeMs-1);
         if(!file) assert.ok(Math.abs(m.duration-3600)<.02);
         m.sha256=createHash('sha256').update(JSON.stringify(m.segments)).digest('hex');
         m.segments=m.segments.length;
-        const key=m===first?'original':version;
+        const key=version+(m===first?'/first':'/improved');
         if (digests.has(key)) assert.equal(digests.get(key),m.sha256,key+' results changed');
         digests.set(key,m.sha256);
       }

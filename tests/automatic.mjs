@@ -45,15 +45,21 @@ try {
     const reader=await AudioFile.open({read:async (a,b)=>data.subarray(a,b)},data.length);
     try {
       let total=0;
-      const context=[];
+      const context=[],single=[];
+      const start=202832*160, occurrence=247460*160, end=248834*160;
       for (let samples;(samples=await reader.next_pcm());) {
+        // Use the original passages and listening targets when the file
+        // planner changes its earlier cuts.
+        if (total+samples.length>start)
+          context.push(playbackPart(samples.subarray(Math.max(0,start-total),end-total)));
+        if (total+samples.length>occurrence)
+          single.push(playbackPart(samples.subarray(Math.max(0,occurrence-total),end-total)));
         total+=samples.length;
-        if (total/16000>2032.16) context.push(playbackPart(samples));
-        if (total/16000>2479.56) {
+        if (total>=end) {
           // The longer excerpt has two clear mentions, just short of an
           // automatic name correction. It exercises side-by-side listening.
           window.comparison=playbackWave(context);
-          const blob=playbackWave([context.at(-1)]);
+          const blob=playbackWave(single);
           return new Promise(resolve=>{
             const file=new FileReader();
             file.onload=()=>resolve(file.result.split(',')[1]);

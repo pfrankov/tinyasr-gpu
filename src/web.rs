@@ -155,7 +155,7 @@ impl Features {
     }
 
     pub fn from_parts(samples: usize, frames: Vec<f32>, levels: Vec<u8>) -> Result<Self, JsError> {
-        if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&samples)
+        if !(crate::audio::MIN_SAMPLES..=crate::audio::MAX_WINDOW).contains(&samples)
             || frames.len() != Fbank::num_frames(samples) * crate::fbank::BINS
             || levels.len() != samples.div_ceil(crate::audio::RATE / 10)
             || !crate::audio::finite(&frames)
@@ -573,7 +573,9 @@ impl AudioFile {
         Recording::open(Box::new(src))
             .map(|stream| {
                 Self(
-                    stream.with_language(language.as_deref().unwrap_or_default()),
+                    stream
+                        .with_language(language.as_deref().unwrap_or_default())
+                        .file_windows(),
                     FeatureExtractor::create(false, beam),
                     None,
                 )
@@ -591,6 +593,11 @@ impl AudioFile {
         self.0.duration = Some(plan.duration());
         self.2 = Some(plan);
         Ok(())
+    }
+
+    /// Ordered, disjoint ranges of 20 ms ticks on the presentation clock.
+    pub fn refine(&mut self, hints: &[u32]) -> Result<(), JsError> {
+        self.0.refine(hints).map_err(JsError::new)
     }
 
     #[wasm_bindgen(jspi)]
@@ -630,19 +637,26 @@ impl FeatureExtractor {
         Self {
             bank: Fbank::new(),
             cache: live.then(Default::default),
-            refine: !live && matches!(beam, Some(4 | 5)),
+            // FrameCache compares the post-gain PCM. If extending a quiet
+            // draft changes the gain, its affected frames are recomputed.
+            refine: matches!(beam, Some(4 | 5)),
         }
     }
 
     /// Match the file decoder's low-energy boundary on a growing PCM window.
-    pub fn cut(pcm: &[f32], language: Option<String>) -> Result<usize, JsError> {
-        crate::audio::Boundary::for_language(language.as_deref().unwrap_or_default())
-            .cut(pcm, pcm.len())
-            .map_err(JsError::new)
+    pub fn cut(pcm: &[f32], language: Option<String>, draft: bool) -> Result<usize, JsError> {
+        let boundary =
+            crate::audio::Boundary::for_language(language.as_deref().unwrap_or_default());
+        let window = if draft {
+            boundary.draft(pcm.len())
+        } else {
+            boundary.file()
+        };
+        window.cut(pcm, pcm.len()).map_err(JsError::new)
     }
 
     pub fn extract(&mut self, x: Vec<f32>) -> Result<Features, JsError> {
-        if !(crate::audio::MIN_SAMPLES..=crate::audio::WINDOW).contains(&x.len())
+        if !(crate::audio::MIN_SAMPLES..=crate::audio::MAX_WINDOW).contains(&x.len())
             || !crate::audio::finite(&x)
         {
             return Err(JsError::new("Invalid PCM window"));

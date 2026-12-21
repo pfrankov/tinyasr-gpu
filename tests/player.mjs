@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { ruDemo, spec, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
+import { enDemo, ruDemo, spec, stubAppModels, waitForResult, offlineSearch } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 
 const kind = ({ chromium, firefox, webkit })[process.env.BROWSER || 'chromium'];
@@ -72,8 +72,8 @@ try {
   assert.equal(ready.y,0);
   assert.ok(ready.scrollHeight>ready.h*10);
   assert.equal(await el('length').textContent(),'01:00:00');
-  assert.equal(await page.locator('#text p').count(),en?274:ruDemo.rows);
-  assert.equal(await page.locator('#text time:visible').count(),en?274:ruDemo.rows);
+  assert.equal(await page.locator('#text p').count(),en?enDemo.rows:ruDemo.rows);
+  assert.equal(await page.locator('#text time:visible').count(),en?enDemo.rows:ruDemo.rows);
   assert.ok(await page.locator('#text i').count()>7500);
   await el('play').click();
   assert.equal((await state()).nativePaused,true);
@@ -197,7 +197,7 @@ try {
   }
   const last = await clock(3599.5);
   assert.ok(last.visible && last.y===0);
-  assert.equal(last.stamp,en?'59:54':ruDemo.last);
+  assert.equal(last.stamp,en?enDemo.last:ruDemo.last);
   assert.equal(last.position,'59:59');
   await el('player').evaluate(a=>{a.pause();a.dispatchEvent(new Event('ended'));});
   assert.equal((await state()).playing,false);

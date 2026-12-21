@@ -30,7 +30,7 @@ Accents can distinguish two real words. When a saved correction changes only a d
 The following safeguards apply to spellings inferred from other words in a recording.
 
 - A potential spelling change must explain the letters where the model hesitated. The app checks a single insertion, deletion, substitution or adjacent transposition. A competing spelling, a confident occurrence of the original or a personal rule can block the change.
-- Automatic spelling changes require a narrow score gap of at most 0.5 at the disputed position. The app looks for at least three distinct mentions with gaps of 3 or higher, including a clear occurrence at 4 or higher. For technical terms and ordinary words two particularly clear mentions can suffice. An explicitly supplied technical spelling can also qualify. Distinctive capitalization such as `GitHub` can be restored on a close decision.
+- Automatic spelling changes require a narrow score gap of at most 0.5 at the disputed position. The app looks for at least three distinct mentions with gaps of 3 or higher, including a clear occurrence at 4 or higher. A name of at least eight characters can also qualify through three matching capitalized mentions inside sentences, each with a margin of at least 3. For technical terms and ordinary words two particularly clear mentions can suffice. An explicitly supplied technical spelling can also qualify. Distinctive capitalization such as `GitHub` can be restored on a close decision.
 - Short names, different initials and ambiguous endings need more caution. Ordinary words also need matching neighbours in the current recording. Weaker matches appear in the word editor as suggestions. **Review** visits suggestions first. The editor shows whether a spelling came from this recording, earlier recordings or your dictionary.
 
 These are heuristics. Two people can have similar names and a repeated spelling can still be wrong. The automatic list never becomes a set of unconditional replacement rules.
@@ -47,6 +47,16 @@ These are heuristics. Two people can have similar names and a repeated spelling 
 The editor first looks in your dictionary, the current transcript and any saved words for the recording language. For example, the [Russian White Nights upload](../tests/fixtures/white-nights-ru.opus) contains a clear instance of `солидной наружности` later in the hour. It can supply a two-word choice for the earlier fused spelling. If there is room, the model also checks the selected passage locally. Opening the editor never downloads another checkpoint. When there is no close match, the field still accepts your spelling. Previewing a choice leaves the transcript and dictionary unchanged.
 
 The transcript, playback cues, search, clipboard copy and TXT export use the revised words. Edits keep the surrounding audio timeline. Replacing one word with several divides its interval between the new words. Word times are approximate. A phrase must fit in a recognition window.
+
+### File and microphone windows
+
+The browser reads a file once for the initial transcript. It looks for the lowest energy from 10 to 20 seconds in 20 ms steps, keeping at least two seconds for the remainder. It measures 100 ms on each side in Russian and Ukrainian, 60 ms elsewhere. The last window can be shorter. Each sample belongs to exactly one primary window. This works on both CPU and WebGPU, including the presentation timeline of an MP4 or MOV.
+
+Several positions within a single silence count as one pause. If two separate pauses both have zero energy, the reader may move the first cut forward by one 20 ms block to complete a 40 ms encoder step. The new position must still have zero energy. A single pause or a nonzero minimum stays in place. The same rule applies to confirmed microphone windows.
+
+The microphone uses the same 20-second limit with two seconds of lookahead. While the recording grows, drafts use short pauses up to six seconds apart. At 16 seconds the decoder revisits earlier words together with up to 14 seconds of context. If that exact range also wins the final pause search, the engine can reuse its inference. A draft clipped for display never updates the language history or becomes a final window. Finishing the recording uses all remaining audio. The native CLI keeps its 16-second limit.
+
+To see text as you speak, subscribe to `onPartial`. The app does this automatically. A client that omits drafts receives only confirmed segments. The first one on a long take needs 22 seconds of buffered audio, compared with 18 seconds in the earlier release. A shorter recording finishes as soon as its input ends and the remaining audio is processed.
 
 ### First-pass ranking
 
@@ -68,6 +78,10 @@ The browser divides the minimum number of word insertions, deletions and substit
 
 Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The decoder keeps up to five paths per step (beam 5). In token-and-duration models it merges histories at the same frame, keeps the five best and drops paths more than 4 log-score units behind the leader. RNN-T models use global path and token ranking without this cutoff. Personal files and microphone recordings use the current dictionary. Both passes use the same speech model and language data.
 
+On a completed file, the second pass searches from 10.08 through 24 seconds. The app supplies the existing speaker turns. A gap between different speakers can win if its energy is within a factor of four of the quietest cut or below −60 dBFS. The search allows 120 ms at each end for approximate timing. An overlap between voices does not signal a pause. Without a qualifying gap the lowest-energy cut wins. The engine does not run the speaker model again.
+
+Acoustic cuts can move. The worker fits whole words to the original editing intervals and checks the spelling on both sides when a cue straddles a cut. This keeps an early cue from being repeated if the following passage has to be restored. It keeps an automatic name correction only on a close competing reading in the same sound interval, with both neighboring words unchanged and no conflicting personal entry. The original audio and paragraph clocks remain available to playback and search.
+
 Very quiet speech gets a bounded gain before feature extraction. Only complete windows below −36 dBFS RMS qualify. At least a tenth of the 20 ms blocks must fall below one fifth of the window RMS, which keeps steady background noise out. The target is −24 dBFS RMS. Gain is capped at 25× and leaves at least 5% peak headroom. Loud signals keep their original level.
 
 For each window, **Improve** returns its winning text and up to four other spoken readings from the same search. The SDK also accepts `beam: 4` for a four-path pass without early pruning. Only comparisons with one differing word qualify for reranking. The app keeps the text and timing of a complete reading. It never substitutes a word from the frequency table. A weak alternative cannot create speech in a window the decoder classified as silence.
@@ -78,6 +92,10 @@ Personal terms and their spoken forms have priority. The ranker skips mixed Lati
 
 The app then checks for phrases missing from the new reading. When a window loses at least two words, it looks for two consecutive original words that have no overlap with any new cue, even with 160 ms of timing tolerance. At least one must have a score margin of 3 or higher. A correction or substitution cannot supply this evidence. In this case the app keeps the whole original window. This lets the two readings disagree about spelling or word boundaries without splicing together different sentences.
 
+#### Nearly tied paths
+
+The CPU and GPU can accumulate slightly different floating-point scores. In a duration model, this can change which history survives at the edge of the beam and move the timestamp of a word even when the text matches. Both decoders round the sorting key to the nearest 1/32,768 of a log unit at each frame, preferring the last arrival for ties. They keep the original scores for merging, confidence and pruning. The one-path decoder and the separate search for word corrections skip this ranking step.
+
 ### Checking words across an audio cut
 
 The decoder can split a word at a pause. In the Russian example at about 15:59, two adjacent windows end and begin with `смертно` and `Тельно`. When the model hears both sides together it returns `смертельно`. The comma stays attached to the word.
@@ -86,7 +104,7 @@ The decoder can split a word at a pause. In the Russian example at about 15:59, 
 
 The two words on each side of a proposed change must match in spelling and acoustic position. The patch can replace up to four words or insert missing words. It cannot simply delete a passage. Words longer than two characters need support from the existing language table or at least two confident readings in this recording. Languages without a table require two confident readings even for short words. Manual edits and dictionary entries have priority.
 
-The main progress bar, elapsed audio position, model speed and **Stop** button follow the new pass. Read, search or play the previous transcript while it runs. The app keeps the original audio, speaker analysis and names. It replaces the words only after checking that all window boundaries match. Manual corrections carry over by time and context. An ambiguous edit alignment keeps the existing passage.
+The main progress bar, elapsed audio position, model speed and **Stop** button follow the new pass. Read, search or play the previous transcript while it runs. The app keeps the original audio, speaker analysis and names. It replaces the words only after checking that the entire audio timeline is covered. Manual corrections carry over by time and context. An ambiguous edit alignment keeps the existing passage.
 
 **Stop** or a failed run leaves the previous transcript in place. **Undo improvement** restores the first version after a completed pass. Even when the overall error rate drops, individual words can get worse.
 
@@ -117,7 +135,7 @@ const settings = {
 };
 
 let playback;
-const first = await asr.transcribe(file, { ...settings, onAudio: audio => { playback = audio; } });
+const first = await asr.transcribe(file, { ...settings, diarization: true, onAudio: audio => { playback = audio; } });
 const { checks, suggestions } = suggestWords(first.segments, { language: 'en', ...settings });
 const review = [];
 for (const { text, words } of first.segments) {
@@ -143,7 +161,8 @@ function spellings(segment, index, signal) {
 // Call this only when the user asks for another pass.
 async function improve(signal) {
   const second = await asr.transcribe(file, {
-    ...settings, beam: 5, previousSegments: first.segments, signal
+    ...settings, beam: 5, previousSegments: first.segments,
+    speakerTurns: first.diarization?.turns, signal
   });
   return second.segments;
 }
@@ -153,11 +172,11 @@ function closeRecording() {
 }
 ```
 
-Use `previousSegments` with `beam: 5` on the same completed file, before splitting the transcript into speaker turns. The returned `text` and `segments` include all boundary checks. For a progress bar, use `refinementProgress` on `segment` and `recheck` events. Individual `segment` events arrive before the checks. A plain beam-5 call does not have an earlier transcript to compare.
+Use `previousSegments` with `beam: 5` on the same completed file, before splitting the transcript into speaker turns. Pass `speakerTurns` from that recording when available. Keep them in chronological order. The returned `text` and `segments` include all boundary checks. For a progress bar, use `refinementProgress` on `segment` and `recheck` events. Individual `segment` events arrive before the checks. A plain beam-5 call does not have an earlier transcript to compare.
 
 After transcription finishes, `alternatives` returns zero to four distinct strings from the speech model. Use the playback Blob from `onAudio` so that MP4 and MOV use their extracted audio. Pass 1–12 consecutive words from one segment. The recognizer handles one request at a time. Use an `AbortSignal` when the editor closes. If the weights are no longer in memory or in the browser cache, the list is empty. Keep the field editable if the audio format cannot seek or the request fails.
 
-The worker seeks to the selected encoder window (up to 16 seconds) to preserve the acoustic context. It searches only the selected frames with 680 ms of left context and 600 ms of right context, clipped to the window. The decoder explores up to 12 paths. Timing, nearby words, spelling and relative model scores filter out duplicates and unlikely readings. The scores rank alternatives and have no probability calibration. The first pass and **Improve** keep their own search widths.
+The worker seeks to the original editing interval (up to 20 seconds) to preserve the acoustic context. It searches only the selected frames with 680 ms of left context and 600 ms of right context, clipped to the window. The decoder explores up to 12 paths. Timing, nearby words, spelling and relative model scores filter out duplicates and unlikely readings. The scores rank alternatives and have no probability calibration. The first pass and **Improve** keep their own search widths.
 
 The pure function `suggestWords` returns `checks` and `suggestions` keyed by the original word objects and up to 1,024 clear `mentions` with text and start and end times in seconds. It leaves the text intact. The app applies proposals marked `automatic` before displaying the result. A host can supply previously learned spellings as `knownWords` and the reliable subset as `strong`, keeping each language separate.
 
@@ -168,6 +187,12 @@ Offsets are UTF-16 indices in the segment. `suggestion.count` counts words start
 `wordScores` defaults to `false` in the SDK. The app enables it. A margin is the smallest gap between the top two nonblank token scores in a word, rounded to eighths. A change of winner caused by a hint receives zero. The value measures a local decision and cannot be interpreted as a percentage. For a margin of 1 or less, `word.weak` gives a half-open UTF-16 range relative to the word. Read it with `text.slice(word.from + word.weak[0], word.from + word.weak[1])`. When two or more distinct spans score 0.25 or less, `word.contested` counts all low-margin spans in the word. A manual edit has no acoustic score. The app combines the SDK's [spelling decisions](../web/suggestions.js) with [local storage](../web/personal.js). The SDK reads only the settings passed by its caller. See the [types](../sdk/tinyasr.d.mts) and [example SDK project](../sdk/).
 
 ## Word review results
+
+The full Russian [*White Nights* file](../tests/fixtures/white-nights-ru.opus) produces 243 recognition windows. With the 20-second pause search the first occurrence already reads `Небо`, the middle one reads `нёбо` and the last one reads `небо`. Double-click the middle occurrence to compare spellings. The current browser test also checks the nine distinct review markers on the unmodified hour.
+
+The [editor test](../tests/word-review.mjs) joins four original passages in memory to exercise the two uncertain accents and a fused word. It hears `Нёбо`, `нёбо` and `небо`. Saving the first correction yields `Небо`, `небо` and `небо` on replay. The same test checks the split into `солидной наружности` against the later spoken example. These four passages are excluded from the accuracy totals.
+
+### Earlier results with a 16-second limit
 
 With the [long-recording update](optimization/), the [*White Nights* test file](../tests/fixtures/white-nights-ru.opus) has 279 paragraphs and the first pass learns 587 spellings. The app proposes `Небо` for a repeated weak `Нёбо` when there is a clearer `небо` elsewhere. This comparison stays manual. An isolated lowercase word with uncertainty confined to its ending needs more supporting evidence to reach the queue. This can leave some recognition errors unmarked. Any word remains editable by double-click.
 

@@ -57,10 +57,15 @@ try {
     const audio=new Uint8Array(await (await fetch('./example.opus')).arrayBuffer());
     const source=await AudioFile.open({read:async(a,b)=>audio.subarray(a,b)},audio.length,'ru');
     const parts=[];
+    // Keep exactly the same passage regardless of earlier silence choices.
+    const start=94866*160,end=98928*160;
+    let at=0;
     try {
-      for(let i=0;i<=75;i++) {
+      while(at<end) {
         const pcm=await source.next_pcm();
-        if(i>=73) parts.push(playbackPart(pcm));
+        if (at+pcm.length>start)
+          parts.push(playbackPart(pcm.subarray(Math.max(0,start-at),end-at)));
+        at+=pcm.length;
       }
     } finally {source.free();}
     const file=playbackWave(parts);
@@ -68,12 +73,25 @@ try {
     try {
       const first=await asr.transcribe(file,{wordScores:true});
       const previousSegments=first.segments;
+      const speakerTurns=[{start:0,end:11.1,speaker:1},{start:11.3,end:30,speaker:2}];
+      await asr.transcribe(file,{beam:5,speakerTurns}).then(
+        ()=>{ throw Error('Accepted unpaired speaker times'); },
+        error=>{ if (!error.message.includes('previousSegments')) throw error; }
+      );
       const snapshot=segments=>JSON.stringify(segments.map(({start,end,text,words})=>({start,end,text,words})));
       const before=snapshot(previousSegments);
-      const progress=[];
-      const improved=await asr.transcribe(file,{beam:5,previousSegments,onProgress(e){
+      const progress=[],waves=[];
+      const improved=await asr.transcribe(file,{beam:5,previousSegments,speakerTurns,onWaveform(e){
+        waves.push(structuredClone(e,{transfer:[e.levels.buffer]}));
+      },onProgress(e){
+        if(e.type==='segment') {
+          const wave=waves.shift();
+          if (wave?.start!==e.start || wave.end!==e.end || wave.levels.length!==e.levels.length ||
+              wave.levels.some((v,i)=>v!==e.levels[i])) throw Error('Mismatched Improve waveform');
+        }
         if(e.type==='segment'||e.type==='recheck') progress.push(e.refinementProgress);
       }});
+      if(waves.length) throw Error('Unexpected trailing waveform');
       if(before!==snapshot(previousSegments)) throw Error('Mutated the original recording');
       const old=previousSegments[0];
       const corrected=correctWords(old,old.words.length-1,1,'Проверено',
@@ -91,6 +109,8 @@ try {
     assert.ok(improved.fallback);
   }
   assert.match(improved.text,/смертельно, а расстанетесь/);
+  assert.equal(first.segments[0].end,11.2);
+  assert.match(first.segments[1].text,/^Тельно,/i);
   assert.match(edited,/Проверено/);
   assert.deepEqual(improved.segments.map(p=>[p.start,p.end]),first.segments.map(p=>[p.start,p.end]));
   assert.equal(improved.duration,first.duration);

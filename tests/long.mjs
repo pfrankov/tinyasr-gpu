@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile, stat } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
-import { ruDemo, spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
+import { enDemo, ruDemo, spec, voiceUrls, stubAppModels, stubAuxiliary, offlineAfterDownload, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
 import {rankModelFor} from '../web/rank-models.js';
 const en=process.env.PAGE_LANGUAGE==='en';
@@ -139,7 +139,7 @@ try {
       assert.match(status,en?/Done · 01:00:00/:/Готово · 01:00:00/);
       assert.equal(await page.locator('#text').getAttribute('lang'),language);
       if (en) {
-        assert.equal(rows.length,274);
+        assert.equal(rows.length,enDemo.rows);
         assert.ok(rows.every(row=>row.text.startsWith((row.time < '28:18' ? 'Speaker 1' : 'Speaker 2')+' — ')));
         assert.match(rows[0].text,/It was a wonderful night/i);
         assert.match(rows.map(row=>row.text).join(' '),/you have survived/i);
@@ -177,10 +177,10 @@ try {
     if (process.env.STANDALONE && file==='--example') {
       // Download now must have prepared search as well as speech and voices.
       // The offline page has never sent a query before this point.
-      await page.locator('#query').fill(en?'crying girl':ruDemo.phrase);
+      await page.locator('#query').fill(en?enDemo.phrase:ruDemo.phrase);
       await page.locator('.find[aria-busy=false]').waitFor();
       assert.ok(await page.locator('#retrySearch').isHidden());
-      assert.equal(await page.locator('#text p.found time').textContent(),en?'12:38':ruDemo.time);
+      assert.equal(await page.locator('#text p.found time').textContent(),en?enDemo.time:ruDemo.time);
     }
     await page.locator('#again').click();
   }

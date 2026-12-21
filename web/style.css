@@ -176,7 +176,7 @@ body:has(#choose.capturing) footer { display:none; }
 /* The caret takes no horizontal space, even at the very end of a line. */
 #liveText .draft:last-child bdi::after { content:""; position:absolute; width:2px; height:1.03em; margin:.25em 3px 0; border-radius:1px; background:var(--primary); }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
-  #liveText .draft .live-word { animation:live-ink 150ms cubic-bezier(.25,.8,.3,1) backwards; }
+  #liveText .draft .live-word { animation:live-ink 80ms cubic-bezier(.25,.8,.3,1) backwards; }
 }
 @keyframes live-ink { from { opacity:0; } to { opacity:1; } }
 #liveFollow { position:absolute; bottom:10px; left:50%; transform:translateX(-50%); background:var(--surface); box-shadow:var(--lift); white-space:nowrap; }

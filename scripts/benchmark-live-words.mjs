@@ -8,15 +8,18 @@ import {serve} from './serve.mjs';
 import {spec,stubAppModels} from '../tests/pinned.mjs';
 import {extraInputs,installMeter} from './live-load.mjs';
 
-const [backend='webgpu',runs='1',mode]=process.argv.slice(2);
+const args=process.argv.slice(2);
+const extended=args.includes('--long');
+const [backend='webgpu',runs='1',mode,...rest]=args.filter(x=>x!=='--long');
 const {LIVE_CASE,LIVE_PAIR}=process.env;
 const firstPair=LIVE_PAIR===undefined ? 1 : Number(LIVE_PAIR);
 const lastPair=LIVE_PAIR===undefined ? Number(runs) : firstPair;
 const sustained=mode==='--sustained';
 const profile=mode==='--load'||sustained;
 const gpuTiming=mode==='--load' && backend==='webgpu';
-if (!['webgpu','cpu'].includes(backend) || !/^[1-5]$/.test(runs) || (mode && !profile)) {
-  throw Error('Usage: node scripts/benchmark-live-words.mjs webgpu|cpu [1..5] [--load|--sustained]');
+if (!['webgpu','cpu'].includes(backend) || !/^[1-5]$/.test(runs) || (mode && !profile) ||
+    rest.length || (extended && sustained)) {
+  throw Error('Usage: node scripts/benchmark-live-words.mjs webgpu|cpu [1..5] [--long] [--load] or [--sustained]');
 }
 if (!Number.isInteger(firstPair) || firstPair<1 || firstPair>Number(runs))
   throw Error('LIVE_PAIR must identify a pair in the requested run count');
@@ -82,7 +85,7 @@ function measure({parts},{frames,done,final,changes}) {
   }
   const lag=a=>[...accepted].sort((a,b)=>a-b).map(i=>Math.max(0,a[i]-end[i]));
   const additions=changes.map((n,i)=>n-(changes[i-1]??0)).filter(n=>n>0);
-  return {reference:reference.length,matched:accepted.size,
+  return {reference:reference.length,matched:accepted.size,indices:[...accepted].sort((a,b)=>a-b),
     updates:additions.length,singles:additions.filter(n=>n===1).length,
     firstMs:lag(first),stableMs:lag(stable)};
 }
@@ -196,30 +199,43 @@ try {
   const session=profile ? await browser.newBrowserCDPSession() : null;
   if (BASELINE_DIR) sites.push({version:'before',directory:BASELINE_DIR,...await serve(0,{directory:BASELINE_DIR})});
   sites.push({version:'after',directory:CANDIDATE_DIR,...await serve(0,{directory:CANDIDATE_DIR})});
-  for(const clip of clips) clip.pcm=Buffer.concat(clip.parts.map(decode));
+  for(const clip of clips) {
+    // Cross multiple commit points while retaining every hand-marked word.
+    if (extended) clip.parts=Array(3).fill(clip.parts).flat();
+    clip.pcm=Buffer.concat(clip.parts.map(decode));
+  }
   if(sustained) {
     // Leave GPU command recording untouched for external power sampling.
     const meeting=extraInputs(clips[1].pcm).find(clip=>clip.name==='pauses');
     clips.splice(0,clips.length,{name:'meeting',language:'en',pcm:Buffer.concat(Array(3).fill(meeting.pcm))});
-  } else if(profile) clips.push(...extraInputs(clips[1].pcm));
+  } else if(profile && !extended) clips.push(...extraInputs(clips[1].pcm));
   // A competing workload can interrupt one measurement. Re-run the
   // entire pair in its original order, including a new warm-up for both.
   const selected=LIVE_CASE===undefined?clips:clips.filter(c=>(c.name??'speech-'+c.language)===LIVE_CASE);
   if (!selected.length) throw Error('Unknown LIVE_CASE for this benchmark');
   for(const clip of selected){
-    let expected;
+    const expected=new Map();
+    let positions;
     for(let pair=firstPair;pair<=lastPair;pair++) for (const site of pair%2?sites:[...sites].reverse()) {
       const page=await browser.newPage({locale:clip.language,viewport:{width:1280,height:800},reducedMotion:'no-preference'});
       try {
         if(profile) await installMeter(page,session,site,gpuTiming);
         const d=await run(page,clip,site.url);
         const output=hash(d.output);
-        expected??=output;
-        assert.equal(output,expected,'Final text, timing, margins or speakers changed');
+        // Long takes can use different clocks across releases. Each run
+        // above has already matched its own file replay, including turns.
+        const key=clip.pcm.length>16*32000 ? site.version : 'short';
+        if(!expected.has(key))expected.set(key,output);
+        assert.equal(output,expected.get(key),'Final text, timing, margins or speakers changed');
         assert.equal(d.engine.toLowerCase(),backend);
+        const observation=profile?{scenario:clip.name??'speech',...d.load}:measure(clip,d);
+        if (!profile) {
+          positions??=observation.indices;
+          assert.deepEqual(observation.indices,positions,'Latency requires the same matched words in both builds');
+        }
         console.log(JSON.stringify({pair,version:site.version,browser:browser.version(),backend,language:clip.language,
           input:hash(clip.pcm),durationMs:clip.pcm.length/32,
-          ...(profile?{scenario:clip.name??'speech',...d.load}:measure(clip,d)),
+          ...observation,
           stopMs:d.stopMs,computeMs:d.computeMs,maxInputLatenessMs:d.late,output}));
       } finally {await page.close();}
     }

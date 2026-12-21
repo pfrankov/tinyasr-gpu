@@ -84,9 +84,35 @@ try {
       verify(playback===1 && audioReady===1,'duplicate completion');
       verify(analyses===before && done.diarization,'re-ran voices on an unchanged tail');
       verify(waves.length===committed.length && committed.length===done.segments.length,'lost waveform');
+      verify(done.segments.every(p=>p.end-p.start<=20.00001),'microphone window exceeded the file cap');
       const file=await asr.transcribe(wav,settings);
       verify(JSON.stringify(done.segments)===JSON.stringify(file.segments),'different final speech, scores or timing');
       verify(JSON.stringify(done.diarization.turns)===JSON.stringify(file.diarization.turns),'different speaker turns');
+      const revised=await asr.transcribe(wav,{...settings,diarization:false,beam:5,
+        previousSegments:done.segments,speakerTurns:done.diarization.turns});
+      verify(!revised.diarization && revised.duration===done.duration,'repeated speaker analysis or changed duration');
+      verify(revised.segments.length===done.segments.length && revised.segments.every(({start,end,words},i)=>
+        start===done.segments[i].start && end===done.segments[i].end &&
+        words.every(w=>w.start>=start && w.end<=end)),'Improve moved microphone cues');
+      // A quiet partial may have a different gain from the completed take.
+      // Check both explicit beam widths with and without prefix reuse.
+      for (const beam of [4,5]) {
+        const quiet=new LiveAudio();
+        const audio=Float32Array.from(sample,x=>x/64);
+        const opts={wordScores:true,beam,signal:limit};
+        const heard=Promise.withResolvers();
+        const stream=asr.transcribe(quiet,{...opts,...(beam===5?{onPartial:()=>heard.resolve()}:{})});
+        quiet.write(audio.subarray(0,32000));
+        if(beam===5) {
+          quiet.flush();
+          await Promise.race([heard.promise,stream.then(()=>{throw Error('early quiet EOF');})]);
+        }
+        quiet.write(audio.subarray(32000));
+        const file=quiet.finish();
+        const recorded=await stream,replayed=await asr.transcribe(file,opts);
+        verify(replayed.text.trim() && JSON.stringify(recorded.segments)===JSON.stringify(replayed.segments),
+          'different quiet speech or timing at beam '+beam);
+      }
       // A UI may show live text but display the speakers only after Stop.
       const prior=speakerDrafts;
       verify(prior>0,'missing speaker previews with a listener');

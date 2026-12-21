@@ -1,6 +1,6 @@
 //! Apply movie edits to decoded mono samples before finding recognition cuts.
 //! Keep a decoder packet and a rolling look-ahead, even for long silent edits.
-use super::{RATE, Recording, WINDOW};
+use super::{RATE, Recording};
 use std::collections::VecDeque;
 
 struct Edit {
@@ -62,7 +62,7 @@ impl Timeline {
     }
 
     pub fn next_chunk(&mut self, source: &mut Recording) -> Result<Option<Vec<f32>>, String> {
-        let ahead = WINDOW + 2 * RATE;
+        let ahead = source.boundary.limit + 2 * RATE;
         while self.pending.len() < ahead {
             let Some(edit) = self.edits.front_mut() else {
                 break;
@@ -100,7 +100,13 @@ impl Timeline {
         if self.pending.is_empty() {
             return Ok(None);
         }
-        let n = source.boundary.cut(&self.pending, self.pending.len())?;
+        let n = source.boundary.cut_near_turns(
+            &self.pending,
+            self.pending.len(),
+            source.read,
+            &source.turns,
+        )?;
+        source.read += n as u64;
         Ok(Some(self.pending.drain(..n).collect()))
     }
 }
@@ -123,7 +129,7 @@ mod tests {
         assert!(audio.rate.is_none());
         out.extend(first);
         while let Some(part) = plan.next_chunk(&mut audio).unwrap() {
-            assert!(part.len() <= WINDOW);
+            assert!(part.len() <= crate::audio::WINDOW);
             out.extend(part);
         }
         assert_eq!(out.len(), 424900);
@@ -136,6 +142,25 @@ mod tests {
         assert_eq!(&out[400000..420000], &original[300..20300]);
         assert_eq!(&out[420900..], &original[35000..39000]);
         assert!(!audio.eof);
+    }
+
+    #[test]
+    fn review_uses_the_movie_clock_across_leading_empty_edits() {
+        let bytes = include_bytes!("../../tests/fixtures/ru.wav");
+        let mut audio = Recording::open(Box::new(Cursor::new(bytes.to_vec())))
+            .unwrap()
+            .file_windows();
+        audio.refine(&[1150, 1151, 2200, 2201]).unwrap();
+        let mut movie = Timeline::new(&[-1, (52 * RATE) as i32, 0, RATE as i32]).unwrap();
+        // Two pauses at 23 and 44 seconds precede the audio track.
+        for seconds in [23, 21, 9] {
+            assert_eq!(
+                movie.next_chunk(&mut audio).unwrap().unwrap().len(),
+                seconds * RATE
+            );
+        }
+        assert!(movie.next_chunk(&mut audio).unwrap().is_none());
+        assert_eq!(audio.read, (53 * RATE) as u64);
     }
 
     #[test]

@@ -66,8 +66,8 @@ try {
             received:document.getElementById('received').textContent});
         }
         if (e.type==='segment') {
-          // Another stable window needs 16 seconds plus 2 of lookahead.
-          if (e.end + 18 > available) drained.resolve();
+          // Another stable file window needs 20 seconds plus 2 of lookahead.
+          if (e.end + 22 > available) drained.resolve();
           log.events.push({time:e.computeMs, end:e.end, processed:e.processedSeconds,
             status:document.getElementById('status').textContent,
             position:document.getElementById('windowTime').textContent,

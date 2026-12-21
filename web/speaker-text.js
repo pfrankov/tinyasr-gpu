@@ -1,3 +1,9 @@
+// Keep opening quotes with the next word and closing punctuation with the last.
+export function wordBreak({text, words}, i) {
+  const end=words[i].from;
+  return end-text.slice(words[i-1].to,end).match(/[\p{Ps}\p{Pi}"'«„]*$/u)[0].length;
+}
+
 // A transcript has one text stream even when two voices overlap. Prefer the
 // voice covering most of each word, retaining the same voice on ties. A cue
 // can land in a pause because ASR and segmentation use different frame grids.
@@ -49,12 +55,7 @@ export function labelSpeakers(segments, turns, corrections = []) {
     for (let i = 1; i <= words.length; i++) {
       const id = i < words.length ? match(words[i]) : undefined;
       if (id === speaker && i < words.length) continue;
-      let to = text.length;
-      if (i < words.length) {
-        to = words[i].from;
-        const gap = text.slice(words[i - 1].to, to);
-        to -= gap.match(/[\p{Ps}\p{Pi}"'«„]*$/u)[0].length;
-      }
+      const to = i < words.length ? wordBreak(part, i) : text.length;
       result.push({
         ...part,
         speaker,
