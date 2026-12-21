@@ -373,11 +373,15 @@
             <span class="undo-short" data-text="undoShort" aria-hidden="true"></span>
           </button>
         </div>
+        <div class="reading">
+          <div id="waiting" data-text="waiting"></div>
+          <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
+          <article id="text" tabindex="0" data-label="readHint"></article>
+        </div>
         <figure id="modelComparison" hidden>
           <figcaption id="comparisonTitle">
-            <strong data-text="nativeTest"></strong>
+            <span data-text="nativeTest"></span>
             <span>RTX 4090 · CUDA</span>
-            <span data-text="testAudio"></span>
           </figcaption>
           <table aria-labelledby="comparisonTitle">
             <thead>
@@ -391,11 +395,6 @@
             <tbody id="modelScores"></tbody>
           </table>
         </figure>
-        <div class="reading">
-          <div id="waiting" data-text="waiting"></div>
-          <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
-          <article id="text" tabindex="0" data-label="readHint"></article>
-        </div>
       </div>
     </section>
   </main>
