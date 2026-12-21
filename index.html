@@ -364,7 +364,8 @@
           </button>
           <span id="reviewHint"></span>
           <output id="wer" hidden>
-            WER <span id="werBefore" hidden></span><strong id="werValue"></strong>
+            <span class="wer-label" data-text="browserWer"></span><span class="wer-short">WER</span>
+            <span id="werBefore" hidden></span><strong id="werValue"></strong>
           </output>
           <button id="improve" data-title="improveHint">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM19 2v6m-3-3h6"/></svg>
@@ -372,6 +373,24 @@
             <span class="undo-short" data-text="undoShort" aria-hidden="true"></span>
           </button>
         </div>
+        <figure id="modelComparison" hidden>
+          <figcaption id="comparisonTitle">
+            <strong data-text="nativeTest"></strong>
+            <span>RTX 4090 · CUDA</span>
+            <span data-text="testAudio"></span>
+          </figcaption>
+          <table aria-labelledby="comparisonTitle">
+            <thead>
+              <tr>
+                <th scope="col" data-text="testModel"></th>
+                <th scope="col" data-text="testTime"></th>
+                <th scope="col" data-text="testSpeed"></th>
+                <th scope="col">WER ↓</th>
+              </tr>
+            </thead>
+            <tbody id="modelScores"></tbody>
+          </table>
+        </figure>
         <div class="reading">
           <div id="waiting" data-text="waiting"></div>
           <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>

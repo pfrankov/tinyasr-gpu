@@ -11,9 +11,9 @@ const percent = new Intl.NumberFormat(ui, {style:'percent', roundingMode:'floor'
 const forms = new Intl.PluralRules(ui);
 const words = pick({ one:'word', other:'words' }, { one:'слово', few:'слова', many:'слов', other:'слова' });
 const voices = pick({ one:'speaker', other:'speakers' }, { one:'голос', few:'голоса', many:'голосов', other:'голоса' });
-const modelTime = ms => ms < 1000
+const modelTime = (ms, minimumFractionDigits=0) => ms < 1000
   ? ms.toLocaleString(ui, {maximumFractionDigits:1}) + pick(' ms', ' мс')
-  : (ms / 1000).toLocaleString(ui, {maximumFractionDigits:2}) + pick(' s', ' с');
+  : (ms / 1000).toLocaleString(ui, {minimumFractionDigits, maximumFractionDigits:2}) + pick(' s', ' с');
 
 export const strings = {
   title: pick('Instant Voice to Text · Transcribe audio and video in your browser', 'Instant Voice to Text · Расшифровка аудио и видео в браузере'),
@@ -122,6 +122,12 @@ export const strings = {
     'Правка останется только в этом примере. Словарь не изменится.'),
   keepWord: pick('Keep original','Оставить'),
   correct: pick('Correct','Исправить'),
+  browserWer: pick('Browser WER', 'WER в браузере'),
+  nativeTest: pick('Native benchmark', 'Нативный тест'),
+  testAudio: pick('Same audio · 1 hour', 'Та же запись · 1 час'),
+  testModel: pick('Model', 'Модель'),
+  testTime: pick('Time', 'Время'),
+  testSpeed: pick('Speed', 'Скорость'),
   improve: pick('Improve','Улучшить'),
   improveHint: pick('Transcribe the recording again using earlier phrases to choose between readings. Your edits stay in place.',
     'Заново распознать запись с учётом слов и фраз из предыдущих реплик. Ваши правки сохранятся.'),

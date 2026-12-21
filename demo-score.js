@@ -1,6 +1,7 @@
 import {bytes} from './resource.js';
 import {check} from './weights.js';
-import {ui} from './i18n.js';
+import {strings,ui} from './i18n.js';
+import {processingRate} from './export.js';
 
 const $=id=>document.getElementById(id);
 const percent=new Intl.NumberFormat(ui,{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format;
@@ -11,7 +12,33 @@ async function load(example,source,signal) {
   await check(data,example.referenceBytes,example.referenceHash);
   const reference=JSON.parse(new TextDecoder().decode(data));
   await check(source,example.bytes,reference.audio);
-  return {reference,code};
+  return {reference,code,example};
+}
+
+// Fixed numbers for the same verified hour. Neither editing the reader
+// nor changing browser backends can change the native benchmark.
+const models={
+  tinyasr:'TinyASR',
+  gigaam:'GigaAM v4',
+  parakeet:'Parakeet TDT v3',
+  'whisper-turbo':'Whisper v3 Turbo'
+};
+function showComparison(example,count) {
+  const scores=Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms);
+  const rows=scores.map(([id,{edits,ms}])=>{
+    const row=document.createElement('tr');
+    row.dataset.model=id;
+    const model=document.createElement('th');
+    model.scope='row';
+    model.textContent=models[id];
+    row.append(model);
+    row.insertCell().textContent=strings.modelTime(ms,2);
+    row.insertCell().textContent=processingRate(3600,ms,ui);
+    row.insertCell().textContent=percent(edits/count);
+    return row;
+  });
+  $('modelScores').replaceChildren(...rows);
+  $('modelComparison').hidden=false;
 }
 
 export function demoScore() {
@@ -25,6 +52,8 @@ export function demoScore() {
     cancel();
     controller?.abort();
     controller=assets=undefined;
+    $('modelComparison').hidden=true;
+    $('modelScores').replaceChildren();
     output.hidden=true;
     output.removeAttribute('aria-busy');
   }
@@ -50,6 +79,7 @@ export function demoScore() {
     const ready=await assets;
     if (job!==request) return;
     if (!ready) return display(null);
+    if ($('modelComparison').hidden) showComparison(ready.example,ready.reference.words.length);
     const url=URL.createObjectURL(new Blob([ready.code],{type:'text/javascript'}));
     function done(result) {
       request.worker?.terminate();
