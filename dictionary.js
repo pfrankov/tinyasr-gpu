@@ -9,6 +9,9 @@ export const MAX_FORMS = 512;
 // separators and cannot mix alphabets. Other labels take the Unicode path.
 export const plainLetters=/^(?:[A-Za-z]+|[А-Яа-яЁё]+)$/;
 export const withoutMarks=s=>s.normalize('NFD').replace(/\p{M}/gu,'');
+// Keep each mark at its original position. Blank marks compare equally
+// for two unaccented spellings even when they have different lengths.
+export const spellingMarks=s=>s.normalize('NFD').toLowerCase().replace(/[^\p{M}ьъ]/gu,' ').trimEnd();
 export function spellingKey(value,lang) {
   const localCase=lang==='tr'||lang==='az'||lang==='lt';
   if (!localCase && plainLetters.test(value)) return value.toLowerCase();
@@ -269,7 +272,7 @@ function restoreEdit(before,after,first,last,units,segmenter) {
   ]};
 }
 
-// Improvement decodes the same bounded audio windows. Re-anchor edits to
+// Improvement returns the same paragraph intervals. Re-anchor edits to
 // their sound interval, not a character offset that may now refer to another
 // word. Never discard an edited passage when the new cues are ambiguous.
 export function keepCorrections(before,after,segmenter,only) {

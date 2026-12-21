@@ -1,4 +1,5 @@
 import {locale} from './languages.js';
+import {fileWindowSeconds} from './parallelism.js';
 import {mixedAlphabet, spellingDistance, spellingKey, spellLike, validSpelling, withoutMarks} from './dictionary.js';
 
 export const MAX_CHOICES=4;
@@ -8,7 +9,7 @@ export const MAX_CHOICES=4;
 export function reviewSpan(part,index,count=1) {
   const {text,words,start,end}=part;
   if (!Number.isInteger(index) || index<0 || !Number.isInteger(count) || count<1 ||
-      count>12 || index+count>words.length || !(start>=0 && end>start && end-start<=16.00001)) {
+      count>12 || index+count>words.length || !(start>=0 && end>start && end-start<=fileWindowSeconds+.00001)) {
     throw RangeError('Invalid review interval');
   }
   const first=words[index],last=words[index+count-1];

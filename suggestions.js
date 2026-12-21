@@ -1,4 +1,4 @@
-import { mixedAlphabet, plainLetters, spellingKey, spellLike, withoutMarks } from './dictionary.js';
+import { mixedAlphabet, plainLetters, spellingKey, spellingMarks, spellLike, withoutMarks } from './dictionary.js';
 import { locale } from './languages.js';
 import { REVIEW_MARGIN, wordUnits } from './timing.js';
 
@@ -69,8 +69,7 @@ function automatic({word,spelling,part,index},best,seen,key) {
   if (width>3 || width*2>spelling.length) return false;
   // A mark or sign can distinguish names or change gender, even when the
   // underlying base letters are identical.
-  const signs=s=>s.normalize('NFD').replace(/[^\p{M}ьъ]/gu,'');
-  if (signs(spelling)!==signs(best.spelling)) return false;
+  if (spellingMarks(spelling)!==spellingMarks(best.spelling)) return false;
   const length=Math.min(spelling.length,best.spelling.length);
   if (technical.test(best.text)) return length>=5;
   if (uncased.test(spelling)) return length>=5 && spelling.at(-1)===best.spelling.at(-1);
@@ -133,10 +132,23 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
       }
       // Count independent occurrences within this pass, never replays of
       // the same cue. Weaker hits still disqualify an alternative spelling.
+      const nameInside=capitals.test(label[0]) && i>0 &&
+        !/[.!?…।。！？]/u.test(text.slice(words[i-1].to,w.from));
       if (w.margin>=corroborating && w.start>=item.last+1) {
         item.mentions++;
         if (w.margin>=6) item.clear++;
         item.last=w.start;
+        // A different pause can shift the best margin across the single
+        // observation threshold. Three separate, consistently capitalized
+        // mentions inside sentences provide independent evidence for a name.
+        if (!item.count && w.margin<confident && label.length>=8 && nameInside) {
+          if (!item.name) item.name={label,count:0,best:-1};
+          const name=item.name;
+          if (label===name.label) {
+            name.count++;
+            if (w.margin>name.best) Object.assign(name,{best:w.margin,start:w.start,end:w.end});
+          }
+        }
       }
       if (w.margin<confident) {
         // Keep a comparison cue for an accent dispute without learning
@@ -147,10 +159,8 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
         }
         continue;
       }
-      const gap=text.slice(words[i-1]?.to??0,w.from);
-      const inSentence=i>0 && !/[.!?…।。！？]/u.test(gap);
       const priority=technical.test(label) ? 3 :
-        capitals.test(label[0]) && (inSentence || words.length===1) ? 2 : 0;
+        nameInside || (words.length===1 && capitals.test(label[0])) ? 2 : 0;
       if (priority>item.priority || (priority===item.priority && w.margin>item.best)) {
         item.label=label;
         item.best=w.margin;
@@ -164,6 +174,9 @@ export function suggestWords(parts,{language,dictionary=[],vocabulary=[],knownWo
   }
   // Learn broadly for confirming words. Use a much narrower set when
   // proposing different spellings, especially for inflected languages.
+  for (const item of seen.values()) {
+    if (!item.count && item.name?.count>=3) Object.assign(item,item.name,{priority:2});
+  }
   const reliable=[...seen.values()].filter(x=>!protectedKeys.has(x.spelling) && (x.priority ||
     (x.count>=2 && (uncased.test(x.label) || x.label.length>=10 || x.mentions>=2)) ||
     (x.best>=6 && x.label.length>=8)));

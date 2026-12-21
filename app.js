@@ -602,7 +602,7 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
     // describe this exact recording and can keep their current state.
     const result = await (finishLive ? finishLive(file,callbacks) : recognizer().transcribe(file, {
       signal, ...quality.options(demo), beam:previous ? 5 : 1, diarization:!previous,
-      ...(previous ? {previousSegments:previous.parts,onProgress:callbacks.onProgress} : callbacks)
+      ...(previous ? {previousSegments:previous.parts,speakerTurns:speakers.turns,onProgress:callbacks.onProgress} : callbacks)
     }));
     if (previous) {
       signal.throwIfAborted();
@@ -786,7 +786,10 @@ window.addEventListener('drop', event => {
     alert.hidden = false;
   }
 }, true);
-$('stop').onclick = $('skipVoices').onclick = () => {
+$('stop').onclick = $('skipVoices').onclick = event => {
+  // A pointer click can blur the button in WebKit. Keep the action
+  // focused so the completion handler can transfer focus to its successor.
+  event.currentTarget.focus({ preventScroll:true });
   ++navigation;
   cancelPreload();
   stop();

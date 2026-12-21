@@ -35,8 +35,7 @@ function phrases(part,pauses) {
   return rows;
 }
 
-// Between 16 and 18 seconds the tentative ASR cut can still move. Keep
-// the two provisional windows in one flow until their boundary is final.
+// Keep provisional phrases together until the full acoustic cut is final.
 function joinDraft(parts) {
   if (parts.length===1) return parts[0].text ? parts[0] : undefined;
   let joined;
@@ -102,7 +101,7 @@ function write(body,{text,words},skip) {
   if (before && head.startsWith(before)) {
     if (head.length>before.length) body.append(head.slice(before.length));
   } else body.textContent=head;
-  const gap=Math.min(55,150/Math.max(1,words.length-first-1));
+  const gap=Math.min(36,108/Math.max(1,words.length-first-1));
   for (let i=first;i<words.length;i++) {
     const word=document.createElement('span');
     word.className='live-word';

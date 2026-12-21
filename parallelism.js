@@ -12,8 +12,10 @@ export function workerLimit(requested, cores, memory) {
   return Math.max(1, Math.min(capacity, Math.floor((cores || 1) / 2)));
 }
 
-// Keep small files on one worker. No point allocating workers for windows
-// that cannot exist. The maximum encoder window has a duration of 16 s.
+export const fileWindowSeconds = 20;
+
+// Size the CPU pool by typical work per lane. With a 10–20 s pause search
+// several shorter windows can run concurrently on a minute-long file.
 export function workerCount(limit, seconds) {
   return Number.isFinite(seconds) && seconds >= 60 ? Math.min(limit, Math.floor(seconds / 16)) : 1;
 }

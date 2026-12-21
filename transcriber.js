@@ -2,6 +2,7 @@ import { workerLimit } from './parallelism.js';
 import { pairedReader } from './read-ahead.js';
 import { dictionaryPlan } from './dictionary.js';
 import { reviewSpan } from './choices.js';
+import { speakerGaps } from './refinement.js';
 import { prepareRuntime } from './resource.js';
 import { isMovie, playbackWave } from './soundtrack.js';
 import { LiveAudio } from './live-audio.js';
@@ -185,7 +186,7 @@ export class Transcriber {
   }
 
   async transcribe(file, { onProgress, onPartial, signal, diarization = false, onSpeakerProgress, onAudio, onWaveform,
-    dictionary, replacements, vocabulary, beam = 1, wordScores = false, acousticOnly = false, previousSegments } = {}) {
+    dictionary, replacements, vocabulary, beam = 1, wordScores = false, acousticOnly = false, previousSegments, speakerTurns } = {}) {
     const live = file instanceof LiveAudio;
     if (!live && (!(file instanceof Blob) || !file.size)) throw new TypeError('Expected a nonempty audio or video file');
     if (typeof diarization !== 'boolean') throw new TypeError('Expected a boolean for diarization');
@@ -201,7 +202,9 @@ export class Transcriber {
         throw new TypeError('previousSegments requires a completed first pass and beam 5');
       wordScores=true;
     }
+    if (speakerTurns!==undefined && !previousSegments) throw new TypeError('speakerTurns requires previousSegments');
     const recheck=previousSegments?.length>1;
+    const gaps=previousSegments ? speakerGaps(speakerTurns===undefined ? [] : speakerTurns) : undefined;
     const start = performance.now();
     const spelling = dictionaryPlan(this.#language, dictionary, replacements, vocabulary);
     if (this.#review) this.close();
@@ -285,7 +288,9 @@ export class Transcriber {
             if (data.type === 'segment') {
               const { start, end, text, words, backend } = data;
               segments.push({ start, end, text, words, backend });
-              if (live) onWaveform?.({type:'waveform', start, end, levels:data.levels});
+              // Improve may read across two old paragraphs. Publish its
+              // aligned levels before the text on that same public clock.
+              if (live || previousSegments) onWaveform?.({type:'waveform', start, end, total:data.total, levels:data.levels.slice()});
             }
             if (data.type === 'complete') {
               if (live) onAudio?.(file.wave);
@@ -388,10 +393,10 @@ export class Transcriber {
           filePort.port1.onmessage = serve(filePort.port1);
           preparation.push(() => filePort.port1.close());
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
-            {movie:movie ? file : undefined, language:this.#language});
+            {movie:movie ? file : undefined, language:this.#language, gaps});
           reader = helper('features', {input:pcm.port2,output:input.port1},
             {playback:movie && Boolean(onAudio), diarization, beam, recheck});
-          audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform)};
+          audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform && !previousSegments)};
           transfers.push(control.port1, input.port2);
         }
         if (diarization) {

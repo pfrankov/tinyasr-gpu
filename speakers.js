@@ -254,5 +254,6 @@ export function initSpeakers(updateText, refreshModel) {
       updateText(original);
     }
   }
-  return { preview, ready, reset, suspend, resume, refreshCache, revise };
+  return { preview, ready, reset, suspend, resume, refreshCache, revise,
+    get turns() { return grouping?.turns; } };
 }
