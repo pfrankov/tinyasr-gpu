@@ -108,13 +108,20 @@
     <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m7-1-1.8 2.7M22 12h-2m-1 7-1.6-1.6M12 22v-2m-7-1 1.6-1.6M2 12h2m1-7 1.6 1.6"/></symbol>
     <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.8 14.2A9.1 9.1 0 0 1 9.8 3.2a9 9 0 1 0 11 11z"/></symbol>
     <symbol id="icon-language" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><ellipse cx="12" cy="12" rx="4.3" ry="9.25"/><path d="M3 12h18"/></symbol>
-    <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M3 15v3a2.5 2.5 0 0 0 2.5 2.5h13A2.5 2.5 0 0 0 21 18v-3"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24">
+      <path d="M2.5 17V6a2 2 0 0 1 2-2h4a2 2 0 0 1 1.45.62l1.55 1.65A2 2 0 0 0 13 7h5.5a2 2 0 0 1 2 2v1.5"/>
+      <path d="M2.55 17.55 4.4 12a2.2 2.2 0 0 1 2.1-1.5h14a1.65 1.65 0 0 1 1.57 2.17l-1.92 5.77A2.3 2.3 0 0 1 18 20H4.32a1.86 1.86 0 0 1-1.77-2.45Z"/>
+    </symbol>
     <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="icon-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2" fill="currentColor"/></symbol>
     <symbol id="icon-chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3m4 4h3m-3 6h3M9 19v3m6-3v3M2 9h3m-3 6h3"/></symbol>
     <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="icon-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="11" rx="2.5"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 15v2"/></symbol>
+    <symbol id="icon-local" viewBox="0 0 32 32">
+      <path stroke-width="2.9" d="M9 13V9a7 7 0 0 1 14 0v4"/>
+      <rect x="4" y="11" width="24" height="19" rx="5.5" fill="currentColor" stroke="none"/>
+      <path stroke="var(--local-cutout)" stroke-width="2.3" d="m10.6 22.1 1.3-3.6m2.35 6.85 3.5-9.7m2.35 6.85 1.3-3.6"/>
+    </symbol>
     <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
     <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12.5" height="13" rx="2.5"/><path d="M15 5V4.5A1.5 1.5 0 0 0 13.5 3H5a2 2 0 0 0-2 2v8.5A1.5 1.5 0 0 0 4.5 15H5"/></symbol>
     <symbol id="icon-save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></symbol>
@@ -139,7 +146,7 @@
         <svg aria-hidden="true"><use href="#icon-down"/></svg>
       </label>
       <div class="above">
-        <button id="again" class="outline" data-title="again"><svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="again"></span></button>
+        <button id="again" class="outline" data-title="again"><svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-text="again"></span></button>
         <button id="stop" class="outline" data-title="stop"><svg aria-hidden="true"><use href="#icon-stop"/></svg><span data-text="stop"></span></button>
       </div>
       <fieldset class="themes">
@@ -151,18 +158,24 @@
     </div>
   </header>
   <div class="drag-cue" role="status" hidden>
-    <svg aria-hidden="true"><use href="#icon-upload"/></svg>
+    <svg aria-hidden="true"><use href="#icon-local"/></svg>
     <strong id="dropTitle"></strong>
     <p id="dropMessage"></p>
+    <p data-text="privacy"></p>
   </div>
   <main class="frame">
     <section id="choose" aria-labelledby="title">
       <div id="drop">
         <div class="intro">
           <h1 id="title" data-label="heading"><span data-text="audio"></span><svg aria-hidden="true" viewBox="0 0 83 64"><path d="M6 32h69M49 7l26 25-26 25"/></svg><span data-text="text"></span></h1>
-          <p id="hint"><strong data-text="dropHint"></strong> <span data-text="startHint"></span></p>
+          <p class="local" id="localPromise">
+            <svg aria-hidden="true"><use href="#icon-local"/></svg>
+            <span data-text="localHeadline"></span>
+          </p>
+          <p id="privacy" data-text="privacy"></p>
         </div>
         <div class="model">
+          <p id="hint"><span data-text="dropHint"></span> <span class="sr" data-text="startHint"></span></p>
           <div class="picker">
             <svg aria-hidden="true"><use href="#icon-language"/></svg>
             <label for="language" data-text="language"></label>
@@ -170,15 +183,15 @@
             <svg aria-hidden="true"><use href="#icon-down"/></svg>
           </div>
           <input type="file" id="audio" accept=".wav,.flac,.mp3,.m4a,.opus,.ogg,.mp4,.mov,audio/ogg,audio/wav,audio/flac,audio/mpeg,audio/mp4,video/mp4,video/quicktime" hidden>
-          <button id="browse" class="primary" aria-describedby="hint formats">
-            <svg aria-hidden="true"><use href="#icon-upload"/></svg><span data-text="browse"></span>
+          <button id="browse" class="primary" aria-describedby="privacy hint formats">
+            <svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-text="browse"></span>
           </button>
-          <button id="record" class="outline" data-title="microphone" data-label="microphone">
+          <button id="record" class="outline" data-title="microphone" data-label="microphone" aria-describedby="privacy">
             <svg aria-hidden="true"><use href="#icon-microphone"/></svg><span data-text="record"></span>
           </button>
           <div class="storage" role="status">
             <span id="modelStatus"></span>
-            <button id="prepare" class="link" hidden data-text="prepare"></button>
+            <button id="prepare" class="link" hidden><svg aria-hidden="true"><use href="#icon-save"/></svg><span id="prepareLabel" data-text="prepare"></span></button>
           </div>
         </div>
         <div id="recorder" role="group" aria-labelledby="recordStatus" hidden>
@@ -235,13 +248,13 @@
             </button>
           </div>
           <div class="state">
+            <span class="local" id="localProcessing" data-title="localProcessingHint">
+              <svg aria-hidden="true"><use href="#icon-local"/></svg>
+              <span data-text="localProcessing"></span>
+            </span>
             <span id="status"><span id="phase" role="status"></span><span id="detail"></span></span>
             <span id="windowTime" class="sr"></span>
             <span id="engine" hidden></span>
-            <span id="localProcessing" data-title="localProcessingHint">
-              <svg aria-hidden="true"><use href="#icon-lock"/></svg>
-              <span data-text="localProcessing"></span>
-            </span>
           </div>
         </div>
         <output id="multiplier" class="measure" data-title="rateHint" aria-live="off" hidden>
@@ -453,12 +466,10 @@
     <label class="voice-visibility"><input type="checkbox" id="showSpeakers" checked><span data-text="showSpeakers"></span></label>
   </section>
   <footer class="frame">
-    <div class="footline">
-      <p class="privacy"><svg aria-hidden="true"><use href="#icon-lock"/></svg><span data-text="privacy"></span></p>
-      <p class="formats" id="formats">WAV, MP3, M4A, FLAC, Ogg Opus, MP4, MOV</p>
-    </div>
+    <p id="formats">WAV, MP3, M4A, FLAC, Ogg Opus, MP4, MOV</p>
     <details>
       <summary><span id="about"></span> <svg aria-hidden="true"><use href="#icon-down"/></svg></summary>
+      <p data-text="privacyInfo"></p>
       <p data-text="storageInfo"></p>
       <p id="package"></p>
       <button type="button" class="link" id="forget" hidden data-text="forget"></button>

@@ -156,31 +156,25 @@ export async function voiceReader(audio, speakers, cancel, live) {
   );
 }
 
-// The feature extractor and the speaker reader share a read-only window.
-// Keep one eighth of the queue directly readable. A delayed first download
-// can lag by many minutes, so hold additional windows as browser-managed
-// Blobs. Bound total storage even on long files.
-// Canceling the voice reader releases backpressure, including during load.
+// Both consumers run in this worker and share read-only PCM. Enqueue the
+// original views by byte length. A Blob round trip copies each queued window
+// and can fail in a WebKit worker launched from a local HTML file.
 export function speakerFeed(duration) {
-  const mib = 1024 * 1024;
-  const size = chunk => chunk.byteLength ?? chunk.size;
-  const highWaterMark = (navigator.deviceMemory >= 8 ? 256 : 64) * mib;
-  const { readable, writable } = new TransformStream(undefined, undefined, { highWaterMark, size });
+  const highWaterMark = (navigator.deviceMemory >= 8 ? 256 : 64) * 1024 * 1024;
+  const { readable, writable } = new TransformStream(undefined, undefined,
+    new ByteLengthQueuingStrategy({ highWaterMark }));
   const input = readable.getReader(),
     output = writable.getWriter();
-  let closed = false,
-    queued = 0;
+  let closed = false;
   function cancel() {
+    // Release a producer waiting for space, even during a model download.
     closed = true;
     input.cancel().catch(() => {});
   }
   const reader = {
     duration,
     async next_pcm() {
-      const { value } = await input.read();
-      if (!value) return;
-      queued -= size(value);
-      return value instanceof Blob ? new Float32Array(await value.arrayBuffer()) : value;
+      return (await input.read()).value;
     }
   };
   voiceReader(reader, undefined, cancel)
@@ -190,9 +184,7 @@ export function speakerFeed(duration) {
     .finally(cancel);
   return pcm => {
     if (closed) return;
-    if (pcm) queued += pcm.byteLength;
-    const chunk = pcm && (queued <= highWaterMark / 8 ? pcm : new Blob([pcm]));
-    return (pcm ? output.write(chunk) : output.close()).catch(error => {
+    return (pcm ? output.write(pcm) : output.close()).catch(error => {
       if (!closed) throw error;
     });
   };
