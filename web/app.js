@@ -223,7 +223,7 @@ $('prepare').onclick = async () => {
   $('problem').hidden = true;
   $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = true;
   $('forgetSpeakers').disabled = $('forgetSearch').disabled = true;
-  $('prepare').textContent = strings.cancel;
+  $('prepareLabel').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
   const status = $('modelStatus');
   try {
@@ -231,7 +231,7 @@ $('prepare').onclick = async () => {
       missing:takeMissing(), verifyCache:true,
       onProgress(data) {
         if (data.type === 'download') {
-          status.textContent = strings.downloading + ' · ' + downloadSize(data);
+          status.textContent = strings.downloadModels + ' · ' + downloadSize(data);
           status.style.setProperty('--received', data.loaded / data.total);
         } else {
           status.style.removeProperty('--received');
@@ -256,7 +256,7 @@ $('prepare').onclick = async () => {
     preparing = null;
     $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = false;
     $('forgetSpeakers').disabled = $('forgetSearch').disabled = false;
-    $('prepare').textContent = strings.prepare;
+    $('prepareLabel').textContent = strings.prepare;
     await refreshModel();
     await speakers.refreshCache();
   }
@@ -332,7 +332,7 @@ function handleProgress(data, voiceProgress, pass) {
       if (!voiceProgress || voiceProgress.type === 'download') downloadLight.hidden = false;
     }
     progress.value = data.loaded / data.total;
-    setStatus(strings.downloading);
+    setStatus(strings.downloadSpeech);
     $('received').textContent = strings.percent(progress.value);
     $('transferSize').textContent = mb(data.loaded) + ' / ' + mb(data.total);
     return;

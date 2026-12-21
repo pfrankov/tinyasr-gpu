@@ -85,6 +85,14 @@ try {
         console.log(JSON.stringify({language,stage,backend,edits,words,sha256}));
         assert.deepEqual([edits,words],[expected[language][stage],expected[language].words],
           language+' '+stage+' demo score');
+        // WER ignores speaker labels. A failed local PCM read can leave every
+        // word intact while losing the change of reader in the English hour.
+        assert.ok(await el('notice').isHidden(),await el('notice').textContent());
+        if (language==='en') {
+          assert.equal(await el('manageSpeakers').innerText(),'2 speakers');
+          const second=page.locator('#text p').filter({has:page.getByText('Speaker 2',{exact:true})}).first();
+          assert.equal(await second.locator('time').textContent(),'28:18');
+        }
       }
       if (language==='ru' && (stage==='initial' || stage==='improved')) {
         assert.ok(edits/words<0.06,`Russian demo WER too high at ${stage}: ${edits}/${words}`);

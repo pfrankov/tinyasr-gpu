@@ -294,7 +294,7 @@ function preview(audio) {
       if (next!==raw) release=setTimeout(()=>update(raw),300);
     },
     progress(data) {
-      if (data.type==='download') message(strings.downloading+' · '+strings.percent(data.loaded/data.total));
+      if (data.type==='download') message(strings.downloadSpeech+' · '+strings.percent(data.loaded/data.total));
       if (data.type==='loading') message(strings.loading);
       if (data.type==='ready') message(strings.listening);
       if (data.type==='segment') {

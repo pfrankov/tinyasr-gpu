@@ -51,6 +51,7 @@ try {
   await at('#language').dispatchEvent('dragenter',{dataTransfer:dt});
   await at('.brand').dispatchEvent('dragleave',{dataTransfer:dt});
   assert.ok(await cue.isVisible());
+  assert.equal(await cue.locator('[data-text=privacy]').innerText(),await at('#privacy').innerText());
   // Stay inside the window until drop. Leaving it entirely intentionally
   // cancels the transfer, which tests/preload.mjs checks separately.
   await dt.dispose();
@@ -58,6 +59,8 @@ try {
   await drop('.brand', wav('окно.wav'));
   assert.ok(await cue.isHidden());
   await at('#transfer').waitFor();
+  assert.ok(await at('#localProcessing').isVisible() && await at('#engine').isHidden());
+  assert.match(await at('#phase').innerText(),/Скачиваем модель/);
   assert.equal(await at('#filename').textContent(),'окно.wav');
   await drop('#filename', wav('замена.wav'));
   await at('#filename').filter({hasText:'замена.wav'}).waitFor();
@@ -103,6 +106,7 @@ try {
   await drop('#query', wav('slow.wav'));
   await at('#result.replacing #filename').waitFor();
   assert.equal(await at('#filename').innerText(),'slow.wav');
+  assert.ok(await at('#localProcessing').isVisible());
   assert.match(await at('#phase').innerText(),/Читаем запись/);
   assert.ok(await at('#stop').isVisible() && await at('#save').isHidden());
   await page.keyboard.press('Space');

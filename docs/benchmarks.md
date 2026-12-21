@@ -78,6 +78,7 @@ node tests/demo-wer.mjs
 node tests/demo-wer.mjs --standalone
 CPU=1 node tests/demo-wer.mjs
 BROWSER=webkit node tests/demo-wer.mjs
+BROWSER=webkit node tests/demo-wer.mjs --standalone
 node tests/boundary-pass.mjs
 node tests/boundary-pass.mjs --sdk
 CPU=1 node tests/boundary-pass.mjs
@@ -87,6 +88,8 @@ node tests/boundary-pass.mjs --loss
 `DEMO_WER=1` checks the recording and reference hashes and scores the SDK output after timing. It rejects external dictionary files. Each ranked pass builds context from its own audio. To isolate the acoustic decoder, add `ACOUSTIC_ONLY=1`. These separate beam runs omit `previousSegments` and the page's final spelling edits. Use `tests/demo-wer.mjs` for the actual displayed WER. The shorter boundary test checks the clock, progress and manual edits on a real excerpt. With `--loss`, it deliberately loses the WebGPU device during the extra check and verifies that the CPU completes the same recording.
 
 The [page check](../tests/demo-wer.mjs) uses the independent Python corpus scorer on the displayed text. **Improve** uses beam 5, missing-speech protection and selective boundary checks. For a deployment check, compare `git rev-parse HEAD` with [the published revision](https://pfrankov.github.io/tinyasr-gpu/revision.txt). Run `node tests/demo-wer.mjs` locally and `node tests/demo-wer.mjs --public` on the same browser and device. The four JSON lines include the displayed transcript hash, edit count, reference length and actual backend. The test also checks the WER on screen, undo and a manual edit. See the [results](verification.md#one-hour-demo-wer).
+
+The standalone check saves the models, cuts the network connection and reopens the local HTML. The English example must retain both speakers and the change at 28:18 before and after **Improve**. Missing labels alone would leave the WER unchanged.
 
 ### Measure first-pass ranking
 

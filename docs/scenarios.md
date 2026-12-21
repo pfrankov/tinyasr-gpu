@@ -46,6 +46,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Action | Expected result |
 | --- | --- |
 | Open the website or the standalone `instant-voice-to-text.html`. | The tab and header say Instant Voice to Text. The source link points to `pfrankov/tinyasr-gpu`. |
+| Open a fresh page in either theme. Drag a file over it, drop it and delay the speech model response. | The page and drop target say that recordings and transcripts stay on the device. The player shows **Fully local** before the engine is ready and identifies the speech model as the download. The message stays visible during **Improve** and file replacement. |
 | Open either build with `en-US`, `en-GB` or `fr-FR` first in the browser language list. | The interface is in English. **Audio language** is set to English. The sample shows *White Nights*, 1 hour · 2.49 MB. |
 | Open the page with `ru` or `ru-RU` first. | The selected language and interface are Russian. The sample shows *Обыкновенная история* and `1 час · 2,44 МБ`. |
 | On a first visit, change the system appearance. | The default system setting tracks the change immediately, including the background, waveform and controls. |
@@ -54,6 +55,7 @@ These are the expected results for the app, SDK, CLI and deployment workflow. Se
 | Move the pointer over the background, then enable reduced motion. | The light follows the pointer until reduced motion is enabled. The player has a pause button. The background has no separate pause control. |
 | Select the sample on desktop or mobile. | The entire row is clickable and spans the width of the language and file controls. Only the requested hour of audio downloads. |
 | Start the one-hour sample with an empty model cache. | The player shows the filename without artwork. The panel shows download progress and size, then a large speed multiplier from the first result onward. The waveform stays in place. |
+| Open the standalone HTML from disk in WebKit. Transcribe the English hour and compare it with the hosted app. | Both versions show two readers and 274 timestamped paragraphs. The second reader starts at 28:18. **Improve** preserves both speakers and the same split. |
 | Delay the speech download and let the speaker model start first. | Soft lights move behind the byte count until either model starts loading. They disappear even if the other download continues. Reduced motion keeps the indicator static. |
 | Click the logo or its text during a download, transcription or playback. Try the same with Enter. | The file picker page returns without a reload. Playback and processing stop, the recording URL is revoked and the workers close. The language, theme and verified downloads are preserved. |
 | Delay the model download and the next file read. | Neither delay counts toward model time. The line under the multiplier compares processed audio with model time. The final rate is `3,600,000 / computeMs`, rounded for display. |
@@ -88,6 +90,7 @@ For the live view, see the [regression scenarios in Russian](live-transcript.ru.
 | --- | --- |
 | Open the app, focus **Record** and then activate it. Cancel while permission is pending, then allow the late request. | Only activation requests audio access. Cancellation returns to the input controls. A late stream closes without starting a recording or downloading models. |
 | Deny permission, disconnect the input, or stop an empty take. | The page explains the problem in the interface language. Choosing a file and retrying remain available. |
+| Record on a phone and rotate it to landscape. | The on-device message, timer, pause, cancel and finish controls remain visible together. |
 | Leave a steady fan audible, then speak softly and pause. | The timer advances throughout. Provisional work drops during the steady input. A change in sound wakes the draft, and Pause flushes the unfinished phrase. |
 | Let another microphone block arrive while the current phrase is being recognized. | Accumulated words appear immediately. Only the latest word fades in. Timely updates retain their usual short stagger. |
 | Switch tabs during a conversation, continue for 30 seconds, return and finish. | The hidden view skips new drafts. Complete windows still run. The clock, words and speakers catch up on return. The WAV and final transcript cover the entire conversation. |

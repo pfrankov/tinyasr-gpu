@@ -53,6 +53,11 @@ try {
     if (await page.locator('#example').isVisible()) {
       const demo = await page.locator('#example').boundingBox();
       const file = await page.locator('.model').boundingBox();
+      const promise = await page.locator('#localPromise').boundingBox();
+      const privacy = await page.locator('#privacy').boundingBox();
+      assert.ok(promise.y >= 0 && promise.y + promise.height <= privacy.y);
+      assert.ok(privacy.y + privacy.height <= file.y && file.y + file.height <= height,
+        'On-device message or file controls outside the viewport at '+width+'×'+height);
       assert.ok(demo.height <= 80 && Math.abs(demo.width-file.width)<1,JSON.stringify(demo));
       assert.ok(await page.locator('#bookTitle').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
       assert.ok(demo.y >= file.y + file.height);
@@ -67,7 +72,7 @@ try {
         'Sample name clipped at '+width);
       const {player,text,action,parts} = await page.evaluate(() => {
         const box = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
-        const parts = ['#filename','#play','#back','#forward','.rate','.track','#factor','.comparison']
+        const parts = ['#filename','#localProcessing','#play','#back','#forward','.rate','.track','#factor','.comparison']
           .map(selector => [selector,box(selector)]);
         return {player:box('#timeline'),text:box('#text'),action:box('.above button:not([hidden])'),parts};
       });
@@ -101,6 +106,7 @@ try {
   await shot('start-light',1366,840);
   await shot('phone-light',390,844);
   await shot('small-phone',320,568);
+  await shot('landscape',670,355);
   await page.emulateMedia({colorScheme:'dark'});
   await page.waitForFunction(bg=>getComputedStyle(document.documentElement).backgroundColor!==bg,light);
   const dark = await color();

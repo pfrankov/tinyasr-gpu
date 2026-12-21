@@ -70,6 +70,12 @@ async function check(locale, language) {
   assert.equal(await el('play').getAttribute('aria-label'), en?'Play':'Воспроизвести');
   assert.equal(await el('query').getAttribute('placeholder'), en?'Find in transcript':'Найти в тексте');
   assert.equal(await el('browse').innerText(), en?'Choose file':'Выбрать файл');
+  assert.equal(await el('localPromise').innerText(),en?'Entirely in your browser':'Полностью локально');
+  assert.match(await el('privacy').innerText(),en?/stay on your device/:/остаются на вашем устройстве/);
+  assert.ok(await el('privacy').isVisible());
+  for (const id of ['browse','record']) {
+    assert.ok((await el(id).getAttribute('aria-describedby')).split(' ').includes('privacy'));
+  }
   assert.equal(await el('record').getAttribute('aria-label'),en?'Record with microphone':'Записать с микрофона');
   assert.ok(await el('recorder').isHidden());
   assert.ok(await el('saveRecording').isHidden());
@@ -104,6 +110,7 @@ async function check(locale, language) {
   await el('audio').setInputFiles({name:'broken.wav',mimeType:'audio/wav',buffer:Buffer.alloc(48)});
   await el('notice').waitFor();
   assert.match(await el('notice').textContent(),en?/Could not read the audio/:/Не удалось прочитать аудио/);
+  assert.ok(await el('localProcessing').isVisible() && await el('engine').isHidden());
   assert.ok(await el('multiplier').isHidden());
   assert.ok(local.includes('worker.js') && local.includes('tinyasr_bg.wasm'));
   const checked=await page.evaluate(async()=>{

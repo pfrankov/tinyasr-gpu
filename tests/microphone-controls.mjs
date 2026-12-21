@@ -160,7 +160,7 @@ export async function checkMicrophone(browser,url) {
   await el('recordTime').filter({hasText:'00:10'}).waitFor();
   assert.equal(await p.evaluate(()=>duplicateDraws),0,'redrew an identical microphone meter');
   await p.setViewportSize({width:670,height:355});
-  for(const id of ['finishRecording','recordTime','pauseRecording','cancelRecording']) {
+  for(const id of ['localPromise','finishRecording','recordTime','pauseRecording','cancelRecording']) {
     const {y,height}=await el(id).boundingBox();
     assert.ok(y>=0 && y+height<=355,id+' clipped in landscape');
   }

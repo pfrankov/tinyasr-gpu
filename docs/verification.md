@@ -56,6 +56,8 @@ We selected the new Russian hour for clarity and low WER after compression. The 
 
 The [browser test](../tests/demo-wer.mjs) independently scored the visible document on Chrome WebGPU, Chrome CPU and WebKit. Both demos agreed across engines after the first pass, improvement, undo and a manual correction. Reopening a sample after uploading a personal file reproduced the same text. Both passes also matched the same Opus file uploaded in a fresh Chrome profile. Stored terms and language history stayed unchanged during the demo. Uploaded files used the ordinary personalized path, even with the same name as a sample.
 
+On December 21, 2026 we also compared the hosted build with the standalone HTML opened from disk in Playwright WebKit 27.2 on macOS. Previously, WebKit could fail to read a queued audio Blob in a local worker. The English hour kept its 4.46% WER but lost the second reader. Passing PCM arrays directly through the [bounded speaker queue](diarization.md#how-it-works-and-where-it-can-fail) restored all 274 timestamped paragraphs, including the change at 28:18. Text, timestamps and labels matched the hosted build. Both speakers remained after **Improve** with the network disabled.
+
 ### Cost of checking boundaries
 
 The [button benchmark](benchmarks.md#measure-the-improve-button) alternated the previous [beam-5 build](https://github.com/pfrankov/tinyasr-gpu/tree/2cb05e9a36bffdfc32e51d72e4fb71f6580a6b93) and the new build on Chrome WebGPU on the M4 Pro. Each cell shows the median in seconds over three pairs, before → after. The first transcription and downloads finished before the click. Model time covers recognition and ranking. Click time ends at the first displayed frame of the revised document. [All 24 measurements](improve/boundaries.csv) include a repeat after undo.
@@ -76,6 +78,20 @@ We also uploaded the earlier Russian example and two long files made by joining 
 | FLEURS test · 775 clips | 15,105 | 974 | 901 | 888 | 96 / 691 |
 
 The two current demos and FLEURS dev informed the selection rule. The last row was checked after choosing the rule and reached the limit of 96 extra windows. The gain on a recording can include regressions on individual words.
+
+### Beam widths for Improve
+
+**Improve keeps one configuration, 5 + 1.** The first number is the beam width for the full second pass. The other applies only to selected boundaries. The two beam-5 trials rechecked the same 422 cuts. Widening the boundary search to two took longer on both devices and added three word errors overall. A width of two for the full pass was faster and cost 80 extra errors.
+
+| Full pass + checks | Errors | WER | M4 Pro model | M4 Pro click to text | RTX 4090 model | RTX 4090 click to text |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 + 1 | 4,958 | 8.044% | 42.37 s | 44.06 s | 11.72 s | 18.84 s |
+| **5 + 1** | **4,878** | **7.914%** | 58.48 s | 60.08 s | 22.27 s | 29.59 s |
+| 5 + 2 | 4,881 | 7.919% | 60.08 s | 61.78 s | 23.38 s | 35.17 s |
+
+On December 21, 2026 we tested [93b11eb](https://github.com/pfrankov/tinyasr-gpu/commit/93b11eb3bb7f06599df20dfa97fdb7e8a603d9f6) and experimental builds in Chrome 159.0.8154.110 on WebGPU. The [108 timed clicks](improve/beam-widths.csv) cover a MacBook Pro with M4 Pro and a Windows desktop with RTX 4090. Each combination ran three times in fresh profiles, rotating the order. We summed the per-file medians. Both timers exclude model downloads, the initial pass and speaker analysis. Click time includes setup and ends on the first frame with the revised text.
+
+The six uploads total 8 h 21 min 5 s. They include both demo hours, the archived Russian hour, Russian FLEURS dev and test, and English FLEURS test. Each split formed one file. The initial transcripts had 5,265 errors across 61,638 reference words. The page learned words from each recording, ranked candidates and used the previous transcript to protect omitted speech. Scoring ran outside the browser. The final text matched across devices for every setting. Individual files varied. On English FLEURS test, 5 + 2 saved one error. On Russian FLEURS dev, 2 + 1 saved two.
 
 ## Russian ASR comparison
 
