@@ -1,5 +1,6 @@
 //! Local multilingual TinyASR inference. See NOTICE.md for the port and checkpoint.
-#![forbid(unsafe_code)]
+#![cfg_attr(not(feature = "cuda"), forbid(unsafe_code))]
+#![cfg_attr(feature = "cuda", deny(unsafe_code))]
 pub mod audio;
 mod cpu;
 mod decoder;
@@ -7,6 +8,8 @@ mod fbank;
 #[cfg(feature = "gpu")]
 mod gpu;
 mod graph;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod quality;
 #[cfg(any(target_arch = "wasm32", test))]
 mod speaker;
 mod tzf;
@@ -21,6 +24,8 @@ pub use tzf::native;
 use weights::Weights;
 
 pub struct Recognizer {
+    #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+    cuda: Option<gpu::cuda::Cuda>,
     encoder: Encoder,
     decoder: Decoder,
     fbank: Fbank,
@@ -42,15 +47,28 @@ impl Recognizer {
     /// "auto" is the only mode allowed to switch backends. Explicit requests
     /// must fail visibly if that device is missing, including in benchmarks.
     pub async fn load(bytes: &[u8], language: &str, backend: &str) -> Result<Self, String> {
+        let cuda = backend == "cuda";
+        #[cfg(not(all(feature = "cuda", any(target_os = "windows", target_os = "linux"))))]
+        if cuda {
+            return Err("Build with --features cuda on Windows or Linux".into());
+        }
+        // CUDA shares the checkpoint and graph with the CPU. Do not
+        // initialize a second device on an explicit CUDA request.
         let (encoder, decoder) = Encoder::load(
             bytes,
             language,
-            backend,
+            if cuda { "cpu" } else { backend },
             #[cfg(feature = "gpu")]
             None,
         )
         .await?;
         Ok(Self {
+            #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+            cuda: if cuda {
+                Some(gpu::cuda::Cuda::new(&encoder.weights, &encoder.template)?)
+            } else {
+                None
+            },
             encoder,
             decoder,
             fbank: Fbank::new(),
@@ -60,6 +78,10 @@ impl Recognizer {
     }
 
     pub fn backend(&self) -> &str {
+        #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+        if let Some(cuda) = &self.cuda {
+            return &cuda.name;
+        }
         self.encoder.backend()
     }
     pub fn fallback(&self) -> Option<&str> {
@@ -80,6 +102,16 @@ impl Recognizer {
         let features = self.fbank.features(pcm);
         #[cfg(not(target_arch = "wasm32"))]
         let started = std::time::Instant::now();
+        #[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+        if let Some(cuda) = &mut self.cuda {
+            cuda.prepare(&mut self.decoder, &self.encoder.template)?;
+            let mut rows = cuda.recognize(&self.encoder.template, &self.decoder, &[&features])?;
+            self.compute += started.elapsed();
+            return rows
+                .pop()
+                .map(|r| r.text)
+                .ok_or_else(|| "Missing CUDA output".into());
+        }
         let ep = self.encoder.encode(features, None).await?;
         let result = self.decoder.decode(&ep).map_err(String::from)?;
         #[cfg(not(target_arch = "wasm32"))]

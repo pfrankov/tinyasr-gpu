@@ -206,6 +206,10 @@ For the live view, see the [regression scenarios in Russian](live-transcript.ru.
 | Simulate missing WebGPU, a null adapter, a timeout or a denied device request. | **Auto** uses the CPU. An explicit `webgpu` request from the SDK returns an error. |
 | Lose the GPU during the second window of a short file or a batch of a long file. | **Auto** preserves delivered text and processes remaining windows on the CPU without gaps or duplicates. With cached weights and two configured workers, the long file and the next call use both workers. Boundaries and text match the uninterrupted CPU run. Strict WebGPU mode returns an error. |
 | Select **CPU only**. | WASM handles the file without an adapter request. |
+| On Windows run `node tests/cli.mjs ./target/release/tinyasr.exe cuda vulkan dx12`. | Each named hardware backend recognizes the short sample on its actual device, including the five-path search with the Windows shader compiler. |
+| Run native `--improve --jsonl` on both demo hours and compare with the browser's **Improve** output. | Normalized words and WER agree. The native timer includes both passes and extra checks. |
+| Run a large recording followed by a short file with the native `--improve` option. | The second file starts with a fresh ranker. Input past 32 MiB of PCM uses a temporary file and still yields the same text as resident PCM. |
+| Request `--backend cuda` on a machine without the required CUDA libraries. | The explicit request fails. No CPU result is reported as CUDA. |
 | Pass several recordings, including silence, to the CLI with `--jsonl`. | Each row reports its own `segments` count and `compute_s`. Model time is positive and at most `elapsed_s`. Silence yields no words. |
 | Run the CLI with `--lang ja --fetch`, then pass a file with `--lang ja-Hira`. | One Japanese package downloads. The second run uses hiragana. |
 | Use an unknown language or pass a different package with `--model`. | The CLI rejects the request before parsing model tensors. |

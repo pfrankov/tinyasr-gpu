@@ -12,10 +12,10 @@ Click **WER** in either demo to show or hide the native results above the transc
 
 | Model | Edits | WER | Time | Range | Speed | Relative time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TinyASR | 334 | 4.39% | 1.315 s | 1.308–1.358 s | 2,739× | 1.00× |
-| Parakeet TDT v3 | 361 | 4.75% | 5.064 s | 5.064–5.735 s | 711× | 3.85× |
-| GigaAM v4 RNN-T | 152 | **2.00%** | 5.446 s | 5.445–5.485 s | 661× | 4.14× |
-| Whisper large-v3-turbo | 276 | 3.63% | 88.002 s | 87.976–88.097 s | 41× | 66.94× |
+| TinyASR | 318 | 4.18% | 2.220 s | 2.220–2.228 s | 1,622× | 1.00× |
+| Parakeet TDT v3 | 361 | 4.75% | 5.064 s | 5.064–5.735 s | 711× | 2.28× |
+| GigaAM v4 RNN-T | 152 | **2.00%** | 5.446 s | 5.445–5.485 s | 661× | 2.45× |
+| Whisper large-v3-turbo | 276 | 3.63% | 88.002 s | 87.976–88.097 s | 41× | 39.64× |
 
 ## English · White Nights
 
@@ -23,12 +23,47 @@ Click **WER** in either demo to show or hide the native results above the transc
 
 | Model | Edits | WER | Time | Range | Speed | Relative time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TinyASR | 410 | 4.40% | 1.190 s | 1.189–1.221 s | 3,025× | 1.00× |
-| Parakeet TDT v3 | 224 | 2.40% | 4.669 s | 4.662–4.671 s | 771× | 3.92× |
-| GigaAM v4 RNN-T | 313 | 3.36% | 7.346 s | 7.182–7.462 s | 490× | 6.17× |
-| Whisper large-v3-turbo | 215 | **2.31%** | 69.533 s | 69.476–69.822 s | 52× | 58.42× |
+| TinyASR | 381 | 4.09% | 2.063 s | 2.057–2.071 s | 1,745× | 1.00× |
+| Parakeet TDT v3 | 224 | 2.40% | 4.669 s | 4.662–4.671 s | 771× | 2.26× |
+| GigaAM v4 RNN-T | 313 | 3.36% | 7.346 s | 7.182–7.462 s | 490× | 3.56× |
+| Whisper large-v3-turbo | 215 | **2.31%** | 69.533 s | 69.476–69.822 s | 52× | 33.70× |
 
-For each model on each recording, the transcript matched byte for byte across the warm-up and all three timed runs. The [browser results](verification.md#one-hour-demo-wer) use a different decoder configuration. The native TinyASR test uses the CUDA engine's standard quality mode. The browser can use 20-second windows on its first pass, then 24-second windows, beam 5, speaker turns and extra boundary checks on **Improve**.
+All four engines produced exactly the same text on each repeat of a given recording, including warm-up. [TinyASR in the browser](verification.md#one-hour-demo-wer) and the native **Improve** path produced the same normalized words on both hours. Raw Russian text matched byte for byte. English capitalization and punctuation differed at the change of reader. The browser had speaker turns available. The native benchmark took audio only.
+
+## What changed in TinyASR
+
+The [earlier native comparison](https://github.com/pfrankov/tinyasr-gpu/blob/5b5f145c9940b794885be484875412a5c1ed3216/docs/demo-native.md) measured the CUDA engine distributed with WhisperServer. It shared the same 16-second encoder windows between greedy and beam 4 decoding. This run measures the native Rust implementation in this repository with **Improve**. All three competing models keep their original measurements on the same machine and waveforms.
+
+| Recording | Previous errors | New errors | Previous median | New median | Draft / review / extra windows |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Russian | 334 · 4.39% | 318 · 4.18% | 1.315 s | 2.220 s | 240 / 208 / 41 |
+| English | 410 · 4.40% | 381 · 4.09% | 1.190 s | 2.063 s | 242 / 207 / 49 |
+
+The extra acoustic pass accounts for most of the additional work. We replayed both hours during development. A 20-second draft followed by beam 5 on 24-second windows gave 334 and 384 edits. Aligning the two timelines and protecting missing speech gave 329 and 384. Listening again across disputed cuts reduced that to 318 and 382. Keeping an independently corroborated name in the same context removed the final English discrepancy. The name comes from speech in the recording. These steps interact, so their gains need not add up on different material.
+
+Batching up to 256 windows per CUDA readback and reusing interior log-mel frames reduced the two-pass medians from 2.640 to 2.220 seconds in Russian and 2.417 to 2.063 in English. All text hashes were unchanged. Reflected edges and windows with a gain adjustment get fresh features. The feature cache is bounded at 128 MiB. The CUDA queue also accounts for available device memory.
+
+### Other recordings
+
+On 192 additional inputs, 23.19 hours in total, the native CUDA error count went from 25,175 to 24,619 over 204,022 reference words. WER is the sum of errors divided by the sum of words. **104 recordings improved, 25 stayed level and 63 got worse.** The largest individual regression was 34 edits on a meeting. The [per-recording CSV](native-quality.csv) includes audio hashes, both output hashes and all regressions.
+
+| Recordings | Count | Reference words | Previous WER | Improve WER |
+| --- | ---: | ---: | ---: | ---: |
+| Earlier Russian sample | 1 | 8,541 | 18.29% | 16.47% |
+| FLEURS Russian dev | 1 | 6,501 | 6.37% | 5.71% |
+| FLEURS Russian test | 1 | 15,105 | 5.94% | 5.65% |
+| FLEURS English dev | 1 | 8,323 | 10.12% | 9.89% |
+| FLEURS English test | 1 | 14,573 | 9.30% | 8.56% |
+| AMI meetings | 10 | 44,838 | 29.88% | 29.75% |
+| LibriSpeech test-clean | 87 | 53,120 | 4.44% | 4.36% |
+| LibriSpeech test-other | 90 | 53,021 | 8.20% | 8.04% |
+| **All additional recordings** | **192** | **204,022** | **12.34%** | **12.07%** |
+
+These inputs come from the [file-window study](file-windows.md). Each [FLEURS split](optimization/inputs.csv) is one continuous recording in filename order without inserted gaps. AMI uses the ten [headset mixes](ranking/meetings.csv) with the original overlapping speech. The [LibriSpeech assembler](../scripts/prepare-librispeech.py) groups full test splits into chapters. Both native engines used the same input and no speaker or spelling hints. We ran the earlier 16-second CUDA engine with its standard batch size, then the new CLI with `--backend cuda --improve --jsonl`. Each input starts with empty language history. This checks transfer beyond the demo hours. Some of this material was also used in earlier browser experiments.
+
+### Device and language checks
+
+The native Russian and English hour transcripts also matched byte for byte across Windows CUDA, DirectX 12 and Vulkan on the RTX 4090, Linux CUDA through WSL2 on the same GPU, and Metal on a MacBook Pro M4 Pro. The comparison table uses only direct Windows CUDA times. The [native language check](native-samples.csv) covers 94 language codes from all 37 packages on the same [74 short recordings](file-windows/language-samples.csv) as the browser checks. For every code, the CPU and CUDA review hashes matched the archived browser Improve hash. Shared recordings and short clips make this an implementation check. Only the longer test sets above have error rates in this report.
 
 ## Full Whisper large-v3 control
 
@@ -39,7 +74,7 @@ The same native CLI also processed the full 32-layer decoder. On both hours its 
 | Russian | 196.209 s | 5,911 | 77.75% | 94 | 15:14.740–60:00.000 |
 | English | 519.342 s | 26,025 | 279.39% | 2,923 | 11:02.320–59:58.320 |
 
-The number of insertions has no upper bound, so WER can exceed 100%. The CSV records the longest run of consecutive identical whisper.cpp segments and its offsets. Blank fields mean the engine returned a single transcript. The raw ratio for a failed run records elapsed time only.
+The number of insertions has no upper bound, so WER can exceed 100%. The CSV records the longest run of consecutive identical whisper.cpp segments and its offsets. Blank fields mean the engine returned a single transcript. Raw speed ratios for failed runs do not measure useful throughput.
 
 As a control we started a fresh CLI process inside the affected part of each recording with `-ot 1200000 -d 60000` (start at 20:00, request 60 seconds). The same weights produced a contiguous exact match of 133 normalized reference words in Russian and 76 in English. Neither output repeated a segment. The speech was present and recognizable at that position. This isolates a failure during continuous decoding on these inputs. It does not identify the internal trigger or predict accuracy on other recordings. The short controls did not enter the benchmark.
 
@@ -51,7 +86,7 @@ We decoded each [demo file](../NOTICE.md#one-hour-recordings) once with TinyASR'
 
 Timing starts with decoded audio in memory and stops as the engine returns its text. It includes feature extraction, each implementation's segmentation, inference and decoding. It excludes model and file loading, setup, saving files and scoring. We used the actual implementation's output for both its timing and WER.
 
-- [TinyASR CUDA](https://github.com/pfrankov/whisper-server/tree/ffa9527300e7c4c618888e1d6a0b21cc381e222e/ThirdParty/TinyASRGPU) used the native file engine from WhisperServer, with the same `en-ru-uk.tzf` checkpoint as the browser. It selects quiet cuts within 16 seconds, shares the encoder across the greedy and beam 4 paths, learns vocabulary from the recording, ranks alternatives and checks for lost speech. The timer spans `Engine::begin` through the final `Engine::next`. The [input patch](../scripts/demo-native/tinyasr.patch) lets the existing benchmark read the float WAV directly.
+- [TinyASR CUDA](../src/quality/mod.rs) used the same `en-ru-uk.tzf` checkpoint as the browser, with the full native review enabled. It learns from the recording, ranks alternatives in time order, revisits quiet cuts in larger windows, preserves missed speech and checks selected boundaries with a fresh greedy pass. The [clock](../examples/native-bench.rs) measures the complete `FileRecognizer::transcribe` call, including both passes and spelling corrections. It receives no book, speaker metadata or user history.
 - [GigaAM v4 RNN-T](https://huggingface.co/ai-sage/GigaAM-v4/tree/9fe3ebf50c9e0cce5eed60d546938632238b6a96) used the official `transcribe_longform` method, full context, FP16 encoder and the formatted E2E output. The default method computes both heads. Timing starts when its original audio loader returns, before the built-in speech detector. The script checks every decoded sample against the common WAV.
 - [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3/tree/541d1f99c6b0c3cd0b11a95167540bb8edefd82b) ran NeMo 3.1.0 with the [documented long-form attention setting](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3#transcribing-long-form-audio) of 256 frames on either side and the default batched greedy decoder. The runner checks that switching attention preserves all learned parameters, then passes the entire waveform to `transcribe`. Both PyTorch timers synchronize CUDA before reading the final time.
 - [whisper.cpp v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) used the [unquantized GGML weights](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1), known recording language and CLI defaults, including beam 5. Four copies of the same input path in a single CLI call reuse the model. The [timer patch](../scripts/demo-native/whisper.patch) adds a monotonic clock around `whisper_full_parallel`. No inference code changes.
@@ -88,17 +123,11 @@ $hf = "$work/env/Scripts/hf.exe"
 
 ### Build the native clocks
 
-The two patches target the exact commits below. Use disposable source copies. TinyASR embeds the five small frequency tables already checked into this repository.
+Build TinyASR directly in this checkout. The only external source patch adds the whisper.cpp clock to the pinned release.
 
 ```powershell
-$server = "$work/server"
-git clone -c core.autocrlf=false --filter=blob:none --no-checkout https://github.com/pfrankov/whisper-server.git $server
-git -C $server checkout --detach ffa9527300e7c4c618888e1d6a0b21cc381e222e
-git -C $server apply "$PWD/scripts/demo-native/tinyasr.patch"
-New-Item -ItemType Directory "$server/.build/tinyasr-rank" -Force | Out-Null
-Copy-Item ranking/tables/*.bin "$server/.build/tinyasr-rank/"
-cargo build --locked --release --manifest-path "$server/ThirdParty/TinyASRGPU/Cargo.toml" --example compare
-$compare = "$server/ThirdParty/target/release/examples/compare.exe"
+cargo build --locked --release --features cli,cuda --bin tinyasr --example native-bench
+$compare = "$PWD/target/release/examples/native-bench.exe"
 
 $cpp = "$work/whisper.cpp"
 git clone -c core.autocrlf=false --depth=1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp.git $cpp

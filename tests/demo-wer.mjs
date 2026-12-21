@@ -42,6 +42,7 @@ print(json.dumps([distance(a,norm(sys.stdin.read())),len(a)]))
 try {
   for (const language of ['ru','en']) {
     const example=examples[language];
+    assert.equal(example.benchmark.tinyasr.edits,expected[language].improved);
     const page=await browser.newPage({locale:language,colorScheme:language==='en'?'light':'dark',
       viewport:{width:1280,height:820}});
     page.setDefaultTimeout(240000);

@@ -114,30 +114,33 @@ def python_runs(measure, path):
 
 
 def tinyasr_runs(args, lang, wav):
-    # The upstream benchmark refuses non-deterministic text or timestamps.
     cmd = [args.exe, "cuda", args.checkpoint, wav, lang, "3"]
     rows = subprocess.check_output(cmd, encoding="utf-8").splitlines()
-    info, setup, transcript, *passes = map(json.loads, rows)
+    info, *passes = map(json.loads, rows)
+    samples = hashlib.sha256()
+    with wav.open("rb") as audio:
+        audio.seek(58)
+        while block := audio.read(1 << 20):
+            samples.update(block)
     if (
         info["samples"] != 57_600_000
-        or info["wav_sha256"] != INPUTS[lang]
-        or info["beam"] != 4
-        or info["external_terms"]
-        or info["window_limit"] is not None
+        or info["audio"] != INPUTS[lang]
+        or info["pcm"] != samples.hexdigest()
+        or info["weights"] != WEIGHTS["tinyasr"]
+        or not info["device"].startswith("CUDA · ")
     ):
-        raise ValueError("Unexpected native TinyASR configuration")
-    text = transcript["text"]
-    digest = hashlib.sha256(text.encode()).hexdigest()
+        raise ValueError("Unexpected TinyASR model, audio or GPU")
     for i, row in enumerate(passes):
+        text = row["text"]
         if (
-            row["pass"] != i
-            or row["text_sha256"] != digest
-            or row["backend"] != "cuda"
-            or row["device"] != setup["device"]
-            or not row["device"].startswith("CUDA · ")
+            row["run"] != i
+            or row["transcript"] != hashlib.sha256(text.encode()).hexdigest()
+            or row["transcript"] != passes[0]["transcript"]
+            or row["reviewWindows"] < 1
+            or row["checks"] < 1
         ):
-            raise ValueError("Unexpected TinyASR output")
-        yield text, row["seconds"] * 1000, row["device"].removeprefix("CUDA · ")
+            raise ValueError("Incomplete or inconsistent native Improve pass")
+        yield text, row["ms"], info["device"].removeprefix("CUDA · ")
 
 
 def whisper_runs(args, lang, wav):
@@ -164,7 +167,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--exe", type=Path, help="Path to the instrumented compare or whisper-cli")
+    parser.add_argument("--exe", type=Path, help="Path to native-bench or the instrumented whisper-cli")
     args = parser.parse_args()
     if bool(args.exe) != (args.model in WEIGHTS):
         parser.error("--exe is required only for TinyASR and whisper.cpp")

@@ -133,10 +133,17 @@ make cli
 ./target/release/tinyasr --lang en meeting.m4a > transcript.txt
 ```
 
-The Rust CLI runs on CPU, Metal, Vulkan, or DirectX 12. It downloads missing models as needed. Use `--backend auto` to allow CPU fallback.
+Pass `--improve` to run the draft, the five-path review and selective boundary checks in one native process. On both one-hour demos the normalized words match the improved browser text. [Native quality, time and 192 additional recordings](docs/demo-native.md#what-changed-in-tinyasr).
+
+```sh
+cargo build --locked --release --features cli,cuda --bin tinyasr
+./target/release/tinyasr --backend cuda --lang ru --improve --jsonl web/example.opus
+```
+
+The native CLI supports CPU, Metal, Vulkan, DirectX 12 and CUDA. Explicit backends fail if their device is unavailable. Only `auto` allows CPU fallback. CUDA on Linux or Windows needs an NVIDIA GPU with compute capability 7.5 or later and CUDA 12 NVRTC and cuBLAS. A plain run streams the file. For review, recordings above 32 MiB of decoded audio use a local temporary file that closes with the recording. [Rust API and timing](docs/benchmarks.md#native-rust-cli).
 
 <a id="cross"></a>
-On Apple Silicon, `make linux windows` builds Linux and Windows x86-64 binaries. For Russian speech on CUDA, MLX, or Core ML, see the [native package](native/README.md).
+On Apple Silicon, `make linux windows` builds Linux and Windows x86-64 binaries with CUDA support. The [specialized Python package](native/README.md) covers the separate Russian CUDA, MLX and Core ML experiments.
 
 ## Tests and license
 

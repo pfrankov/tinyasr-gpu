@@ -6,6 +6,9 @@
 // Four possible preceding frames, six rounds, PATHS children per path.
 const CAPACITY = 4u * 6u * PATHS * PATHS;
 const NODE_LIMIT = MAX_FRAMES * 6u * PATHS * PATHS;
+// Keep every array dimension below the 65,536-element FXC limit.
+// Nested arrays are flattened by FXC, so use two adjacent storage fields.
+const HISTORY_SPLIT = NODE_LIMIT / 2u + 1u;
 const INITIAL = 5u * 6u * PATHS;
 struct PathState {
     head:u32, hash:u32, prefix:u32, prior:u32,
@@ -27,7 +30,8 @@ struct BeamState {
     buckets:array<Bucket,6>,
     // A history node points at its parent and packs a token, frame and
     // review margin. Slot zero is the empty history.
-    history:array<vec2u,NODE_LIMIT + 1u>,
+    history:array<vec2u,HISTORY_SPLIT>,
+    history_tail:array<vec2u,NODE_LIMIT + 1u - HISTORY_SPLIT>,
     predictors:array<Prediction,INITIAL + 1u>,
 }
 @group(0) @binding(7) var<storage,read_write> beams:array<BeamState>;
@@ -42,12 +46,16 @@ var<workgroup> runner:array<f32,256>;
 fn add_mass(a:f32,b:f32)->f32 {
     return max(a,b)+log(1.+exp(-abs(a-b)));
 }
+fn history_node(id:u32)->vec2u {
+    if id<HISTORY_SPLIT {return beams[win].history[id];}
+    return beams[win].history_tail[id-HISTORY_SPLIT];
+}
 fn same_text(left:u32,right:u32)->bool {
     var i=left;
     var j=right;
     while i!=j {
-        let a=beams[win].history[i];
-        let b=beams[win].history[j];
+        let a=history_node(i);
+        let b=history_node(j);
         if (a.y&ID_MASK)!=(b.y&ID_MASK) {return false;}
         i=a.x;
         j=b.x;
@@ -56,7 +64,7 @@ fn same_text(left:u32,right:u32)->bool {
 }
 fn stage_path(bucket:u32,path:PathState) {
     let count=beams[win].buckets[bucket].count;
-    if params.kind!=0u {
+    if PREDICTOR_KIND!=0u {
         for(var k=0u;k<count;k++){
             let old=beams[win].buckets[bucket].paths[k];
             if old.hash==path.hash && old.length==path.length && same_text(old.head,path.head) {
@@ -78,9 +86,9 @@ fn choose_live(bucket:u32) {
     for(var i=0u;i<count;i++){
         // Match the host's stable order for tied duration paths. Round
         // only the sorting key, never the scores used by add_mass.
-        let at=select(i,count-1u-i,params.kind!=0u);
+        let at=select(i,count-1u-i,PREDICTOR_KIND!=0u);
         let score=beams[win].buckets[bucket].paths[at].score;
-        let key=select(score,round(score*RANK_SCALE),params.kind!=0u);
+        let key=select(score,round(score*RANK_SCALE),PREDICTOR_KIND!=0u);
         keep=insert(keep,key,at);
     }
     var size=0u;
@@ -89,10 +97,10 @@ fn choose_live(bucket:u32) {
         // combines identical histories only after its global ranking.
         let path=beams[win].buckets[bucket].paths[keep[i].id];
         // A tied rank can straddle the unrounded pruning threshold.
-        if PATHS==5u && params.kind!=0u &&
+        if PATHS==5u && PREDICTOR_KIND!=0u &&
             path.score < beams[win].buckets[bucket].paths[keep[0].id].score-PRUNE_GAP {continue;}
         var found=false;
-        if params.kind==0u{
+        if PREDICTOR_KIND==0u{
             for(var j=0u;j<size;j++){
                 let old=beams[win].live[j];
                 if old.hash==path.hash && old.length==path.length && same_text(old.head,path.head) {
@@ -111,7 +119,7 @@ fn choose_live(bucket:u32) {
 fn write_path(path:PathState,offset:u32) {
     var node=path.head;
     for(var word=path.length;word>0u;word--){
-        let e=beams[win].history[node];
+        let e=history_node(node);
         tokens[offset+word]=e.y;
         node=e.x;
     }
@@ -119,8 +127,8 @@ fn write_path(path:PathState,offset:u32) {
 }
 fn publish(n:u32) {
     let b=n%5u;
-    if params.kind==0u {choose_live(b);}
-    let count=select(beams[win].buckets[b].count,beams[win].available,params.kind==0u);
+    if PREDICTOR_KIND==0u {choose_live(b);}
+    let count=select(beams[win].buckets[b].count,beams[win].available,PREDICTOR_KIND==0u);
     if count==0u {beams[win].stage=3u;return;}
     var mass=vec2f(-1e30);
     var high=vec2f(-1e30);
@@ -128,15 +136,20 @@ fn publish(n:u32) {
     var spoken=empty_top();
     for(var k=0u;k<count;k++){
         var h=beams[win].buckets[b].paths[k];
-        if params.kind==0u {h=beams[win].live[k];}
-        let speech=h.spoken;
-        mass[speech]=add_mass(mass[speech],h.score);
-        if speech!=0u {spoken=insert(spoken,h.score,k);}
-        if h.score>high[speech] {high[speech]=h.score;selected[speech]=k;}
+        if PREDICTOR_KIND==0u {h=beams[win].live[k];}
+        // FXC cannot write a vector lane indexed by a run-time value.
+        if h.spoken!=0u {
+            mass.y=add_mass(mass.y,h.score);
+            spoken=insert(spoken,h.score,k);
+            if h.score>high.y {high.y=h.score;selected.y=k;}
+        }else{
+            mass.x=add_mass(mass.x,h.score);
+            if h.score>high.x {high.x=h.score;selected.x=k;}
+        }
     }
-    let k=selected[select(0,1,mass.y>mass.x)];
+    let k=select(selected.x,selected.y,mass.y>mass.x);
     var winner_path=beams[win].buckets[b].paths[k];
-    if params.kind==0u {winner_path=beams[win].live[k];}
+    if PREDICTOR_KIND==0u {winner_path=beams[win].live[k];}
     if winner_path.length>=BEAM_STRIDE {beams[win].stage=3u;return;}
     let offset=win*BEAM_STRIDE;
     write_path(winner_path,offset);
@@ -149,7 +162,7 @@ fn publish(n:u32) {
             let id=spoken[rank].id;
             if id==0xffffffffu {break;}
             var p=beams[win].buckets[b].paths[id];
-            if params.kind==0u {p=beams[win].live[id];}
+            if PREDICTOR_KIND==0u {p=beams[win].live[id];}
             if used+2u+p.length>BEAM_STRIDE {break;}
             tokens[offset+used]=bitcast<u32>(winner_path.score-p.score);
             write_path(p,offset+used+1u);
@@ -181,7 +194,7 @@ fn next_task(n:u32)->vec4u {
     let h=beams[win].live[beams[win].which];
     var node=h.head;
     for(var j=6u;j>0u;j--){
-        let e=beams[win].history[node];
+        let e=history_node(node);
         ctx_beam[j-1u]=e.y&ID_MASK;
         node=e.x;
     }
@@ -228,7 +241,7 @@ fn expand(top:Ranking,n:u32,task:vec4u,contextual:bool) {
     let h=beams[win].live[owner];
     let base=h.score-log(tmp[0]);
     var paths=empty_top();
-    if params.kind!=0u {
+    if PREDICTOR_KIND!=0u {
         var sum=0.;
         for(var j=0u;j<5u;j++) {sum+=exp(clamp(durations[j],-80.,80.));}
         let norm=log(sum);
@@ -266,9 +279,12 @@ fn expand(top:Ranking,n:u32,task:vec4u,contextual:bool) {
             var second=top[j].score;
             if contextual {second=runner[0];}
             let margin=select(0u,word_margin(top[0].score-bonus,second),i==0u);
+            if beams[win].nodes>=NODE_LIMIT {beams[win].stage=3u;return;}
             beams[win].nodes++;
             child.head=beams[win].nodes;
-            beams[win].history[child.head]=vec2u(h.head,timed_token(id,t,margin));
+            let node=vec2u(h.head,timed_token(id,t,margin));
+            if child.head<HISTORY_SPLIT {beams[win].history[child.head]=node;}
+            else {beams[win].history_tail[child.head-HISTORY_SPLIT]=node;}
         }
         if jump==0u&&beams[win].round_id<5u {
             stage_path(5u,child);
@@ -312,7 +328,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         let slot=task.z;
         var y=vec2f(0.);
         var cells=vec2f(0.);
-        if params.kind==1u{
+        if PREDICTOR_KIND==1u{
             hidden[lane]=beams[win].predictors[src].hidden[lane];
             hidden[hi]=beams[win].predictors[src].hidden[hi];
             cells=vec2f(beams[win].predictors[src].cell[lane],beams[win].predictors[src].cell[hi]);
@@ -324,7 +340,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
         }else{
             y=vec2f(beams[win].predictors[src].y[lane],beams[win].predictors[src].y[hi]);
         }
-        if params.kind==1u {
+        if PREDICTOR_KIND==1u {
             beams[win].predictors[slot].hidden[lane]=hidden[lane];
             beams[win].predictors[slot].hidden[hi]=hidden[hi];
             beams[win].predictors[slot].cell[lane]=cells.x;
@@ -349,7 +365,7 @@ fn refine(@builtin(workgroup_id) group:vec3u, @builtin(local_invocation_index) l
             }
             local=insert(local,score,k);
         }
-        if lane<5u&&params.kind!=0u {
+        if lane<5u&&PREDICTOR_KIND!=0u {
             durations[lane]=product(params.duration,lane,5u,128u)+value(params.duration_bias+lane);
         }
         tmp[lane]=sum;

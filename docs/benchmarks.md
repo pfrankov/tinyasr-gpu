@@ -524,7 +524,7 @@ For an independent kernel check, run `uv run scripts/verify-speakers.py`. On a M
 Build with `make cli` or use Cargo directly. The CLI caches missing weights in `.cache/`. These examples keep the warm-up and three measured calls in the same process.
 
 ```sh
-cargo build --locked --release --features cli --bin tinyasr
+cargo build --locked --release --features cli,cuda --bin tinyasr
 ./target/release/tinyasr --lang ru --fetch
 ./target/release/tinyasr --backend metal --lang ru --jsonl tests/fixtures/ru.wav web/example.opus web/example.opus web/example.opus
 ```
@@ -537,6 +537,19 @@ On Windows, use the native executable.
 ```
 
 Choose `cpu` for a CPU run or `amd` to require an AMD Vulkan adapter. Discard the 5.4-second row. Verify each remaining `duration_s` is 3600 and compare `text`, `empty_ranges_s` and `segments`. Use `compute_s` for model time. The CLI starts `elapsed_s` after opening the file, reading the first window and loading the engine. Diagnostic messages go to stderr. Redirect stdout to keep the JSON Lines locally.
+
+### Native Improve
+
+For CUDA, build the Rust CLI with `cargo build --release --locked --features cli,cuda --bin tinyasr`. Install an NVIDIA driver and make CUDA 12 NVRTC and cuBLAS available to the process. The libraries are opened only on an explicit CUDA request. Use `--improve` with any supported backend to run both passes. Keep the same file, language and backend when comparing results.
+
+```powershell
+.\target\release\tinyasr.exe --backend cuda --lang ru --improve --jsonl web/example.opus
+.\target\release\tinyasr.exe --backend cuda --lang en --improve --jsonl web/example-en.opus
+```
+
+For `--improve`, `processing_s` measures the complete recognition call after the source is decoded. It includes reading the local PCM buffer, window selection, features, ranking, both passes and selected checks. `feature_s` and `compute_s` isolate feature extraction and the acoustic model plus decoder. `elapsed_s` includes buffering the source after the first input block and excludes model setup. The [matched RTX 4090 test](demo-native.md#reproduce-the-benchmark) uses already resident PCM for every model. It records a separate warm-up before reporting the median and speed.
+
+For native Rust callers, `quality::Audio::from_samples` borrows 16 kHz mono floats. Load a `quality::FileRecognizer` once per language and call `transcribe` with `quality::Options { improve: true, ..Default::default() }`. Supply newline-separated `terms` for acoustic hints or known `SpeakerTurn` intervals in seconds for quiet cuts near speaker changes. The engine checks the signal before moving a boundary. It accepts optional turns and does not run a diarization model itself. The CLI needs no side files or extra speech weights for review.
 
 ## Specialized native backends
 

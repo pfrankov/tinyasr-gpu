@@ -1,12 +1,9 @@
 //! RNN-T and token-and-duration transducers. All catalogued models
 //! share a 512-wide decoder/joiner. Emission times use UTF-16 in browsers.
-#[cfg(any(target_arch = "wasm32", test))]
 mod beam;
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) use beam::Beam;
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod context;
-#[cfg(all(feature = "gpu", any(target_arch = "wasm32", test)))]
+#[cfg(feature = "gpu")]
 pub(crate) mod tables;
 use crate::tzf::Language;
 use std::collections::BTreeMap;
@@ -15,9 +12,7 @@ use wide::f32x4;
 pub(crate) const D: usize = 512;
 /// One transducer frame per 40 ms. Share the output budget between the
 /// two search implementations, including CPU-only WebAssembly builds.
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) const MAX_FRAMES: usize = crate::weights::MAX_TIME / 2;
-#[cfg(any(target_arch = "wasm32", test))]
 pub(crate) const BEAM_TOKENS: usize = MAX_FRAMES * 6;
 type Row = [f32; D];
 type Tensors = BTreeMap<String, Vec<f32>>;
@@ -227,11 +222,8 @@ impl Conv2 {
 }
 
 pub struct Decoder {
-    #[cfg(any(target_arch = "wasm32", test))]
     hint_locale: &'static str,
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) hints: context::Context,
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) beam: Beam,
     pieces: Vec<String>,
     ids: Vec<usize>,
@@ -261,15 +253,10 @@ pub(crate) struct History(Vec<State>);
 #[derive(Default)]
 pub(crate) struct Decoded {
     pub text: String,
-    // JS and Intl.Segmenter index UTF-16 code units. Native text-only
-    // builds need no timing buffer.
-    #[cfg(any(target_arch = "wasm32", test))]
+    // A single frame and confidence map for both native and JS word spans.
     pub frames: Vec<u16>,
-    #[cfg(any(target_arch = "wasm32", test))]
     pub margins: Vec<u8>,
-    #[cfg(any(target_arch = "wasm32", test))]
     pub rivals: Vec<(f32, Decoded)>,
-    #[cfg(any(target_arch = "wasm32", test))]
     pub substitutions: Vec<u16>,
 }
 
@@ -277,7 +264,6 @@ impl Decoded {
     // One local alternative reuses the chosen frame and raw margin. Keep
     // only letters inside the same word, without copying the whole window.
     // Layout per record: from, to, replacement length, UTF-16 code units.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn offer(&mut self, piece: &str, other: &str) {
         let boundary = piece.starts_with('▁');
         if boundary != other.starts_with('▁') || self.substitutions.len() >= 512 {
@@ -302,7 +288,6 @@ impl Decoded {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     fn add_rival(&mut self, gap: f32, path: Decoded) {
         if !path.text.is_empty()
             && self.text != path.text
@@ -322,7 +307,6 @@ impl Decoded {
                 continue;
             }
             self.text.push(c);
-            #[cfg(any(target_arch = "wasm32", test))]
             {
                 self.frames
                     .extend(std::iter::repeat_n(_frame as u16, c.len_utf16()));
@@ -334,7 +318,6 @@ impl Decoded {
 
     fn finish(mut self) -> Self {
         self.text.truncate(self.text.trim_end().len());
-        #[cfg(any(target_arch = "wasm32", test))]
         {
             self.frames.truncate(self.text.encode_utf16().count());
             self.margins.truncate(self.frames.len());
@@ -346,7 +329,6 @@ impl Decoded {
 impl Decoder {
     pub fn load(mut t: Tensors, pieces: Vec<String>, language: &Language) -> Self {
         let ids = language.ids(&pieces);
-        #[cfg(any(target_arch = "wasm32", test))]
         let hint_locale = match language.code {
             "tr" | "az" | "lt" => language.code,
             _ => "en",
@@ -358,11 +340,8 @@ impl Decoder {
             .map(|v| Box::new(v.as_chunks::<D>().0[language.slot]));
         let logits = Matrix::load(&mut t, "joiner.output_linear").select(&ids);
         Self {
-            #[cfg(any(target_arch = "wasm32", test))]
             hint_locale,
-            #[cfg(any(target_arch = "wasm32", test))]
             hints: context::Context::default(),
-            #[cfg(any(target_arch = "wasm32", test))]
             beam: Beam::Greedy,
             pieces,
             ids,
@@ -379,7 +358,6 @@ impl Decoder {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn configure(&mut self, terms: &str, beam: u32) -> Result<(), &'static str> {
         let beam = Beam::try_from(beam)?;
         self.hints = context::Context::compile(&self.pieces, &self.ids, terms, self.hint_locale)?;
@@ -420,7 +398,6 @@ impl Decoder {
 
     // A spelling hint can influence the decision but cannot increase its
     // acoustic margin. Mark a change of winner as a candidate for review.
-    #[cfg(any(target_arch = "wasm32", test))]
     fn rank_logits(&self, prefix: u32, logits: &mut [f32]) -> (usize, u8, usize) {
         let (raw, margin, runner) = top_two(logits);
         if self.hints.data.is_empty() {
@@ -439,7 +416,6 @@ impl Decoder {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     fn offer(&self, out: &mut Decoded, token: usize, runner: usize, margin: u8) {
         if margin < 32 && runner != 0 && token != 12 {
             let other = self.ids[runner];
@@ -458,7 +434,6 @@ impl Decoder {
         ep: &[f32],
         mut saved: Option<&mut History>,
     ) -> Result<Decoded, &'static str> {
-        #[cfg(any(target_arch = "wasm32", test))]
         if self.beam.refines() {
             return self.refine(ep);
         }
@@ -478,7 +453,6 @@ impl Decoder {
         let mut logits = vec![0.; self.ids.len()];
         let mut joined = [0.; D];
         let (mut t, mut run) = (0, 0);
-        #[cfg(any(target_arch = "wasm32", test))]
         let mut prefix = 0;
         let limit = if self.durations.is_some() { 5 } else { 3 };
         while t < ep.len() / D {
@@ -488,14 +462,10 @@ impl Decoder {
                     .to_array();
             }
             self.logits.apply(&joined, &mut logits);
-            #[cfg(any(target_arch = "wasm32", test))]
             let (index, margin, runner) = self.rank_logits(prefix, &mut logits);
-            #[cfg(any(target_arch = "wasm32", test))]
             if !self.hints.data.is_empty() {
                 prefix = self.hints.step(prefix, index).0;
             }
-            #[cfg(not(any(target_arch = "wasm32", test)))]
-            let (index, margin) = (best(&logits, 0), 0);
             let token = self.ids[index];
             let mut step = if let Some(d) = &self.durations {
                 let mut durations = [0.; 5];
@@ -505,7 +475,6 @@ impl Decoder {
                 usize::from(token == 0)
             };
             if token != 0 {
-                #[cfg(any(target_arch = "wasm32", test))]
                 self.offer(&mut result, token, runner, margin);
                 result.append(token, &self.pieces[token], t, margin);
                 emitted += 1;
@@ -540,7 +509,6 @@ impl Decoder {
 
 // Seven bits fit above a 9-bit frame number in the existing GPU result.
 // Ties have zero margin and retain the first compact token ID.
-#[cfg(any(target_arch = "wasm32", test))]
 fn top_two(values: &[f32]) -> (usize, u8, usize) {
     let (mut index, mut runner, mut high, mut second) = (1, 0, values[1], f32::NEG_INFINITY);
     for (i, &s) in values.iter().enumerate().skip(2) {

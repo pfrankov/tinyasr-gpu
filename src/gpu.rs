@@ -1,7 +1,8 @@
 //! The same WGSL program executes in the browser and on native adapters.
 //! Each encoder batch costs one submission. A complete token search has one readback.
 mod batch;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "cuda", any(target_os = "windows", target_os = "linux")))]
+pub(crate) mod cuda;
 mod search;
 #[cfg(any(target_arch = "wasm32", test))]
 mod speaker;
@@ -205,7 +206,6 @@ type Fault = Arc<Mutex<Option<String>>>;
 pub struct Gpu {
     pub name: String,
     capacity: usize,
-    #[cfg(target_arch = "wasm32")]
     search: Option<search::Search>,
     #[cfg(any(target_arch = "wasm32", test))]
     grouped_voices: Option<bool>,
@@ -495,7 +495,6 @@ impl Program {
         Ok(Gpu {
             name,
             capacity,
-            #[cfg(target_arch = "wasm32")]
             search: None,
             #[cfg(any(target_arch = "wasm32", test))]
             grouped_voices: None,
@@ -525,14 +524,10 @@ impl Gpu {
         };
         // Keep the usual queue width for the first pass. Longer review
         // windows can use fewer lanes within the same binding limit.
-        let capacity = if cfg!(target_arch = "wasm32") {
-            Batch::capacity(
-                &template.window(crate::fbank::Fbank::num_frames(crate::audio::FILE_WINDOW)),
-                program.device.limits().max_storage_buffer_binding_size,
-            )
-        } else {
-            1
-        };
+        let capacity = Batch::capacity(
+            &template.window(crate::fbank::Fbank::num_frames(crate::audio::FILE_WINDOW)),
+            program.device.limits().max_storage_buffer_binding_size,
+        );
         program
             .upload(
                 bytemuck::cast_slice(&model.packed),
@@ -748,14 +743,15 @@ fn encoder_shader() -> String {
 
 // Array sizes in WGSL must be constants. Compile just the selected
 // decoder and keep the first pass independent of the beam program.
-#[cfg(any(target_arch = "wasm32", test))]
-fn search_shader(beam: crate::decoder::Beam) -> String {
+// The checkpoint fixes the predictor for the lifetime of the pipeline.
+// FXC must see that choice before validating workgroup barriers.
+fn search_shader(beam: crate::decoder::Beam, kind: u32) -> String {
     use crate::decoder::{
         Beam, MAX_FRAMES,
         tables::{ID_BITS, token_stride},
     };
     let decoder = format!(
-        "const ID_BITS={ID_BITS}u; const MAX_FRAMES={MAX_FRAMES}u; const GREEDY_STRIDE={}u; const BEAM_STRIDE={}u;\n{}",
+        "const PREDICTOR_KIND={kind}u; const ID_BITS={ID_BITS}u; const MAX_FRAMES={MAX_FRAMES}u; const GREEDY_STRIDE={}u; const BEAM_STRIDE={}u;\n{}",
         token_stride(MAX_FRAMES, false),
         token_stride(MAX_FRAMES, true),
         include_str!("decoder.wgsl")
@@ -785,13 +781,19 @@ mod tests {
     #[test]
     fn all_compute_entry_points_translate_to_vulkan_and_direct3d() {
         translate(&super::encoder_shader(), &KERNELS, None);
-        translate(&search_shader(Beam::Greedy), &["prepare", "search"], None);
-        for beam in [Beam::Four, Beam::Five] {
+        for kind in 0..=2 {
             translate(
-                &search_shader(beam),
-                &["prepare", "search", "refine"],
-                Some(beam),
+                &search_shader(Beam::Greedy, kind),
+                &["prepare", "search"],
+                None,
             );
+            for beam in [Beam::Four, Beam::Five] {
+                translate(
+                    &search_shader(beam, kind),
+                    &["prepare", "search", "refine"],
+                    Some(beam),
+                );
+            }
         }
         translate(include_str!("speaker.wgsl"), &super::speaker::KERNELS, None);
     }

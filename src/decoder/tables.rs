@@ -35,6 +35,14 @@ pub(crate) struct Tables {
 }
 
 impl Tables {
+    pub(crate) fn vocab(&self) -> Result<usize, String> {
+        let size = self.offsets[0] as usize;
+        if !(1..=1 << ID_BITS).contains(&size) {
+            return Err("GPU search vocabulary exceeds the token layout".into());
+        }
+        Ok(size)
+    }
+
     fn vector(&mut self, values: &[f32]) -> u32 {
         let start = self.data.len();
         self.data.extend_from_slice(bytemuck::cast_slice(values));
@@ -191,6 +199,16 @@ impl Decoder {
 mod tests {
     use super::*;
     use crate::decoder::{Lstm, Matrix, tests::model};
+
+    #[test]
+    fn reject_a_vocabulary_that_can_overwrite_frame_bits() {
+        let mut t = Tables::default();
+        assert!(t.vocab().is_err());
+        t.offsets[0] = 1 << ID_BITS;
+        assert_eq!(t.vocab(), Ok(1 << ID_BITS));
+        t.offsets[0] += 1;
+        assert!(t.vocab().is_err());
+    }
 
     #[test]
     fn tables_keep_selected_embedding_ids_and_dot_product_order() {

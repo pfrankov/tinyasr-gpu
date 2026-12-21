@@ -5,7 +5,7 @@ use crate::{
     decoder::{
         Beam, Decoded, Decoder, MAX_FRAMES,
         context::MAX_TABLE,
-        tables::{ID_BITS, beam_bytes, token_stride},
+        tables::{beam_bytes, token_stride},
     },
     fbank,
 };
@@ -46,10 +46,7 @@ impl Search {
         let queue = &gpu.queue;
         let beam = decoder.beam;
         let tables = decoder.tables();
-        let vocab = tables.offsets[0] as usize;
-        if vocab > 1 << ID_BITS {
-            return Err("GPU search vocabulary exceeds the token layout".into());
-        }
+        let vocab = tables.vocab()?;
         let kind = tables.offsets[15];
         let params = make_buffer(
             device,
@@ -97,7 +94,7 @@ impl Search {
         );
         let shader = device.create_shader_module(w::ShaderModuleDescriptor {
             label: Some("TinyASR token search"),
-            source: w::ShaderSource::Wgsl(super::search_shader(beam).into()),
+            source: w::ShaderSource::Wgsl(super::search_shader(beam, kind).into()),
         });
         let pipeline_for = |name| {
             device.create_compute_pipeline(&w::ComputePipelineDescriptor {
@@ -198,6 +195,7 @@ impl Search {
         // deadlines. The CPU reads only the final token batch.
         let limit = if self.beam.refines() { 8 } else { blocks };
         for first in (0..blocks).step_by(limit) {
+            #[cfg(target_arch = "wasm32")]
             if self.beam.refines() {
                 super::ready(&gpu.queue).await?;
             }
@@ -263,6 +261,7 @@ impl Gpu {
         let search = Search::new(self, decoder, width, state_bytes);
         check(scopes).await?;
         let search = search?;
+        #[cfg(target_arch = "wasm32")]
         super::ready(&self.queue).await?;
         if let Some(e) = self.fault.lock().unwrap().clone() {
             return Err(e);

@@ -4,16 +4,12 @@ use wide::f32x4;
 
 pub const RATE: usize = 16_000;
 pub const MIN_SAMPLES: usize = 2_560;
-/// The native recognizer keeps its own 16 s clock.
+/// Maximum input of the single-window API.
 pub const WINDOW: usize = 16 * RATE;
 pub(crate) const FILE_WINDOW: usize = 20 * RATE;
 const JOINED_DRAFT: usize = 14 * RATE;
 pub(crate) const REVIEW_WINDOW: usize = 24 * RATE;
-pub(crate) const MAX_WINDOW: usize = if cfg!(any(target_arch = "wasm32", test)) {
-    REVIEW_WINDOW
-} else {
-    WINDOW
-};
+pub(crate) const MAX_WINDOW: usize = REVIEW_WINDOW;
 const BLOCK: usize = RATE / 50;
 
 // Combine four masks before branching. The tail can end on any sample.
@@ -54,8 +50,16 @@ pub fn cut(pcm: &[f32], remaining: usize) -> Result<usize, &'static str> {
 
 /// Only the recognizer's private copy of a finished window is eligible.
 /// Below -36 dBFS RMS, aim for -24 dBFS while leaving room for transients.
-#[cfg(any(target_arch = "wasm32", test))]
+#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) fn lift_quiet_speech(pcm: &mut [f32]) {
+    if let Some(gain) = quiet_gain(pcm) {
+        for sample in pcm {
+            *sample *= gain;
+        }
+    }
+}
+
+pub(crate) fn quiet_gain(pcm: &[f32]) -> Option<f32> {
     const QUIET_POWER: f32 = 0.000_251_188_64; // 10^(-36/10)
     const TARGET: f32 = 0.063_095_73; // 10^(-24/20)
     let (blocks, tail) = pcm.as_chunks::<BLOCK>();
@@ -63,21 +67,17 @@ pub(crate) fn lift_quiet_speech(pcm: &mut [f32]) {
     let power =
         (energy.iter().sum::<f32>() + tail.iter().map(|s| s * s).sum::<f32>()) / pcm.len() as f32;
     if !(0. < power && power < QUIET_POWER) {
-        return;
+        return None;
     }
     // Avoid lifting steady background noise. At least 10% of the 20 ms
     // blocks must have an RMS below one fifth of the window RMS.
     let floor = power * BLOCK as f32 / 25.;
     if energy.iter().filter(|&&e| e < floor).count() * 10 < blocks.len() {
-        return;
+        return None;
     }
     let peak = pcm.iter().fold(0_f32, |v, s| v.max(s.abs()));
     let gain = (TARGET / power.sqrt()).min(0.95 / peak).min(25.);
-    if gain > 1. {
-        for sample in pcm {
-            *sample *= gain;
-        }
-    }
+    (gain > 1.).then_some(gain)
 }
 
 #[derive(Clone, Copy)]
@@ -106,7 +106,6 @@ impl Boundary {
         }
     }
 
-    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn file(self) -> Self {
         Self {
             limit: FILE_WINDOW,

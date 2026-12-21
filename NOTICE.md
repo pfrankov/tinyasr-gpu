@@ -20,6 +20,14 @@ word timing in the browser uses the upstream [emission timing convention](https:
 with a 40 ms frame and a 320 ms lag adjustment. Word boundaries and offsets
 are computed separately for each language using Intl.Segmenter.
 
+The native CUDA kernels and ordered ranking code adapt the GPL-3.0-or-later
+[TinyASR port by Pavel Frankov](https://github.com/pfrankov/whisper-server/tree/ffa9527300e7c4c618888e1d6a0b21cc381e222e/ThirdParty/TinyASRGPU).
+The native review now uses the same two window limits, token layout, pruning and
+bounded boundary checks as this project's browser implementation. Native word
+boundaries and case mappings use [ICU4X](https://github.com/unicode-org/icu4x)
+and the [Unicode License](https://www.unicode.org/license.txt). The native
+ranker reads the five frequency tables described below from the compiled binary.
+
 The Russian path also follows the supplied `tinyasr-cuda-ru-0.3.1.zip`
 (SHA-256 `07f6d704fa73daf5e24807a56fb923555547399322f238da5cd794d0d91385ef`).
 The specialized accelerators, tests and prior benchmarks are in `native/`.

@@ -26,6 +26,29 @@ try {
     assert.equal(row.text,expected);
     assert.deepEqual(row.empty_ranges_s,[]);
   }
+  const review = await run(binary,['--backend','cpu','--improve','--jsonl',sample,sample]);
+  const enhanced = review.stdout.trim().split('\n').map(s=>JSON.parse(s));
+  assert.equal(enhanced.length,2);
+  for(const row of enhanced){
+    assert.equal(row.text,expected);
+    assert.equal(row.segments,1);
+    assert.equal(row.review_windows,1);
+    assert.equal(row.boundary_checks,0);
+    assert.ok(row.feature_s>0 && row.compute_s>0);
+    assert.ok(row.processing_s>=row.compute_s+row.feature_s && row.elapsed_s>=row.processing_s);
+    assert.deepEqual(row.empty_ranges_s,[]);
+  }
+  // Native shader compilation errors can occur after the adapter is ready.
+  // Test explicit devices on the host that has them. No device substitution.
+  for (const backend of process.argv.slice(3)) {
+    assert.ok(['metal','vulkan','dx12','cuda'].includes(backend));
+    const actual = await run(binary,['--backend',backend,'--improve','--jsonl',sample]);
+    const row = JSON.parse(actual.stdout);
+    assert.equal(row.backend.split(' · ')[0].toLowerCase(),backend);
+    assert.equal(row.text,expected);
+    assert.equal(row.review_windows,1);
+    console.log(row.backend,'native review passed');
+  }
   const automatic = await run(binary,['--backend','auto',sample]);
   assert.equal(automatic.stdout.trim(),expected);
   await assert.rejects(run(binary,['--lang','de','--model','.cache/en-ru-uk.tzf',sample]),/SHA-256/);
@@ -51,8 +74,12 @@ try {
   assert.equal(record.segments,1);
   assert.ok(record.compute_s>0 && record.compute_s<=record.elapsed_s);
   assert.deepEqual(record.empty_ranges_s,[[0,5.4]]);
+  const reviewedSilence = JSON.parse((await run(binary,['--backend','cpu','--improve','--jsonl',quiet])).stdout);
+  assert.equal(reviewedSilence.text,'');
+  assert.deepEqual(reviewedSilence.empty_ranges_s,[[0,5.4]]);
+  await assert.rejects(run(binary,['--backend','cpu','--improve',truncated]), /end of file/i);
   await assert.rejects(run(binary,['--backend','missing',sample]));
-  console.log('Native CPU, auto, model checksum, truncation, silence and batch order passed.');
+  console.log('Native CPU, auto, model checksum, truncation, silence, Improve and batch order passed.');
 } finally {
   await rm(temp,{recursive:true,force:true});
 }

@@ -39,7 +39,7 @@ Measurements from December 16–17, 2026 and the separately identified reference
 
 ## One-hour demo WER
 
-These scores follow the live text in Instant Voice to Text. The [separate comparison on an RTX 4090](demo-native.md) scores each native implementation's own output. The CUDA build of TinyASR uses beam 4 and 16-second windows. The browser's **Improve** uses beam 5, longer windows and boundary checks.
+These scores follow the live text in Instant Voice to Text. The [separate comparison on an RTX 4090](demo-native.md) scores each native implementation's own output. Native TinyASR and the browser now use 20-second drafts, up to 24 seconds on review, beam 5 and selective checks. The normalized words match on both hours. [Before and after, including regressions](demo-native.md#what-changed-in-tinyasr).
 
 December 21, 2026 · Chrome 159.0.8154.110 · WebGPU · [Compare all 218 recordings](file-windows.md) · [Reproduce](benchmarks.md#measure-the-improve-button)
 

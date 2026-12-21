@@ -105,6 +105,14 @@ impl Context {
             }
             (words, fold(lines))
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        let (pieces, lines) = {
+            let casing = crate::quality::words::Casing::new(_locale);
+            (
+                pieces.iter().map(|s| casing.key(s)).collect::<Vec<_>>(),
+                casing.key(lines),
+            )
+        };
         let mut nodes = vec![Node::default(), Node::default()];
         let mut tokens: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         let mut shapes = Vec::with_capacity(ids.len());

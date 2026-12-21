@@ -5,14 +5,22 @@ use std::{
     process::ExitCode,
     time::Instant,
 };
-use tinyasr_gpu::{Recognizer, audio::RATE, media::Recording, model_name, native};
+use tinyasr_gpu::{
+    Recognizer,
+    audio::RATE,
+    media::Recording,
+    model_name, native,
+    quality::{Audio, FileRecognizer, Options},
+};
 
 const HELP: &str =
-    "tinyasr [--lang CODE] [--backend auto|cpu|metal|vulkan|amd|dx12] [--model FILE] [--jsonl] AUDIO...
+    "tinyasr [--lang CODE] [--backend auto|cpu|metal|vulkan|amd|dx12|cuda] [--model FILE] [--improve] [--jsonl] AUDIO...
 tinyasr --lang CODE --fetch
 tinyasr --list-languages
 Reads WAV, FLAC, MP3, Ogg Opus and M4A (AAC/ALAC). Default language: ru.
 Downloads missing models to .cache/ on first use. --model reads a local file only.
+Use --improve to review the entire recording with beam 5 and local boundary checks.
+Use --backend cuda on a Windows or Linux build with the cuda feature.
 Use --backend amd to require an AMD Vulkan adapter. Only auto may switch to CPU.";
 
 async fn run() -> Result<(), String> {
@@ -22,6 +30,7 @@ async fn run() -> Result<(), String> {
     let mut files = Vec::new();
     let mut jsonl = false;
     let mut fetch = false;
+    let mut improve = false;
     let mut args = env::args_os().skip(1);
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -41,6 +50,7 @@ async fn run() -> Result<(), String> {
                 model = Some(PathBuf::from(args.next().ok_or("Expected model path")?))
             }
             Some("--jsonl") => jsonl = true,
+            Some("--improve") => improve = true,
             Some("--fetch") => fetch = true,
             Some("--list-languages") => {
                 for (name, codes) in native::packages() {
@@ -73,10 +83,14 @@ async fn run() -> Result<(), String> {
     if files.is_empty()
         || !matches!(
             backend.as_str(),
-            "auto" | "cpu" | "metal" | "amd" | "vulkan" | "dx12"
+            "auto" | "cpu" | "metal" | "amd" | "vulkan" | "dx12" | "cuda"
         )
     {
         return Err(HELP.into());
+    }
+    enum Engine {
+        Window(Box<Recognizer>),
+        File(Box<FileRecognizer>),
     }
     let mut engine = None;
     let mut reported = false;
@@ -94,15 +108,54 @@ async fn run() -> Result<(), String> {
             } else {
                 native::prepare(&language, cache)?.1
             };
-            let asr = Recognizer::load(&bytes, &language, &backend).await?;
-            eprintln!("{}", asr.backend());
-            engine = Some(asr);
+            engine = Some(if improve {
+                let asr = FileRecognizer::load(&bytes, &language, &backend).await?;
+                eprintln!("{}", asr.backend());
+                Engine::File(Box::new(asr))
+            } else {
+                let asr = Recognizer::load(&bytes, &language, &backend).await?;
+                eprintln!("{}", asr.backend());
+                Engine::Window(Box::new(asr))
+            });
         }
-        let asr = engine.as_mut().unwrap();
-        recognize(asr, &file, stream, first, jsonl)
-            .await
-            .map_err(problem)?;
-        if let Some(reason) = asr.fallback().filter(|_| !reported) {
+        let reason = match engine.as_mut().unwrap() {
+            Engine::Window(asr) => {
+                recognize(asr, &file, stream, first, jsonl)
+                    .await
+                    .map_err(problem)?;
+                asr.fallback()
+            }
+            Engine::File(asr) => {
+                let start = Instant::now();
+                let pcm = Audio::from_recording(&first, stream).map_err(problem)?;
+                let processing = Instant::now();
+                let result = asr
+                    .transcribe(
+                        &pcm,
+                        Options {
+                            improve: true,
+                            ..Default::default()
+                        },
+                    )
+                    .await
+                    .map_err(problem)?;
+                let processing_s = processing.elapsed().as_secs_f64();
+                if jsonl {
+                    let record = serde_json::json!({
+                        "file":file.file_name().unwrap_or_default().to_string_lossy(),
+                        "duration_s":pcm.duration(),"processing_s":processing_s,"text":result.text,"backend":asr.backend(),
+                        "empty_ranges_s":result.empty_ranges_s,"segments":result.segments,
+                        "review_windows":result.review_windows,"boundary_checks":result.boundary_checks,
+                        "compute_s":result.compute_time.as_secs_f64(),"feature_s":result.feature_time.as_secs_f64(),"elapsed_s":start.elapsed().as_secs_f64(),
+                    });
+                    println!("{record}");
+                } else {
+                    println!("{}", result.text)
+                }
+                asr.fallback()
+            }
+        };
+        if let Some(reason) = reason.filter(|_| !reported) {
             eprintln!("Using CPU: {reason}");
             reported = true;
         }

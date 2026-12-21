@@ -22,7 +22,7 @@ model: cli
 	./target/release/tinyasr --lang $(LANGUAGE) --fetch
 
 cli:
-	cargo build --locked --release --features cli --bin tinyasr
+	cargo build --locked --release --features cli,cuda --bin tinyasr
 
 cpu:
 	cargo build --locked --release --no-default-features --features cli --bin tinyasr --target-dir target/cpu
@@ -39,12 +39,12 @@ linux windows: export PATH := $(CURDIR)/target/cross/bin:$(CURDIR)/target/cross/
 linux windows: target/cross/.ready
 
 linux:
-	cargo zigbuild --locked --release --features cli --bin tinyasr --target x86_64-unknown-linux-gnu.2.31
+	cargo zigbuild --locked --release --features cli,cuda --bin tinyasr --target x86_64-unknown-linux-gnu.2.31
 
 # Ask Zig's COFF linker to derive the PE timestamp from the build content.
 windows: export RUSTFLAGS += -C link-arg=-Wl,/Brepro
 windows:
-	cargo zigbuild --locked --release --features cli --bin tinyasr --target x86_64-pc-windows-gnu
+	cargo zigbuild --locked --release --features cli,cuda --bin tinyasr --target x86_64-pc-windows-gnu
 
 # On Linux and Windows the portable binary includes the Vulkan backend.
 amd: cli

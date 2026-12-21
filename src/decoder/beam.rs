@@ -193,6 +193,7 @@ impl Decoder {
         Ok(result)
     }
 
+    #[cfg(any(target_arch = "wasm32", test))]
     pub(crate) fn alternatives(&mut self, ep: &[f32]) -> Result<Vec<(Decoded, f32)>, &'static str> {
         let mut paths = self.beam_paths::<4>(ep, true)?;
         paths.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
