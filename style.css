@@ -930,6 +930,10 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #wer .wer-short { display:inline; }
 }
 #wer[aria-busy] { visibility:hidden; }
+#wer svg { width:14px; height:14px; }
+#wer[aria-expanded=true] svg { transform:rotate(180deg); }
+#wer:enabled:hover,#wer[aria-expanded=true] { background:var(--soft); }
+#wer:disabled svg { display:none; }
 #wer strong { font-weight:625; color:var(--ink); }
 #wer:not([hidden]) + #improve { margin-left:0; }
 #improve { flex:none; margin-left:auto; color:var(--accent); background:var(--tint); }
@@ -939,10 +943,10 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #improve:not([data-mode=improve]) svg { display:none; }
 #improve[data-mode=undo] { background:none; }
 #improve[data-mode=undo]:hover { color:var(--accent); background:var(--soft); }
-/* The sample's native results are a footnote below the scrollable reader. */
+/* The sample's native results are disclosed by the reader’s WER button. */
 #modelComparison {
   flex:none;
-  padding:9px 0 max(11px,env(safe-area-inset-bottom));
+  padding:9px 0;
   margin:0;
   border-top:1px solid var(--line);
   color:var(--muted);
@@ -1012,7 +1016,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
     column-gap:14px;
   }
   .document :is(.tools,#quality) { grid-column:1/-1; }
-  #modelComparison { grid-area:3/2; align-self:end; border-top:0; }
+  #modelComparison { grid-area:3/2; align-self:start; border-top:0; }
   .reading { grid-area:3/1; min-width:0; }
 }
 @media (max-height:355px) {
@@ -1109,7 +1113,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #quality { padding:3px 0; background:none; min-height:41px; gap:3px; }
   #quality button { font-size:.82rem; padding-inline:7px; min-height:37px; gap:5px; }
   #quality #reviewWords { margin-left:0; }
-  #quality #wer { padding-inline:4px; font-size:.755rem; }
+  #quality #wer { padding-inline:2px; font-size:.755rem; gap:.27em; }
   #reviewWords:not([hidden]) ~ #wer #werBefore { display:none; }
   #wer:not([hidden]) + #improve[data-mode=undo] span:first-of-type { display:none; }
   #wer:not([hidden]) + #improve[data-mode=undo] .undo-short { display:inline; }

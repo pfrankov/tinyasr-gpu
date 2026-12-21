@@ -363,20 +363,17 @@
             <span data-text="review"></span><b id="reviewCount"></b>
           </button>
           <span id="reviewHint"></span>
-          <output id="wer" hidden>
+          <button id="wer" type="button" hidden disabled aria-expanded="false" aria-controls="modelComparison" data-title="compareModels">
             <span class="wer-label" data-text="browserWer"></span><span class="wer-short">WER</span>
-            <span id="werBefore" hidden></span><strong id="werValue"></strong>
-          </output>
+            <span id="werBefore" hidden></span><strong id="werValue" aria-live="polite"></strong>
+            <span class="sr" data-text="compareModels"></span>
+            <svg aria-hidden="true"><use href="#icon-down"/></svg>
+          </button>
           <button id="improve" data-title="improveHint">
             <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 4c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM19 2v6m-3-3h6"/></svg>
             <span data-text="improve"></span>
             <span class="undo-short" data-text="undoShort" aria-hidden="true"></span>
           </button>
-        </div>
-        <div class="reading">
-          <div id="waiting" data-text="waiting"></div>
-          <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
-          <article id="text" tabindex="0" data-label="readHint"></article>
         </div>
         <figure id="modelComparison" hidden>
           <figcaption id="comparisonTitle">
@@ -395,6 +392,11 @@
             <tbody id="modelScores"></tbody>
           </table>
         </figure>
+        <div class="reading">
+          <div id="waiting" data-text="waiting"></div>
+          <button id="follow" hidden><svg aria-hidden="true"><use href="#icon-follow"/></svg><span data-text="follow"></span></button>
+          <article id="text" tabindex="0" data-label="readHint"></article>
+        </div>
       </div>
     </section>
   </main>
