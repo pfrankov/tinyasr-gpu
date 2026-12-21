@@ -23,7 +23,7 @@ const models={
   parakeet:'Parakeet TDT v3',
   'whisper-turbo':'Whisper v3 Turbo'
 };
-function showComparison(example,count) {
+function populateComparison(example,count) {
   const scores=Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms);
   const rows=scores.map(([id,{edits,ms}])=>{
     const row=document.createElement('tr');
@@ -38,11 +38,15 @@ function showComparison(example,count) {
     return row;
   });
   $('modelScores').replaceChildren(...rows);
-  $('modelComparison').hidden=false;
 }
 
 export function demoScore() {
-  const output=$('wer');
+  const output=$('wer'),panel=$('modelComparison');
+  function expand(open) {
+    panel.hidden=!open;
+    output.setAttribute('aria-expanded',String(open));
+  }
+  output.onclick=()=>expand(panel.hidden);
   let controller,assets,job;
   function cancel() {
     job?.worker?.terminate();
@@ -52,7 +56,8 @@ export function demoScore() {
     cancel();
     controller?.abort();
     controller=assets=undefined;
-    $('modelComparison').hidden=true;
+    expand(false);
+    output.disabled=true;
     $('modelScores').replaceChildren();
     output.hidden=true;
     output.removeAttribute('aria-busy');
@@ -79,7 +84,10 @@ export function demoScore() {
     const ready=await assets;
     if (job!==request) return;
     if (!ready) return display(null);
-    if ($('modelComparison').hidden) showComparison(ready.example,ready.reference.words.length);
+    if (output.disabled) {
+      populateComparison(ready.example,ready.reference.words.length);
+      output.disabled=false;
+    }
     const url=URL.createObjectURL(new Blob([ready.code],{type:'text/javascript'}));
     function done(result) {
       request.worker?.terminate();

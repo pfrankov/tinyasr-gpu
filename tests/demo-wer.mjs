@@ -127,12 +127,20 @@ try {
       }
       const rate=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2}).format(edits/words);
       assert.equal(await el('werValue').textContent(),rate);
-      await comparison();
       assert.equal(await el('werBefore').evaluate(e=>e.hidden),previous===undefined);
       if (previous) assert.equal(await el('werBefore').textContent(),previous+' →');
-      assert.ok(await el('wer').evaluate(node=>node.tabIndex<0 &&
-        !node.matches('button,a,[role=button],[aria-haspopup],[title]')));
-      await el('wer').click();
+      assert.equal(await el('wer').getAttribute('aria-controls'),'modelComparison');
+      if (stage==='initial' || stage==='after upload') {
+        assert.equal(await el('wer').getAttribute('aria-expanded'),'false');
+        assert.ok(await el('modelComparison').isHidden());
+        await el('wer').click();
+        assert.ok(await el('modelComparison').isVisible());
+        await el('wer').press('Space');
+        assert.ok(await el('modelComparison').isHidden());
+        await el('wer').press('Enter');
+      }
+      assert.equal(await el('wer').getAttribute('aria-expanded'),'true');
+      await comparison();
       assert.equal(await page.locator('#werDialog,dialog[open]').count(),0);
       console.log(language,stage,edits,words,rate,await el('modelTime').textContent());
       return rate;
@@ -156,7 +164,7 @@ try {
         const reader=document.getElementById('text').getBoundingClientRect();
         const tone=getComputedStyle(section).color;
         return bounds.width>0 && bounds.left>=0 && bounds.right<=innerWidth+1 &&
-          bounds.bottom<=innerHeight+1 && (bounds.top>=reader.bottom-1 || bounds.left>=reader.right-1) &&
+          bounds.bottom<=innerHeight+1 && (bounds.bottom<=reader.top+1 || bounds.left>=reader.right-1) &&
           reader.height>30 && reader.bottom<=innerHeight+1 &&
           [...section.querySelectorAll('tbody th,td')].every(node=>{
             const r=node.getBoundingClientRect();
@@ -276,6 +284,7 @@ try {
       await waitForResult(page);
       await el('wer').waitFor();
       assert.equal(await el('werValue').textContent(),'—');
+      assert.ok(await el('wer').isDisabled());
       assert.ok(await el('modelComparison').isHidden());
       assert.deepEqual(await page.locator('#text p bdi').allTextContents(),baseline);
       assert.deepEqual(await stored(),saved);

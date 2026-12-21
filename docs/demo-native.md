@@ -4,7 +4,7 @@
 
 We ran each native CUDA engine on both one-hour recordings on December 21, 2026 (UTC). **Time** is the median of three runs after one full warm-up. **Speed** is how many seconds of audio the engine processed per second. **Relative time** divides that model's elapsed time by TinyASR's on the same recording. A lower word error rate (WER) means fewer errors.
 
-The demo shows these fixed results alongside your transcript. The player measures the active model time on your own device. The browser's WER follows the displayed text as you run **Improve** or correct a word. The native benchmark stays unchanged. The page downloads no weights or transcripts for the competing models.
+Click **WER** in either demo to show or hide the native results above the transcript. The player measures the active model time on your own device. The browser's WER follows the displayed text as you run **Improve** or correct a word. The native benchmark stays unchanged. The page downloads no weights or transcripts for the competing models.
 
 ## Russian · Обыкновенная история
 
