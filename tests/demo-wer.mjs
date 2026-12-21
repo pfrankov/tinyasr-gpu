@@ -154,12 +154,15 @@ try {
       const comparisonFits=await el('modelComparison').evaluate(section=>{
         const bounds=section.getBoundingClientRect();
         const reader=document.getElementById('text').getBoundingClientRect();
+        const tone=getComputedStyle(section).color;
         return bounds.width>0 && bounds.left>=0 && bounds.right<=innerWidth+1 &&
-          bounds.bottom<=innerHeight+1 && (bounds.bottom<=reader.top+1 || bounds.left>=reader.right-1) &&
+          bounds.bottom<=innerHeight+1 && (bounds.top>=reader.bottom-1 || bounds.left>=reader.right-1) &&
           reader.height>30 && reader.bottom<=innerHeight+1 &&
           [...section.querySelectorAll('tbody th,td')].every(node=>{
             const r=node.getBoundingClientRect();
-            return r.width>0 && r.height>0 && r.left>=bounds.left-1 && r.right<=bounds.right+1 &&
+            const style=getComputedStyle(node);
+            return style.color===tone && Number(style.fontWeight)<=500 && parseFloat(style.fontSize)<=13 &&
+              r.width>0 && r.height>0 && r.left>=bounds.left-1 && r.right<=bounds.right+1 &&
               r.top>=bounds.top-1 && r.bottom<=bounds.bottom+1 && node.scrollWidth<=node.clientWidth+1;
           });
       });

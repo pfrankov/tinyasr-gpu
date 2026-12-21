@@ -124,7 +124,6 @@ export const strings = {
   correct: pick('Correct','Исправить'),
   browserWer: pick('Browser WER', 'WER в браузере'),
   nativeTest: pick('Native benchmark', 'Нативный тест'),
-  testAudio: pick('Same audio · 1 hour', 'Та же запись · 1 час'),
   testModel: pick('Model', 'Модель'),
   testTime: pick('Time', 'Время'),
   testSpeed: pick('Speed', 'Скорость'),
