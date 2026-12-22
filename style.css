@@ -728,7 +728,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
     --play:50px;
     --digits:clamp(3rem,13.6vw,4.5rem);
     grid-template-columns:minmax(0,1fr) 46px 30px 30px 46px minmax(0,1fr);
-    grid-template-rows:calc(var(--digits) + 43px) 40px var(--play);
+    grid-template-rows:minmax(calc(var(--digits) + 43px),auto) 40px var(--play);
     grid-template-areas:"title title title result result result" "track track track track track track" ". back play play forward rate";
     row-gap:12px;
     padding:16px var(--inset) 14px;
@@ -995,8 +995,9 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #modelScores th span { line-height:1.06; }
   #result:has(#modelComparison:not([hidden])) #timeline {
     --digits:2.55rem;
-    grid-template-rows:80px 28px 43px;
-    row-gap:2px;
+    /* A two-line title and a wrapped CPU label must clear the waveform. */
+    grid-template-rows:minmax(80px,auto) 32px 43px;
+    row-gap:3px;
     padding-block:5px;
   }
 }
@@ -1026,10 +1027,17 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   .reading { grid-area:3/1; min-width:0; }
 }
 @media (max-height:385px) {
-  #result:has(#modelComparison:not([hidden])) #timeline {
-    padding-block:4px;
-    grid-template-rows:48px 31px;
-    row-gap:0;
+  #result:has(#modelComparison:not([hidden])) {
+    #timeline {
+      padding-block:3px;
+      grid-template-rows:minmax(48px,auto) 28px;
+      row-gap:0;
+    }
+    .state { line-height:1.16; margin-top:0; }
+    .rail { height:26px; }
+    .document { margin-top:4px; }
+    .tools { padding-bottom:2px; }
+    .find { padding-block:0; }
   }
   #modelComparison { padding-block:1px; font-size:.72rem; line-height:1.07; }
   #modelComparison thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
