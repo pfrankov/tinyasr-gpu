@@ -7,9 +7,9 @@ MLX 0.32.5 and Core ML Tools 9.0. Other chips and OS releases need a local check
 
 ## Offline profiles
 
-See [fast and full-rate](performance.md) for the M4 Pro runs, WER, cache,
+See [fast and full-rate](performance.md) for the Apple model cache,
 pipeline and profile-specific commands. The rest of this page describes
-`--profile standard`, the default. Its reference runs are from 0.2.0.
+`--profile standard`, the default.
 
 ## Choosing the device
 
@@ -74,18 +74,9 @@ Each long-form row has one initial pass and three timed passes over 9.068 h
 of prepared audio. No audio duration is added for padding. Each pass reads
 193 recordings, covers 2,600 clips and writes one ordered JSONL record per
 recording. Each FLEURS split has one initial and one measured pass.
-See the [shared protocol](benchmark.md) for precise timing boundaries.
-
-| Mode | Timed passes in seconds | Total | Audio hours/hour | MLX peak |
-|---|---|---:|---:|---:|
-| Metal [WAV](../benchmarks/metal/wav.json) | 17.367, 16.263, 16.641 | 50.271 s | 1,948 | 1,250 MiB |
-| Metal [resident PCM](../benchmarks/metal/resident.json) | 21.218, 19.038, 18.099 | 58.355 s | 1,678 | 2,248 MiB |
-| Metal + ANE [WAV](../benchmarks/metal-ane/wav.json) | 15.533, 15.398, 14.985 | 45.916 s | 2,133 | 1,224 MiB |
-| Metal + ANE [resident PCM](../benchmarks/metal-ane/resident.json) | 18.235, 18.092, 19.424 | 55.751 s | 1,757 | 2,390 MiB |
-
-Preloading PCM did not improve either three-pass result on this Mac.
-All four modes completed every clip. Within each device, file and resident
-output hashes matched. The individual runs show how much speeds varied.
+Read `summary.json` in the chosen output directory to inspect each pass and
+the aggregate rate. Compare the transcript digest with the matching device and
+profile before interpreting speed.
 
 The peak is the highest MLX allocator reading in a timed run. Core ML,
 Python, audio buffers and other processes may use additional unified memory.

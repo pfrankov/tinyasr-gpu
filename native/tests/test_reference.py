@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from reproduce import CASES, check_transcript, options, reference
+from reproduce import CASES, check_transcript, options, reference, score_digest
 from tinyasr_cuda.benchmark import compare_initial
 from tinyasr_cuda.download import digest
 
@@ -38,7 +38,7 @@ class ReferenceChecks(unittest.TestCase):
             for case in CASES:
                 with self.subTest(case=case, device=device):
                     ref = reference(device, case)
-                    self.assertEqual(ref.get("device", "cuda"), device)
+                    self.assertEqual(ref["device"], device)
                     flags = options(device, case)
                     self.assertEqual(flags[flags.index("--device") + 1], device)
                     self.assertEqual("--preload-pcm" in flags, case == "resident")
@@ -49,6 +49,21 @@ class ReferenceChecks(unittest.TestCase):
                         self.assertTrue(ref["identical_measured_outputs"])
                     if device == "metal-ane":
                         self.assertGreater(ref["coreml"]["ne_preferred_convolutions"], 0)
+
+    def test_control_records_pin_scores_without_publishing_run_metrics(self):
+        for device, profile in (("cuda", "standard"), ("metal", "standard"),
+                                ("metal-ane", "standard"), ("metal-ane", "fast"),
+                                ("metal-ane", "full-rate")):
+            for case in CASES:
+                ref = reference(device, case, profile)
+                self.assertEqual((ref["device"], ref["profile"]), (device, profile))
+                self.assertRegex(ref["score_sha256"], r"^[a-f0-9]{64}$")
+                self.assertFalse({"tool", "quality", "machine_reference_disagreement"} & ref.keys())
+                for row in [ref["initial"], *ref["measured"]]:
+                    self.assertFalse({"sec", "x", "started"} & row.keys())
+                    self.assertRegex(row["sha256"], r"^[a-f0-9]{64}$")
+        self.assertEqual(score_digest({"a": 0, "b": 1}), score_digest({"b": 1, "a": 0}))
+        self.assertNotEqual(score_digest({"a": 0}), score_digest({"a": 1}))
 
     def test_strict_warmup_comparability(self):
         a = {"cycles": 1, "sha256": "one"}

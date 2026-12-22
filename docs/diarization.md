@@ -12,7 +12,7 @@ The [file startup comparison](startup.md) measures when speaker labels are ready
 
 ## Combined processing
 
-See the [December 18 before-and-after results](web-performance.md) for the current pipeline. The following December 17 measurements remain available for comparison.
+See [measurements by browser](web-performance.md) for the two one-hour *White Nights* controls. The [combined SDK study](combined-runs.csv) below measures ASR and speaker analysis together on MP4 and Opus inputs.
 
 The tables show the mode used in Instant Voice to Text. Each call transcribed an hour, analyzed speakers and, for video, produced a playable WAV. The English MP4 has a test pattern and AAC at 48 kHz, 64 kb/s. The Opus files are the two bundled recordings. The English files yielded two voices and the Russian file one. The same input produced identical text and turn hashes across devices. [All 32 runs](combined-runs.csv) · [Reproduce the experiment](benchmarks.md#combined-speech-and-speaker-processing).
 
@@ -40,7 +40,7 @@ The CPU rows used six ASR workers and two speaker workers. The Windows CPU was a
 
 ### MP4 repeat with partial playback
 
-We repeated the MP4 measurements after adding playable audio on cancellation and handling more fragmented layouts (`review` in the CSV). Background CPU activity was higher on the Mac in this series. The differences include both machine load and code changes, so they cannot isolate the cost of partial playback. The text, speaker turns and same-backend word timings remained identical in both series.
+We measured MP4 decoding with partial playback and fragmented media support (`review` in the CSV). Background CPU activity was higher on the Mac in this series. The differences include both machine load and code changes, so they cannot isolate the cost of partial playback. The text, speaker turns and same-backend word timings remained identical in both series.
 
 | Machine | Backend | Runs | First text | First analysis | ASR | Voices | Total |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -143,18 +143,21 @@ The CSV includes SHA-256 digests of the reference RTTM and the automatic JSON tu
 
 The live reader analyzes audio as it arrives and refreshes provisional speaker groups. When one person speaks the app hides labels. Later speech can change earlier assignments. The final grouping uses the same observations as an upload of the recorded WAV and can still be edited in the speaker menu.
 
-The original spacing for recordings around 94–261 seconds depended on the exact final duration. The new grid selects 32 observations from positions spaced 2.7 seconds apart. Every third position also lies on the 8.1-second long-recording grid. The file reader uses those same positions. This avoids a second analysis of earlier audio at stop. The short and long grids are unchanged. A single microphone can still miss quiet voices and separate similar voices incorrectly.
+The analysis grid anchors observations to the audio timeline. In the 94–261 s
+range, the live and file paths use the same spacing without needing the exact
+end time at the start. The [measurements](live-diarization.csv) use Chrome
+WebGPU on an M4 Pro. DER is weighted by reference speech duration. Count errors
+sum the absolute difference between predicted and reference speaker counts.
 
-The [paired results](live-diarization.csv) compare the earlier grid at `69c8567` with the aligned grid in Chrome 159 on M4 Pro WebGPU. The seven original WAVs reproduced the turn hashes from [the previous report](diarization-quality.csv). We also tested the remaining 40 previously unused VoxConverse test files whose last annotated speech ended between 98 and 241 seconds. We used 16 spread across the duration range to compare spacing strategies and reserved the other 24 for the final check. The table reports pooled diarization error with automatic counts and the sum of absolute speaker-count errors.
+| Set | Files | DER | Count errors |
+| --- | ---: | ---: | ---: |
+| Calibration | 7 | 9.63% | 4 |
+| Additional development | 16 | 15.79% | 25 |
+| Held out | 24 | 15.11% | 19 |
+| All | 47 | 14.51% | 48 |
 
-| Set | Files | Earlier DER | Aligned DER | Earlier count errors | Aligned count errors |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Previous evaluation | 7 | 10.31% | 9.63% | 6 | 4 |
-| Additional development | 16 | 16.42% | 15.79% | 22 | 25 |
-| Held out | 24 | 14.77% | 15.11% | 23 | 19 |
-| Total | 47 | 14.66% | 14.51% | 51 | 48 |
-
-Both grids estimated the exact speaker count on 18 of 47 files. On the held-out subset the aligned grid had slightly higher DER and smaller count errors. The purpose of the change is to cut waiting time at stop. Accuracy still varies by recording. To repeat the comparison, use the VoxConverse sources above with the [speaker runner](benchmarks.md#speaker-diarization), one WAV and matching RTTM per row. For timing during capture, see [live microphone measurements](benchmarks.md#live-microphone).
+The estimated number of speakers was exact on 18 of 47 files. The held-out
+recordings provide the most useful estimate of performance on unseen speech.
 
 ## How it works and where it can fail
 

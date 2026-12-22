@@ -1,6 +1,7 @@
 """Reproduce the included benchmarks or recheck previously generated JSONL files."""
 
 import argparse
+import hashlib
 import json
 import math
 import subprocess
@@ -76,18 +77,17 @@ def check_transcript(path, observed, expected):
     )
 
 
+def score_digest(metrics):
+    """Pin the full scorer output independently of key order and report formatting."""
+    payload = json.dumps(metrics, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
 def check(device, case, root, out, profile="standard"):
     expected = reference(device, case, profile)
     actual = json.loads((out / "summary.json").read_text())
-    # The original 0.1.0 NVIDIA reports predate the device selector.
-    require(
-        actual.get("device", "cuda") == device == expected.get("device", "cuda"),
-        "Wrong accelerator",
-    )
-    require(
-        actual.get("profile", "standard") == profile == expected.get("profile", "standard"),
-        "Wrong profile",
-    )
+    require(actual.get("device") == device == expected["device"], "Wrong accelerator")
+    require(actual.get("profile") == profile == expected["profile"], "Wrong profile")
     if device == "metal-ane":
         plan = actual.get("coreml", {})
         require(plan.get("stage") == expected["coreml"]["stage"], "Wrong Core ML stage")
@@ -123,7 +123,8 @@ def check(device, case, root, out, profile="standard"):
         require(math.isclose(value, actual[key]), f"Incorrect {key}")
     field = "quality" if case in ("test", "dev") else "machine_reference_disagreement"
     metrics = score(root / "references.tsv", out / "initial.jsonl")
-    require(metrics == expected[field] == actual[field], f"Score differs on {case}")
+    require(metrics == actual[field], f"Score differs from the transcript on {case}")
+    require(score_digest(metrics) == expected["score_sha256"], f"Score differs on {case}")
     print(
         f"{case} OK. {audio / 3600:.3f} audio hours in {elapsed:.3f} s ({audio / elapsed:.1f}x)",
         flush=True,

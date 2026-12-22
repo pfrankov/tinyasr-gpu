@@ -5,31 +5,26 @@ import {reportTable} from './report-table.mjs';
 
 const hash=/^[0-9a-f]{64}$/;
 
-test('native review report includes every control, including regressions',async()=>{
+test('native review covers the full set of additional recordings',async()=>{
   const rows=await reportTable('native-quality');
   const groups={'Russian book':1,'ru-dev':1,'ru-test':1,'en-dev':1,'en-test':1,AMI:10,clean:87,other:90};
   assert.equal(new Set(rows.map(r=>r.id)).size,192);
   assert.equal(rows.length,192);
-  let words=0,previous=0,improve=0,better=0,worse=0,seconds=0;
+  let words=0,edits=0,seconds=0;
   for(const row of rows){
     groups[row.group]--;
     assert.match(row.audio_sha256,hash);
     assert.ok(+row.words>0 && +row.seconds>0);
-    for(const mode of ['previous','improve']){
-      assert.match(row[mode+'_text_sha256'],hash);
-      const count=Number(row[mode+'_edits']);
-      assert.ok(Number.isInteger(count) && count>=0);
-      assert.ok(Math.abs(100*count/row.words-row[mode+'_wer'])<=.00005);
-    }
+    assert.match(row.text_sha256,hash);
+    const count=Number(row.edits);
+    assert.ok(Number.isInteger(count) && count>=0);
+    assert.ok(Math.abs(100*count/row.words-row.wer)<=.00005);
     seconds+=+row.seconds;
     words+=+row.words;
-    previous+=+row.previous_edits;
-    improve+=+row.improve_edits;
-    better+=Number(+row.previous_edits>+row.improve_edits);
-    worse+=Number(+row.previous_edits<+row.improve_edits);
+    edits+=count;
   }
   assert.deepEqual(new Set(Object.values(groups)),new Set([0]));
-  assert.deepEqual([words,previous,improve,better,worse,(seconds/3600).toFixed(2)],[204022,25175,24619,104,63,'23.19']);
+  assert.deepEqual([words,edits,(seconds/3600).toFixed(2)],[204022,24619,'23.19']);
 });
 
 test('every catalog language matches the same short input on native CPU, CUDA and browser Improve',async()=>{

@@ -1,34 +1,24 @@
 # Reproduce the optimization measurements
 
-Use the same physical device for both builds and finish one timing job before starting another on that device. The [report](README.md) identifies datasets, timing boundaries and limitations. Examples below use Bash from the repository root.
-
-## Two builds
-
-Keep the runner from the current checkout for both sides. The temporary worktree only supplies the old runtime. Record the full revisions, use a clean working tree and save output outside the checkout. Give each build its own Cargo target directory. A shared directory can reuse a stale module when archived sources have older timestamps.
+Run one workload at a time. The [input manifest](inputs.csv) records the
+archive, transcript and mono waveform digests. See [setup](../../README.md#quick-start)
+for Rust, Node and the WASM target. These steps start at the project root.
 
 ```sh
 set -euo pipefail
 root=$PWD
 trial=$(mktemp -d)
-git rev-parse HEAD
-git worktree add --detach "$trial/base" 63a552c58f1c13c82a405f557903b12fdbe02f42
 npm ci --no-audit --no-fund
-CARGO_TARGET_DIR="$root/target" npm run build
-(cd "$trial/base" && npm ci --no-audit --no-fund && CARGO_TARGET_DIR="$PWD/target" npm run build)
-sha256sum "$root/dist/tinyasr_bg.wasm" "$trial/base/dist/tinyasr_bg.wasm"
-export BASELINE_DIR="$trial/base/dist"
-export CANDIDATE_DIR="$root/dist"
+npm run build
 export CHROME_CHANNEL=chrome
+export CANDIDATE_DIR="$root/dist"
 ```
 
-See [setup](../../README.md#quick-start) for Rust, Node and the WASM target. Use the same Chrome channel throughout. The browser can fetch the selected pinned speech model. For offline runs set `TINYASR_MODELS_DIR` to a directory containing the matching verified `.tzf.gz` archives. The English, Russian and Ukrainian runs use `en-ru-uk.tzf.gz`. German and French use `fr-de.tzf.gz`.
-
-The measured builds used Rust 1.100.1, Node 24.16.0, wasm-pack 0.15.1 and Playwright 1.66.0. Separate clean builds on macOS 27.2.1 reproduced these SHA-256 digests for `tinyasr_bg.wasm`. A different compiler or build host may produce a different binary. Check the resulting transcripts as well.
-
-| Build | WASM SHA-256 |
-| --- | --- |
-| 63a552c | `b7858088912effce9665962d8c79652107aeb4eec91077fd5ec065437fc3a7cb` |
-| Updated | `6ce9d69bc45b5ea8b3acee3f93d8bf9f41901b5953300545d413772191ea4b6d` |
+The optional browser queue and draft experiments compare two parameter
+settings in one browser. Supply the built control directory in `BASELINE_DIR`
+and keep the same decoder, model, browser and input for both. For absolute
+timings on one site use the [single-site commands](../benchmarks.md#browser-sdk).
+The CUDA commands below need only the native package.
 
 ## Continuous accuracy
 
@@ -53,11 +43,11 @@ LANGUAGE_CODE=ru SEGMENT_DIR="$trial/ru" node scripts/benchmark-web-queue.mjs "$
 "$py" scripts/benchmark-boundaries.py --verify "$data/references.tsv" score "$trial/ru" "$trial/joined.wav"
 ```
 
-Set `LANGUAGE_CODE` to `uk`, `en`, `fr` or `de` and use the corresponding data for the other tests. Set `BEAM=4` for Improve, `DICTIONARY=tests/fixtures/recognition-dictionary.txt` for the 48-entry list or both. Use a new `SEGMENT_DIR` for each combination. For CPU set `BACKEND=cpu`. The script rejects incomplete timelines, reversed word times and unexpected changes between repeats of the same version.
+Set `LANGUAGE_CODE` to `uk`, `en`, `fr` or `de` and use the corresponding data for the other tests. Set `BEAM=4` for the four-path control, `DICTIONARY=tests/fixtures/recognition-dictionary.txt` for the 48-entry list or both. Use a new `SEGMENT_DIR` for each combination. For CPU set `BACKEND=cpu`. The script rejects incomplete timelines, reversed word times and unexpected changes between repeats of the same version.
 
 The scorer uses the native NFKC, lowercase, `ё` to `е` and word normalization rules. WER uses normalized words. CER uses the joined normalized characters without spaces. Each rate has its own alignment. Edits go to the aligned reference position, with a final insertion assigned to the last clip.
 
-For the paired intervals, resample blocks of ten adjacent reference clips with replacement 5,000 times using seed 71. Both versions use the same draws. We report the 2.5th and 97.5th percentiles of each change in percentage points. These descriptive intervals depend on the alignment and the chosen order. Speakers can appear in several blocks.
+For the paired intervals, resample blocks of ten adjacent reference clips with replacement 5,000 times using seed 71. Use the same draws for each condition. We report the 2.5th and 97.5th percentiles of each change in percentage points. These descriptive intervals depend on the alignment and the chosen order. Speakers can appear in several blocks.
 
 ### Check the chosen window on additional recordings
 
@@ -109,26 +99,10 @@ LANGUAGE_CODE=ru SEGMENT_DIR="$trial/queue" node scripts/benchmark-web-queue.mjs
 LANGUAGE_CODE=en node scripts/benchmark-web-queue.mjs web/example-en.opus 9 --fast-only > "$trial/hour.jsonl"
 ```
 
-With `SEGMENT_DIR`, each build must preserve its own complete output across repeats and all delay patterns. Without it, the runner additionally requires identical output **between** builds. To isolate scheduling we used a separate control with the same Russian cuts. The following commands reproduce that control in the disposable worktree after the comparisons above. They change only the half-width of the energy measurement for this Russian input. The control keeps the original media and scheduling code.
-
-```sh
-"$py" - "$trial/base/src/audio.rs" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-src = path.read_text()
-for a, b in [('3 * BLOCK', '5 * BLOCK'), ('(start - 3)', '(start - 5)'),
-             ('(stop + 3)', '(stop + 5)'), ('.windows(6)', '.windows(10)')]:
-    assert a in src
-    src = src.replace(a, b)
-path.write_text(src)
-PY
-(cd "$trial/base" && CARGO_TARGET_DIR="$PWD/target" npm run build)
-LANGUAGE_CODE=ru node scripts/benchmark-web-queue.mjs "$trial/queue.wav" 9 > "$trial/queue-same-cuts.jsonl"
-git -C "$trial/base" restore -- src/audio.rs
-```
-
-Both transcribers use one tab and the same input. Each gets a warm-up. Odd pairs run control then candidate, even pairs reverse the order and the list of modes. Each mode starts delaying reads at byte 2,097,152. `fast` has no delay. `stall` holds the first such request for 400 ms. `paced` adds 45 ms per request. `bandwidth` serializes transfers on one simulated link taking 90 ms/MiB. `mixed` adds 15 ms per request plus a shared link taking 60 ms/MiB. The link budget remains shared when reads overlap. The source is a local Blob. These controlled pauses are independent of model downloads.
+The queue runner records both outputs for independent scoring. It checks that
+each parameter setting preserves its own transcript across all read schedules.
+Run with `SEGMENT_DIR` to save both segment lists. Verify identical input hashes
+and the exact same cut detector when testing only read scheduling.
 
 `elapsedMs` covers the warmed SDK call. `computeMs` is the measured recognition work. `firstMs` and `secondMs` track segment callbacks. `p50`, `p95` and `p99` describe the wait between the waveform and the matching text. The reported percentage is the median of the paired changes. It can differ from the change between the two absolute medians.
 
@@ -154,55 +128,33 @@ python="$root/native/.venv/bin/python"
 model="$root/.cache/en-ru-uk.tzf"
 wav="$root/.cache/ru-1h.wav"
 export CUDA_VISIBLE_DEVICES=0
-for side in base current
-do
-  if [ "$side" = base ]; then
-    export PYTHONPATH="$trial/base/native"
-  else
-    export PYTHONPATH="$root/native"
-  fi
-  "$python" -c 'import tinyasr_cuda as t; print(t.__version__, t.__file__)'
-  "$python" scripts/benchmark-cuda-stream.py --model "$model" --audio "$wav" \
-    --batches 1 8 32 128 --steps 320 --runs 9 \
-    --score .cache/fleurs-dev --score .cache/fleurs-test --output "$trial/$side-stream"
-  "$python" scripts/benchmark-cuda-groups.py --model "$model" --corpus .cache/fleurs-dev \
-    --sizes 1 8 32 128 256 --rounds 17 --ordered --output "$trial/$side-groups"
-  "$python" scripts/profile-cuda-stream.py --model "$model" --graphs "$trial/$side-graphs"
-done
-for split in dev test
-do
-  cmp "$trial/base-stream/fleurs-$split.jsonl" "$trial/current-stream/fleurs-$split.jsonl"
-done
-for n in 1 8 32 128 256
-do
-  cmp "$trial/base-groups/$n.jsonl" "$trial/current-groups/$n.jsonl"
-done
-unset PYTHONPATH
+export PYTHONPATH="$root/native"
+"$python" scripts/benchmark-cuda-stream.py --model "$model" --audio "$wav" \
+  --batches 1 8 32 128 --steps 320 --runs 9 \
+  --score .cache/fleurs-dev --score .cache/fleurs-test --output "$trial/stream"
+"$python" scripts/benchmark-cuda-groups.py --model "$model" --corpus .cache/fleurs-dev \
+  --sizes 1 8 32 128 256 --rounds 17 --ordered --output "$trial/groups"
+"$python" scripts/profile-cuda-stream.py --model "$model" --graphs "$trial/graphs"
 ```
 
-Check the reported source hashes, model and input digests before comparing `summary.json`. Repeat the timing pass in reverse order in fresh directories. Start from the same reset state for each clip. The stream runner accepts 1–20 repetitions, 16–2,000 updates and up to 16 distinct lane counts from 1 to 256. Its FLEURS scoring mode requires lane count 1. The group runner uses a seeded sequence of full preloaded groups and includes partial final groups in its independent ordered score. Use the [offline file protocol](../../native/docs/benchmark.md#running-a-cuda-case-manually) for the complete input queue.
-
-To include reading and publishing the whole one-hour file, use the CLI instead of the RAM benchmark. Each invocation prints JSON with its setup time, timed replay (`sec`), total and update latency. The files contain the actual words and emission times.
+Check the [source, model and audio digests](cuda-environment.json) and each
+lane's output before comparing throughput. The stream test holds PCM in
+memory. The CLI adds reads, finalization and JSONL output.
 
 ```sh
-for run in 1-base 1-current 2-current 2-base 3-base 3-current
+for run in 1 2 3
 do
-  case "$run" in
-    *-base) package="$trial/base/native" ;;
-    *) package="$root/native" ;;
-  esac
-  PYTHONPATH="$package" native/.venv/bin/tinyasr-cuda stream "$wav" "$trial/$run.jsonl" \
-    --device cuda --model "$model" > "$trial/$run.json"
-  cmp "$trial/1-base.jsonl" "$trial/$run.jsonl"
+  native/.venv/bin/tinyasr-cuda stream "$wav" "$trial/stream-$run.jsonl" \
+    --device cuda --model "$model" > "$trial/stream-$run.json"
+  cmp "$trial/stream-1.jsonl" "$trial/stream-$run.jsonl"
 done
 ```
 
-For Nsight Systems, run one side at a time with the same `PYTHONPATH` as above. The profile caches encoder outputs, verifies a warm replay, resets the decoder and brackets 32 updates at eight lanes. Keep profiler instrumentation out of speed measurements.
+For a decoder profile, use the same `PYTHONPATH` and checkpoint. Keep
+profiling separate from the timing runs.
 
 ```sh
 PYTHONPATH="$root/native" nsys profile --capture-range=cudaProfilerApi --capture-range-end=stop \
   --sample=none --cpuctxsw=none --trace=cuda,nvtx --cuda-graph-trace=node --stats=true \
   --output="$trial/decoder" "$python" scripts/profile-cuda-stream.py --model "$model" --audio "$wav"
 ```
-
-Use `git worktree remove "$trial/base"` when done. The comparison data and the evaluation environment remain in `$trial`.

@@ -1,56 +1,6 @@
 {
-  "tool": "0.3.0",
-  "python": "3.12.16",
-  "platform": "Darwin",
-  "machine": "arm64",
-  "numpy": "2.3.4",
-  "soxr": "1.0.0",
-  "soundfile": "0.13.1",
-  "libsndfile": "1.2.2",
   "model_sha256": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
   "upstream": "fe093cb214523821999dc66caca0a5ba0d87c07e",
-  "device": "metal-ane",
-  "card": "Apple M4 Pro",
-  "macos": "27.3",
-  "gpu_architecture": "applegpu_g16s",
-  "unified_memory_bytes": 51539607552,
-  "recommended_working_set_bytes": 40200896512,
-  "mlx": "0.32.5",
-  "coremltools": "9.0",
-  "coreml": {
-    "stage": "zipformer_stacks_2_to_4",
-    "compute_units": "CPU_AND_NE",
-    "ne_preferred_convolutions": 207,
-    "plans": [
-      {
-        "batch": 4,
-        "time_rows": 512,
-        "preferred_operations": {
-          "MLNeuralEngineComputeDevice": 1157
-        },
-        "ne_preferred_convolutions": 207,
-        "cache_hit": true
-      },
-      {
-        "batch": 4,
-        "time_rows": 640,
-        "preferred_operations": {
-          "MLNeuralEngineComputeDevice": 1157
-        },
-        "ne_preferred_convolutions": 207,
-        "cache_hit": true
-      },
-      {
-        "batch": 4,
-        "time_rows": 800,
-        "preferred_operations": {
-          "MLNeuralEngineComputeDevice": 1157
-        },
-        "ne_preferred_convolutions": 207,
-        "cache_hit": true
-      }
-    ]
-  },
   "config": {
     "batch": 8,
     "seconds": 128,
@@ -60,7 +10,6 @@
     "workers": 4,
     "prefetch": 15000
   },
-  "profile": "full-rate",
   "dataset": {
     "name": "fleurs-dev",
     "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
@@ -68,91 +17,44 @@
     "references_sha256": "25d9dc88a7533fc0f303354a8e6d3c8186c557229c9a0024487090a11226171e"
   },
   "input_mode": "files",
-  "preparation": {},
   "memory_fraction": 0.32,
-  "setup_s": 1.5435000420002325,
+  "all_parts_nonempty": false,
+  "identical_measured_outputs": true,
+  "device": "metal-ane",
+  "profile": "full-rate",
+  "coreml": {
+    "stage": "zipformer_stacks_2_to_4",
+    "ne_preferred_convolutions": 207
+  },
   "initial": {
-    "batch": 8,
-    "seconds": 128,
-    "decode": 384,
-    "window": 768,
-    "chunk": 16,
-    "workers": 4,
-    "prefetch": 15000,
     "files": 356,
     "empty": 0,
     "parts": 389,
     "empty_parts": 6,
-    "audio_s": 3883.5600000000004,
-    "nonempty_audio_s": 3883.5600000000004,
-    "input_wait_s": 0.0005789439846921596,
-    "recognition_s": 1.564393000000564,
-    "started": 1797425026.3714712,
-    "sec": 1.6885971249994327,
-    "x": 2299.8736303079427,
-    "cpu": 1.0982933540175386,
-    "mlx_peak_mib": 1203.139274597168,
-    "mlx_cache_mib": 2045.3141250610352,
+    "cycles": 1,
+    "output": "initial.jsonl",
     "source_samples": 62136960,
     "valid_mel_frames": 388356,
     "full_rate_mel_frames": 388356,
-    "tag": "initial",
-    "cycles": 1,
-    "output": "initial.jsonl",
+    "audio_s": 3883.5600000000004,
+    "nonempty_audio_s": 3883.5600000000004,
     "sha256": "8c6990b7bf8505d724b476b93b3a261af2e8e4da90f8d40601202ecd53e95806"
   },
   "measured": [
     {
-      "batch": 8,
-      "seconds": 128,
-      "decode": 384,
-      "window": 768,
-      "chunk": 16,
-      "workers": 4,
-      "prefetch": 15000,
       "files": 356,
       "empty": 0,
       "parts": 389,
       "empty_parts": 6,
-      "audio_s": 3883.5600000000004,
-      "nonempty_audio_s": 3883.5600000000004,
-      "input_wait_s": 0.000381568993361725,
-      "recognition_s": 1.523403459000292,
-      "started": 1797425028.063833,
-      "sec": 1.61403808400064,
-      "x": 2406.1142289616882,
-      "cpu": 1.1446204512230505,
-      "mlx_peak_mib": 1174.9829597473145,
-      "mlx_cache_mib": 2048.5082664489746,
+      "cycles": 1,
+      "output": "run-01.jsonl",
       "source_samples": 62136960,
       "valid_mel_frames": 388356,
       "full_rate_mel_frames": 388356,
-      "tag": "run-01",
-      "cycles": 1,
-      "output": "run-01.jsonl",
+      "audio_s": 3883.5600000000004,
+      "nonempty_audio_s": 3883.5600000000004,
       "sha256": "8c6990b7bf8505d724b476b93b3a261af2e8e4da90f8d40601202ecd53e95806"
     }
   ],
-  "audio_s": 3883.5600000000004,
-  "nonempty_audio_s": 3883.5600000000004,
-  "elapsed_s": 1.61403808400064,
-  "per_min": 40.101903816028134,
-  "per_hour": 2406.1142289616882,
-  "per_day": 57746.74149508052,
-  "all_files_nonempty": true,
-  "all_parts_nonempty": false,
-  "identical_measured_outputs": true,
-  "quality": {
-    "files": 356,
-    "empty": 0,
-    "words": 6501,
-    "word_errors": 379,
-    "wer": 5.829872327334256,
-    "chars": 39278,
-    "char_errors": 831,
-    "cer": 2.115688171495494,
-    "exact_texts": 0,
-    "exact_normalized": 174,
-    "sha256": "8c6990b7bf8505d724b476b93b3a261af2e8e4da90f8d40601202ecd53e95806"
-  }
+  "score_sha256": "843847f9963d433d0f985e3d051648fe27b631b235befdad81209125ae21672b"
 }

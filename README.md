@@ -48,50 +48,35 @@ The browser needs a secure context such as GitHub Pages over HTTPS or localhost.
 
 ### Transcription speed
 
-Higher is faster. **Bold** = fastest in that column. A dash means not measured.
+**24,010× peak · 23,103× median on one RTX 4090.** The [batched CUDA test](docs/verification.md#model-only) ran the encoder and decoder on one hour of Russian speech with the acoustic features already in memory. The fastest of seven runs took 149.94 ms and the median took 155.83 ms. [Individual times and hashes](docs/cuda-compute.json)
 
-| Test machine | CPU (Chrome WASM) | Native GPU | WebGPU (Chrome) |
-| --- | ---: | ---: | ---: |
-| MacBook Pro M4 Pro | **104×** | 5,116× (Metal + Core ML) | 1,181× |
-| Linux with RTX 3090 | — | 12,534× (CUDA) | — |
-| Windows with RTX 4090 | 74× (Core i7-11700KF) | **23,352×** (CUDA in WSL2) | **6,609×** |
+### Native transcription on one RTX 4090
 
-1,000× means 1,000 seconds of audio per second of measured time. The table shows historical peaks from separate benchmarks. CPU times include the whole call after warm-up. WebGPU times cover model computation. Native tests used different audio or settings. [Current browser medians for both demo hours](docs/file-windows.md#timing) include the second pass and the wait from clicking **Improve** to seeing the result.
+How long does it take to turn an hour of decoded audio into text? We used **native CUDA for every model** on the same Windows PC. TinyASR ran through [WhisperServer’s file engine](docs/demo-native.md#what-the-times-measure) with both passes, ranking and boundary checks. Each model received the identical waveform for a given language. Times are medians of three warm runs.
 
-For continuous speech, the RTX 4090 processed one preloaded stream at **110×** with TinyASR CUDA 0.3.2, up from 94.6×. See the [streaming comparison, slow file tests and long-recording accuracy](docs/optimization/).
+| Model | Russian time | Speed | WER ↓ | English time | Speed | WER ↓ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TinyASR · WhisperServer | 2.176 s | 1,655× | 4.18% | 1.969 s | 1,828× | 4.09% |
+| Parakeet TDT v3 | 5.064 s | 711× | 4.75% | 4.669 s | 771× | 2.40% |
+| GigaAM v4 RNN-T | 5.446 s | 661× | 2.00% | 7.346 s | 490× | 3.36% |
+| Whisper large-v3-turbo | 88.002 s | 41× | 3.63% | 69.533 s | 52× | 2.31% |
 
-[File selection to full transcript](docs/startup.md) · [Browser speed, speakers and search](docs/web-performance.md) · [All benchmarks and methodology](docs/verification.md)
+The Russian hour is *An Ordinary Story*. The English hour is *White Nights*. Whisper large-v3 repeated a phrase for more than 40 minutes on both recordings. [Full results, including the failed runs](docs/demo-native.md) · [All timings](docs/demo-native.csv)
+
+[Browser measurements by device](docs/verification.md#browser-sdk-on-one-hour-recordings) · [Live CUDA](docs/optimization/) · [Run the benchmarks](docs/benchmarks.md)
 
 ### Russian word error rate
 
-**Current demo** · On the Russian hour, WER drops from **4.68%** to **4.18%** with **Improve**. On the English hour it drops from **4.64%** to **4.09%**. Both passes use the recording dictionary and ranking. [Demo scores before and after the change](docs/verification.md#one-hour-demo-wer) · [Window sizes on 218 recordings](docs/file-windows.md).
+All four engines ran natively on **the same Apple M4 Pro using Metal**. Each started fresh for each of the 775 Russian FLEURS test clips. WER divides total word edits by 15,105 reference words. Lower is better.
 
-**Controlled comparison from December 20, 2026** · The table below isolates each decoder. It uses `acousticOnly: true` for TinyASR, so it omits contextual ranking and subsequent spelling corrections.
+| Model | Configuration | Metal engine | Edits | FLEURS WER |
+| --- | --- | --- | ---: | ---: |
+| Whisper large-v3-turbo | Q5_0 · ggerganov | whisper.cpp | 698 | 4.62% |
+| TinyASR | File quality · beam 5 | WhisperServer | 832 | 5.51% |
+| Parakeet TDT v3 | 0.6B · Q4_0 | parakeet.cpp | 940 | 6.22% |
+| Whisper tiny | Q5_1 | whisper.cpp | 5,700 | 37.74% |
 
-**Lower is better.** We tested every model on the [Russian FLEURS test set](https://huggingface.co/datasets/google/fleurs) (775 clips, 15,105 words) and the [one-hour Russian demo](NOTICE.md#one-hour-recordings) (7,603 words). All runs used the same scoring rules without external dictionaries or text prompts. FLEURS covers multiple speakers. We chose the demo for its clear narration by one reader.
-
-| Model | Configuration | FLEURS | One-hour demo |
-| --- | --- | ---: | ---: |
-| TinyASR | First pass · beam 1 | 6.16% | 4.81% |
-| TinyASR | Beam 4 alone | 5.92% | 4.55% |
-| TinyASR | **Improve** | 5.92% | 4.49% |
-| GigaAM v4 RNN-T | Full context · E2E · INT8 | **3.53%** | 2.03% |
-| GigaAM v4 RNN-T | Full context · raw · INT8 | 5.94% | **1.84%** |
-| GigaAM v4 RNN-T | Streaming 320 ms · E2E · FP32 | 4.99% | 3.30% |
-| GigaAM v4 RNN-T | Streaming 320 ms · raw · FP32 | 7.28% | 2.88% |
-| Whisper large-v3-turbo | Q5_0 · ggerganov | 4.62% | 4.08% |
-| Whisper large-v3-turbo | Q5_0 · WhisperServer 3.1.0 | 9.04% | 7.56% |
-| Whisper tiny | Q5_1 | 37.74% | 37.77% |
-| Parakeet TDT v3 | 0.6B · Q4_0 | 6.22% | 5.41% |
-| Nemotron 3.5 ASR | 0.6B · streaming 560 ms · INT8 | 13.19% | 9.97% |
-
-The **Improve** row in this earlier control uses beam 4 and retains first-pass passages where the second pass missed speech. It reduced TinyASR's errors from 931 to 894 on FLEURS and from 366 to 341 on the demo.
-
-**GigaAM v4 E2E** had the lowest WER on FLEURS. Its INT8 model files total 252.6 MB, compared with 38.3 MB for the unpacked TinyASR model. Number formatting matters here. The scorer counts `3` and `три` as different words.
-
-The two **Whisper large-v3-turbo** files have the same name and size but different weights. We ran both in the same version of whisper.cpp with identical settings.
-
-[Test setup and model sources](docs/verification.md#russian-asr-comparison) · [Error counts and transcript hashes (CSV)](docs/russian-wer.csv)
+[Clip preparation and scoring](docs/verification.md#russian-asr-comparison) · [Error counts and transcript hashes](docs/russian-wer.csv)
 
 ## Quick start
 
@@ -133,7 +118,7 @@ make cli
 ./target/release/tinyasr --lang en meeting.m4a > transcript.txt
 ```
 
-Pass `--improve` to run the draft, the five-path review and selective boundary checks in one native process. On both one-hour demos the normalized words match the improved browser text. [Native quality, time and 192 additional recordings](docs/demo-native.md#what-changed-in-tinyasr).
+Pass `--improve` to run the draft, the five-path review and selective boundary checks in one native process. On both one-hour demos the normalized words match the improved browser text. [Native quality, time and 192 additional recordings](docs/demo-native.md#other-recordings).
 
 ```sh
 cargo build --locked --release --features cli,cuda --bin tinyasr

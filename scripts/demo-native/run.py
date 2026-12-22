@@ -21,6 +21,15 @@ WEIGHTS = {
 }
 
 
+ENGINES = {
+    "tinyasr": "WhisperServer",
+    "gigaam": "PyTorch",
+    "parakeet": "NeMo",
+    "whisper-turbo": "whisper.cpp",
+    "whisper-large": "whisper.cpp",
+}
+
+
 def check(path, expected):
     digest = hashlib.sha256()
     with path.open("rb") as f:
@@ -49,6 +58,8 @@ def gigaam(folder):
     model = AutoModel.from_pretrained(
         str(folder), local_files_only=True, trust_remote_code=True, device="cuda", fp16_encoder=True
     ).eval()
+    if not any(p.is_cuda for p in model.parameters()):
+        raise ValueError("GigaAM did not load on CUDA")
     module = sys.modules[type(model).__module__]
     original = module.load_audio
 
@@ -84,6 +95,8 @@ def parakeet(folder):
     checkpoint = folder / "parakeet-tdt-0.6b-v3.nemo"
     check(checkpoint, "3cbdc85877e668ca7b82d0d56770eb1fac76691f55d6b97545e8d61ca588d10d")
     model = ASRModel.restore_from(str(checkpoint), map_location=torch.device("cuda:0")).eval()
+    if not any(p.is_cuda for p in model.parameters()):
+        raise ValueError("Parakeet did not load on CUDA")
     # NVIDIA's long-form setting. Fail if the transition introduces or
     # changes a learned parameter, as some earlier NeMo versions did.
     old = {k: v.detach() for k, v in model.named_parameters()}
@@ -114,7 +127,7 @@ def python_runs(measure, path):
 
 
 def tinyasr_runs(args, lang, wav):
-    cmd = [args.exe, "cuda", args.checkpoint, wav, lang, "3"]
+    cmd = [args.exe, args.checkpoint, lang, "3", wav]
     rows = subprocess.check_output(cmd, encoding="utf-8").splitlines()
     info, *passes = map(json.loads, rows)
     samples = hashlib.sha256()
@@ -123,23 +136,24 @@ def tinyasr_runs(args, lang, wav):
         while block := audio.read(1 << 20):
             samples.update(block)
     if (
-        info["samples"] != 57_600_000
-        or info["audio"] != INPUTS[lang]
-        or info["pcm"] != samples.hexdigest()
+        info["engine"] != ENGINES["tinyasr"]
+        or info["language"] != lang
         or info["weights"] != WEIGHTS["tinyasr"]
         or not info["device"].startswith("CUDA · ")
     ):
-        raise ValueError("Unexpected TinyASR model, audio or GPU")
+        raise ValueError("Unexpected native engine, language, checkpoint or GPU")
     for i, row in enumerate(passes):
         text = row["text"]
         if (
             row["run"] != i
+            or row["samples"] != 57_600_000
+            or row["audio"] != INPUTS[lang]
+            or row["pcm"] != samples.hexdigest()
             or row["transcript"] != hashlib.sha256(text.encode()).hexdigest()
             or row["transcript"] != passes[0]["transcript"]
-            or row["reviewWindows"] < 1
-            or row["checks"] < 1
+            or row["segments"] < 1
         ):
-            raise ValueError("Incomplete or inconsistent native Improve pass")
+            raise ValueError("Incomplete or inconsistent native recording")
         yield text, row["ms"], info["device"].removeprefix("CUDA · ")
 
 
@@ -167,7 +181,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--exe", type=Path, help="Path to native-bench or the instrumented whisper-cli")
+    parser.add_argument("--exe", type=Path, help="Path to the WhisperServer example or instrumented whisper-cli")
     args = parser.parse_args()
     if bool(args.exe) != (args.model in WEIGHTS):
         parser.error("--exe is required only for TinyASR and whisper.cpp")
@@ -191,6 +205,8 @@ def main():
                 "run": run,
                 "warmup": run == 0,
                 "gpu": gpu,
+                "backend": "cuda",
+                "engine": ENGINES[args.model],
                 "wav": digest,
                 "ms": ms,
                 "transcript": hashlib.sha256(text.encode()).hexdigest(),

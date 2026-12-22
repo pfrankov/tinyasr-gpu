@@ -54,9 +54,9 @@ The browser reads a file once for the initial transcript. It looks for the lowes
 
 Several positions within a single silence count as one pause. If two separate pauses both have zero energy, the reader may move the first cut forward by one 20 ms block to complete a 40 ms encoder step. The new position must still have zero energy. A single pause or a nonzero minimum stays in place. The same rule applies to confirmed microphone windows.
 
-The microphone uses the same 20-second limit with two seconds of lookahead. While the recording grows, drafts use short pauses up to six seconds apart. At 16 seconds the decoder revisits earlier words together with up to 14 seconds of context. If that exact range also wins the final pause search, the engine can reuse its inference. A draft clipped for display never updates the language history or becomes a final window. Finishing the recording uses all remaining audio. The native CLI keeps its 16-second limit.
+The microphone uses the same 20-second limit with two seconds of lookahead. While the recording grows, drafts use short pauses up to six seconds apart. At 16 seconds the decoder revisits earlier words together with up to 14 seconds of context. If that exact range also wins the final pause search, the engine can reuse its inference. A draft clipped for display never updates the language history or becomes a final window. Finishing the recording uses all remaining audio. The Rust CLI uses 20-second first-pass windows with `--improve`. The standard native path uses a 16-second limit.
 
-To see text as you speak, subscribe to `onPartial`. The app does this automatically. A client that omits drafts receives only confirmed segments. The first one on a long take needs 22 seconds of buffered audio, compared with 18 seconds in the earlier release. A shorter recording finishes as soon as its input ends and the remaining audio is processed.
+To see text as you speak, subscribe to `onPartial`. The app does this automatically. A client that omits drafts receives only confirmed segments. The first one on a long take needs 22 seconds of buffered audio. A shorter recording finishes as soon as its input ends and the remaining audio is processed.
 
 ### First-pass ranking
 
@@ -68,13 +68,13 @@ The frequency table and recent phrases supply evidence for one of the model's ow
 
 Each demo pass starts with an empty temporary vocabulary. The same decoder as for uploads uses earlier high-confidence words, nearby phrases and the language frequency table to rank acoustic alternatives. In-recording automatic spelling corrections apply before scoring. Demo edits and observations stay in that document. Saved personal terms and past recordings never seed a demo. Uploading the identical audio in a fresh profile gives the same text on both passes. The SDK's explicit `acousticOnly: true` option remains available for unranked controls. [Measured results](verification.md#one-hour-demo-wer).
 
-Both one-hour demos show **WER** next to **Improve**. The score follows the whole current transcript, including spelling edits and any passages retained by **Improve**. Speaker names, timestamps and search highlights are excluded. Undo restores the previous version's score. The references come from [the book and audible chapter boundaries](../NOTICE.md#reference-words-for-the-two-demos). A reading difference or a different edition can contribute to WER.
+Both one-hour demos show **WER** next to **Improve**. The score follows the whole current transcript, including spelling edits and any passages retained by **Improve**. Speaker names, timestamps and search highlights are excluded. Undo restores the first-pass score. The references come from [the book and audible chapter boundaries](../NOTICE.md#reference-words-for-the-two-demos). A reading difference or a different edition can contribute to WER.
 
 The browser divides the minimum number of word insertions, deletions and substitutions by the number of reference words. Both sides use Unicode NFKC normalization, lowercase text, Russian ё → е and runs of letters or numbers. Punctuation separates words. Over 100% is possible. The comparison runs in a short-lived worker outside speech timing. The app checks the exact demo audio and reference before scoring. A personal recording has no reference, even if its file name matches a demo.
 
 ### Improve a recording
 
-[Ranking results](ranking/) · [Earlier second pass](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
+[Ranking results](ranking/) · [Improve settings](improve/) · [Run the comparisons](benchmarks.md#measure-the-improve-button)
 
 Choose **Improve** after transcription to run speech recognition again from the beginning of the original file, demo or completed microphone recording. The decoder keeps up to five paths per step (beam 5). In token-and-duration models it merges histories at the same frame, keeps the five best and drops paths more than 4 log-score units behind the leader. RNN-T models use global path and token ranking without this cutoff. Personal files and microphone recordings use the current dictionary. Both passes use the same speech model and language data.
 
@@ -192,44 +192,6 @@ The full Russian [*White Nights* file](../tests/fixtures/white-nights-ru.opus) p
 
 The [editor test](../tests/word-review.mjs) joins four original passages in memory to exercise the two uncertain accents and a fused word. It hears `Нёбо`, `нёбо` and `небо`. Saving the first correction yields `Небо`, `небо` and `небо` on replay. The same test checks the split into `солидной наружности` against the later spoken example. These four passages are excluded from the accuracy totals.
 
-### Earlier results with a 16-second limit
-
-With the [long-recording update](optimization/), the [*White Nights* test file](../tests/fixtures/white-nights-ru.opus) has 279 paragraphs and the first pass learns 587 spellings. The app proposes `Небо` for a repeated weak `Нёбо` when there is a clearer `небо` elsewhere. This comparison stays manual. An isolated lowercase word with uncertainty confined to its ending needs more supporting evidence to reach the queue. This can leave some recognition errors unmarked. Any word remains editable by double-click.
-
-The review list still contains six entries on the first run and five after accepting `Небо`. We also replayed 775 individual Russian test files on the new cuts with and without the review adjustment. Both runs marked the same three emitted errors with beam 1 and the same four with beam 4. Neither run applied an automatic substitution on that split.
-
-At a recognition cut the model loses context on one side. A stricter review rule hid two genuine mistakes in the last word of a segment on the additional Russian recordings. The final rule keeps words with three close calls on either side of an internal cut eligible for review. On the same recognition output, the original and revised rules marked identical word positions across all 16 [long FLEURS recordings](optimization/#browser-accuracy).
-
-### Earlier review comparison
-
-We compared [the previous app](https://github.com/pfrankov/tinyasr-gpu/commit/ea4414982115355a77170000d06bd53109949920) with the earlier review implementation in Chrome 159 on a MacBook Pro M4 Pro. Each run processed the complete Russian *White Nights* recording with WebGPU.
-
-| Russian hour, 8,274 words | Previous | Review update |
-| --- | ---: | ---: |
-| Review items in a fresh profile | 897 | 6 |
-| Review items on reopening after saving `Нёбо` as `Небо` | 895 | 5 |
-| Automatically learned spellings on the first pass | 33 | 577 |
-
-On the English hour the same comparison went from 298 to 3 review items and from 37 to 804 automatically learned spellings. Both releases fixed `Putersburg` at 41:19.
-
-The earlier saved rule produced `Небо`, `Небо`, `небо`. Adding `Небо` to the shared list capitalized all three. Both cases now give `Небо`, `небо`, `небо`. We checked the text against search, TXT export, reload and **Improve**.
-
-For a separate stress test we synthesized 12 sentences about the sky and the palate with the Russian Milena voice. Running the WASM CPU decoder with and without the saved correction gave identical transcripts in all 24 comparisons across the two beam widths. This preserved `верхнее нёбо` on the second pass. The recognizer still missed two of the 12 target words on the first pass and one on the second. These examples helped tune the rule.
-
-We also scored 775 separate Russian FLEURS test clips against 15,105 normalized reference words. The previous selection used a margin of 1 or less. The new selection uses the same acoustic scores, plus context and repeated spellings. Both runs started with empty automatic memory.
-
-| Pass | Visible errors | Previous flags | Errors among them | Current flags | Errors among them |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Beam 1 | 809 | 634 | 294 | 4 | 4 |
-| Beam 4 | 776 | 626 | 260 | 4 | 4 |
-
-The smaller list prioritizes a few checks at the cost of recall. The first pass surfaced 4 of 809 visible errors (0.5%). Deletions have no emitted word to mark. The four matches are too few to predict precision on another recording. No suggestions received credit as corrections.
-
-The scorer folds `ё` into `е` and ignores punctuation, so we also compared the original transcripts. The normalized error totals stayed at 946 for beam 1 and 906 for beam 4 in both checks below.
-
-- With the saved correction `Нёбо` → `Небо`, each pass changed one word on the 775 recordings. Both changes agreed with the reference for a description of the northern lights. The first pass also suggested the same correction on a different reading of that sentence.
-- With just `Небо` in the shared dictionary, beam 1 stayed identical. Beam 4 changed one `нёбо` to `небо` in a description of the sky and removed one comma in another recording.
-
 ### How often was the right spelling offered?
 
 On December 18, 2026, we ran the [SDK choice benchmark](../scripts/benchmark-choices.mjs) in Chrome 159.0.8154.110 on an Apple M4 Pro with WebGPU. Each query used the loaded Russian model with no dictionary. Time spans the full `alternatives` call, from reading local audio to receiving the list. The browser rendered no editor during this measurement.
@@ -245,77 +207,24 @@ The correct spelling appeared in **114 of 163** selected test cases (69.9%). Thi
 
 ## Automatic correction checks
 
-The [review timings](word-review.csv) cover the final spelling check, local learning and the immediate update to the transcript. The two builds used separate Chrome 159 profiles on the same M4 Pro, with WebGPU and pinned local weights. Each processed the full hour once to warm up and five more times in alternating order. Medians below exclude warm-up.
-
-| Sample | Previous review | Current review | Difference per hour of audio |
-| --- | ---: | ---: | ---: |
-| Russian | 11.2 ms | 17.3 ms | +6.1 ms |
-| English | 10.8 ms | 16.4 ms | +5.6 ms |
-
-For each language, all 12 runs produced the same text, timestamps and speaker labels with an empty personal dictionary. The player reports ASR computation separately. The extra word check uses existing scores and runs once per pass. See [how to run the comparison](benchmarks.md#word-review-and-learning).
-
-End-to-end times varied more than the word check. The [first series](word-review-calibration.csv) preceded a fix for repeated words where only one occurrence required review. Both series had identical output hashes, review counts and vocabulary sizes. The table shows median seconds from the sample click to the reviewed text, before the final speaker labels.
-
-| Series | Russian, previous | Russian, candidate | English, previous | English, candidate |
-| --- | ---: | ---: | ---: | ---: |
-| First | 8.672 | 8.578 | 6.908 | 6.935 |
-| Release | 6.733 | 7.367 | 6.844 | 7.161 |
-
-In the release series, model computation alone went from 6.181 to 6.863 seconds in Russian and from 6.340 to 6.572 seconds in English. The two series do not establish a consistent change in model throughput. The CSV's separate `app_ready_ms` includes the time Playwright took to observe the completed speaker labels.
-
-### Earlier automatic spelling release
-
-In Chrome 159.0.8154.110 on an M4 Pro, the final word check on a one-hour example took a median **8.4 ms in English** and **10.6 ms in Russian**. We timed the synchronous call to `quality.ready` in the app, including local storage and any immediate transcript update. The timer starts after ASR reports a complete transcript. There is no extra model pass. The speed shown in the player continues to measure model computation only.
-
-The [individual measurements](automatic-words.csv) alternate [the dictionary release](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) and the automatic version. Each used a separate Chrome page, the same pinned local model responses, WebGPU and the built-in player. Run 0 warmed each page. Medians use runs 1–5. `text_ready_ms` and `app_ready_ms` start at the example click and end after word checks and speaker analysis respectively. Run-to-run variation of the model itself was greater than the cost of checking spellings.
-
-We also replayed the scored WebGPU words from Russian recordings. Each file had its own timeline and could use spellings collected from earlier files of the same language.
-
-| Input | Automatic changes | What we checked |
-| --- | ---: | --- |
-| English White Nights upload, both beam widths | 1 per pass | `Putersburg` became `Petersburg` in text, search and export. Both the CPU and GPU runs reused the spelling in a separate excerpt after reload. |
-| Russian White Nights upload, both beam widths | 0 | No changes to the one-hour transcript. |
-| Russian FLEURS, 356 dev and 775 test clips, both beam widths | 0 | Human-reference word error counts stayed the same. Suggestions awaiting review receive no credit. |
-| Balalaika, 193 separate files, 32,645.55 s, beam 1 | 0 | Checked for unexpected changes. This set has machine-generated references. |
-
-As a separate diagnostic, we placed the 775 FLEURS test outputs on **one artificial timeline** in file-name order, preserving all original recognition windows. Some speakers read the same sentence. This supplied matching neighbours for `телевизению → телевидению` and `динозаров → динозавров`. Beam 1 went from 946 to 944 errors out of 15,105 words. Beam 4 already had the first spelling right and went from 906 to 905 errors. These examples helped set the rules. They do not establish a general accuracy gain on independent recordings.
+[Word review](word-review.csv) and [calibration](word-review-calibration.csv)
+record the number of words sent to review and the cost of preparing the
+suggestions. [Automatic spelling checks](automatic-words.csv) cover the
+English and Russian hour controls. Each trial starts with a clean profile.
+Review counts depend on model confidence and the contents of the recording.
 
 ## Browser measurements
 
-These earlier timings cover the initial dictionary release.
-
-December 18, 2026. Each one-hour test processed the complete Russian or English Opus sample in desktop Chrome through `Transcriber.transcribe` on an empty page. We compared [97b9298](https://github.com/pfrankov/tinyasr-gpu/commit/97b92981efdf52f987ce6db7816f5ddcc1f99683) with automatic word scoring, then scoring with [48 dictionary entries](../tests/fixtures/recognition-dictionary.txt). We measured the optional second pass separately.
-
-The table reports median ASR model time in seconds. The two **Call** columns include input decoding and delivery of the transcript with the dictionary enabled. Model time excludes transfers, model setup, audio preparation and UI work. These runs exclude speaker detection and semantic indexing. The last column measures an independent warm beam-4 call. The initial pass is additional.
-
-| Machine | Hour | Previous | Scores | Scores + dictionary | Call | Beam 4 + dictionary | Call |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| MacBook Pro M4 Pro | Russian | 4.151 | 4.307 | 4.091 | 4.138 | 8.261 | 8.292 |
-| MacBook Pro M4 Pro | English | 3.931 | 3.969 | 4.086 | 4.121 | 7.134 | 7.159 |
-| Windows RTX 4090 | Russian | 0.579 | 0.603 | 0.595 | 1.074 | 2.670 | 2.717 |
-| Windows RTX 4090 | English | 0.537 | 0.562 | 0.547 | 1.080 | 2.114 | 2.162 |
-
-The Mac ran Chrome 159.0.8154.110 with five measured first passes and three beam-4 passes. Windows ran Chrome 158.0.8127.36 with seven and five passes. Each mode processed a short WAV and one full warm-up first. Run 0 is excluded. First-pass modes alternated in reverse order on successive rounds. Small differences can reflect run-to-run variation. The [individual runs](recognition-runs.csv) include first-text latency, complete-call time and hashes of the text and word timings. For each language and mode the hashes matched across both machines. With an empty dictionary the new first pass preserved both hashes of the earlier build.
-
-CPU-only tests used a separate 64.8-second mono WAV made by repeating the [5.4-second fixture](../tests/fixtures/ru.wav) twelve times. These are median model times over three warmed runs in Chrome.
-
-| Machine | Previous | Scores | Scores + dictionary | Beam 4 + dictionary |
-| --- | ---: | ---: | ---: | ---: |
-| MacBook Pro M4 Pro | 0.978 s | 0.997 s | 0.997 s | 1.355 s |
-| Windows Core i7-11700KF | 1.458 s | 1.449 s | 1.459 s | 2.463 s |
+[Per-run model timings](recognition-runs.csv) record the exact input, model,
+language, number of dictionary entries and text digests. [Browser time to
+text](web-performance.md) separates model work and the visible result.
 
 ## Recognition quality
 
-See the [first-pass comparison](ranking/first-pass.md) for the current default and the [second-pass study](ranking/) for the effect of ranking complete alternatives. The [earlier Improve study](improve/) covered 9,464 files in five languages. Its first pass made 17,939 word errors and the second pass with quiet speech adjustment and missing-phrase protection made 16,618. The new ranking evaluation excludes the training files from that study.
-
-With the [updated pause detector](optimization/#browser-accuracy), individual Russian FLEURS test clips produced 931 word errors at beam 1 (6.16% WER) and 894 at beam 4 (5.92% WER). The original [dictionary and beam study](https://github.com/pfrankov/tinyasr-gpu/commit/7fb610ad58bb96e728dcf471366d68196bec59a4) below used the earlier boundaries.
-
-The Russian FLEURS test split contains 775 recordings and 15,105 normalized reference words. With no dictionary the first pass made 946 word errors (6.26% WER). Beam 4 made 906 (6.00%). Of the 775 files, 83 improved, 53 worsened and 639 kept their error count. The 48-entry list gave the same corpus error counts. Individual words can still change, especially inflected names.
-
-The [review measurements](#word-review-results) compare the app's selection to the previous score threshold. We evaluated these heuristics on Russian. Results can vary by language and recording.
-
-
-An earlier stress test used 162 Russian country names in the nominative. The totals were 946 errors for beam 1 and 905 for beam 4. In some sentences a hint still changed a correct inflection.
+The [native Metal comparison](verification.md#russian-asr-comparison) scores the
+same independent Russian utterances with each native engine. The [app results](verification.md#one-hour-demo-wer)
+use the entire transcript of each demo file, including the learned vocabulary
+and contextual ranking. Keep the two evaluation protocols separate.
 
 ### Names and technical terms
 
@@ -326,7 +235,9 @@ We tested [48 entries](../tests/fixtures/recognition-dictionary.txt) on synthesi
 | Clean | 21/36 | 22/36 | 21/36 | 24/36 |
 | Added noise | 13/36 | 17/36 | 13/36 | 19/36 |
 
-All 416 transcripts matched the [earlier results](recognition-terms.csv) when we repeated the test with the same input hashes and a smaller bonus for ordinary words up to four letters. None of the 16 unrelated controls in either condition acquired a target from the list.
+[All 416 transcripts](recognition-terms.csv) include clean and noisy terms,
+positive and negative controls and four decoding settings. A vocabulary
+entry can still change a correct reading in a different context.
 
 These engineering examples helped tune dictionary strength. They use just one macOS voice, Milena, at 170, 189 or 206 words per minute. The noise condition adds white Gaussian noise at 12 dB SNR. They do not measure meeting accuracy across accents or languages.
 

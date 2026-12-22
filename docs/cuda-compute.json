@@ -1,0 +1,34 @@
+{
+  "tool": "0.3.2",
+  "device": "cuda",
+  "profile": "standard",
+  "card": "NVIDIA GeForce RTX 4090",
+  "config": {
+    "batch": 48,
+    "seconds": 600,
+    "decode": 256,
+    "window": 768,
+    "chunk": 16,
+    "workers": 4,
+    "prefetch": 15000
+  },
+  "audio_sha256": "09efba3430145dd3c13257f54a16019085c9c33ca6685e0a995e841fa1c44c1a",
+  "model_sha256": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+  "text_sha256": "8789ff3530b7510134ef15dba064b0f8cb9f48ae57e41f9b25b0399948ff7d2e",
+  "samples": 57600000,
+  "duration_s": 3600.0,
+  "segments": 276,
+  "compute_s": [
+    0.256650499,
+    0.17700571,
+    0.150385896,
+    0.149938314,
+    0.155826341,
+    0.152371368,
+    0.23225512
+  ],
+  "median_s": 0.155826341,
+  "best_s": 0.149938314,
+  "median_x": 23102.64090716216,
+  "best_x": 24009.873820509947
+}

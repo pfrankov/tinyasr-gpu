@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { examples } from '../web/examples.js';
 import { normalizeWords, wordErrors } from '../web/wer.js';
 
+const engines={tinyasr:'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo','whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
+
 const [action,dir,runs,...extra]=process.argv.slice(2);
 if (!dir || extra.length || !(action==='audio' ? !runs : action==='score' && runs))
   throw Error('Usage: node scripts/benchmark-demo-models.mjs audio WAV_DIR | score WAV_DIR RUN_DIR');
@@ -73,7 +75,7 @@ async function repeatedSegments(stem,code,model,text) {
 }
 
 async function score() {
-  const data=['language,model,run,warmup,gpu,reference_words,output_words,edits,wer,ms,realtime_x,'+
+  const data=['language,model,run,warmup,gpu,backend,engine,reference_words,output_words,edits,wer,ms,realtime_x,'+
     'identical_segments,from_ms,to_ms,audio_sha256,wav_sha256,reference_sha256,transcript_sha256'];
   let device;
   for (const [code,example] of Object.entries(examples)) {
@@ -86,7 +88,7 @@ async function score() {
     assert.deepEqual(wav.subarray(0,58),header());
     assert.equal(wav.length,58+4*samples);
     const waveform=sha(wav);
-    for (const model of ['tinyasr','gigaam','parakeet','whisper-turbo','whisper-large']) {
+    for (const model of Object.keys(engines)) {
       for (let run=0;run<=3;run++) {
         const stem=join(runs,model,code+'-'+run);
         const info=JSON.parse(await readFile(stem+'.json','utf8'));
@@ -94,13 +96,14 @@ async function score() {
         const {gpu,ms,transcript}=info;
         device??=gpu;
         assert.match(gpu,/^NVIDIA [^,"\n\r]+$/);
+        assert.deepEqual([info.backend,info.engine],["cuda",engines[model]],stem);
         assert.deepEqual([info.language,info.model,info.run,info.warmup,gpu,info.wav,transcript],
           [code,model,run,run===0,device,waveform,sha(text)],stem);
         assert.ok(Number.isFinite(ms) && ms>0,stem);
         const tokens=normalizeWords(text);
         assert.ok(tokens.length,stem);
         const edits=wordErrors(reference,tokens);
-        data.push([code,model,run,info.warmup,gpu,reference.length,tokens.length,edits,
+        data.push([code,model,run,info.warmup,gpu,info.backend,info.engine,reference.length,tokens.length,edits,
           (100*edits/reference.length).toFixed(2),ms.toFixed(3),(3600000/ms).toFixed(3),
           ...await repeatedSegments(stem,code,model,text),audio,waveform,example.referenceHash,transcript].join(','));
       }

@@ -1,47 +1,6 @@
 {
-  "tool": "0.3.0",
-  "python": "3.12.16",
-  "platform": "Darwin",
-  "machine": "arm64",
-  "numpy": "2.3.4",
-  "soxr": "1.0.0",
-  "soundfile": "0.13.1",
-  "libsndfile": "1.2.2",
   "model_sha256": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
   "upstream": "fe093cb214523821999dc66caca0a5ba0d87c07e",
-  "device": "metal-ane",
-  "card": "Apple M4 Pro",
-  "macos": "27.3",
-  "gpu_architecture": "applegpu_g16s",
-  "unified_memory_bytes": 51539607552,
-  "recommended_working_set_bytes": 40200896512,
-  "mlx": "0.32.5",
-  "coremltools": "9.0",
-  "coreml": {
-    "stage": "zipformer_stacks_2_to_4",
-    "compute_units": "CPU_AND_NE",
-    "ne_preferred_convolutions": 207,
-    "plans": [
-      {
-        "batch": 8,
-        "time_rows": 256,
-        "preferred_operations": {
-          "MLNeuralEngineComputeDevice": 1157
-        },
-        "ne_preferred_convolutions": 207,
-        "cache_hit": true
-      },
-      {
-        "batch": 8,
-        "time_rows": 384,
-        "preferred_operations": {
-          "MLNeuralEngineComputeDevice": 1157
-        },
-        "ne_preferred_convolutions": 207,
-        "cache_hit": true
-      }
-    ]
-  },
   "config": {
     "batch": 16,
     "seconds": 256,
@@ -51,7 +10,6 @@
     "workers": 4,
     "prefetch": 15000
   },
-  "profile": "fast",
   "dataset": {
     "name": "fleurs-dev",
     "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
@@ -59,92 +17,44 @@
     "references_sha256": "25d9dc88a7533fc0f303354a8e6d3c8186c557229c9a0024487090a11226171e"
   },
   "input_mode": "files",
-  "preparation": {},
   "memory_fraction": 0.32,
-  "setup_s": 0.8740262499995879,
+  "all_parts_nonempty": false,
+  "identical_measured_outputs": true,
+  "device": "metal-ane",
+  "profile": "fast",
+  "coreml": {
+    "stage": "zipformer_stacks_2_to_4",
+    "ne_preferred_convolutions": 207
+  },
   "initial": {
-    "batch": 16,
-    "seconds": 256,
-    "decode": 768,
-    "window": 768,
-    "chunk": 16,
-    "workers": 4,
-    "prefetch": 15000,
     "files": 356,
     "empty": 0,
     "parts": 389,
     "empty_parts": 5,
-    "audio_s": 3883.5600000000004,
-    "nonempty_audio_s": 3883.5600000000004,
-    "input_wait_s": 0.0003057140074815834,
-    "recognition_s": 0.7653086250011256,
-    "started": 1797428250.636092,
-    "sec": 0.8249743750002381,
-    "x": 4707.491672088457,
-    "cpu": 0.5502873952901497,
-    "mlx_peak_mib": 1028.6754093170166,
-    "mlx_cache_mib": 2080.338165283203,
+    "cycles": 1,
+    "output": "initial.jsonl",
     "source_samples": 62136960,
     "valid_mel_frames": 249899,
     "full_rate_mel_frames": 388356,
-    "tag": "initial",
-    "cycles": 1,
-    "output": "initial.jsonl",
+    "audio_s": 3883.5600000000004,
+    "nonempty_audio_s": 3883.5600000000004,
     "sha256": "61fb00e6558320984c46375cc5c1deb8205b23eddf8185a90db258a7073d6af8"
   },
-  "initial_matches_measured": true,
   "measured": [
     {
-      "batch": 16,
-      "seconds": 256,
-      "decode": 768,
-      "window": 768,
-      "chunk": 16,
-      "workers": 4,
-      "prefetch": 15000,
       "files": 356,
       "empty": 0,
       "parts": 389,
       "empty_parts": 5,
-      "audio_s": 3883.5600000000004,
-      "nonempty_audio_s": 3883.5600000000004,
-      "input_wait_s": 0.00038448998384410515,
-      "recognition_s": 0.7328018339994742,
-      "started": 1797428251.4641101,
-      "sec": 0.7886534170011146,
-      "x": 4924.292365038357,
-      "cpu": 0.5259205007659452,
-      "mlx_peak_mib": 1028.7691631317139,
-      "mlx_cache_mib": 2072.5906772613525,
+      "cycles": 1,
+      "output": "run-01.jsonl",
       "source_samples": 62136960,
       "valid_mel_frames": 249899,
       "full_rate_mel_frames": 388356,
-      "tag": "run-01",
-      "cycles": 1,
-      "output": "run-01.jsonl",
+      "audio_s": 3883.5600000000004,
+      "nonempty_audio_s": 3883.5600000000004,
       "sha256": "61fb00e6558320984c46375cc5c1deb8205b23eddf8185a90db258a7073d6af8"
     }
   ],
-  "audio_s": 3883.5600000000004,
-  "nonempty_audio_s": 3883.5600000000004,
-  "elapsed_s": 0.7886534170011146,
-  "per_min": 82.07153941730596,
-  "per_hour": 4924.292365038357,
-  "per_day": 118183.01676092058,
-  "all_files_nonempty": true,
-  "all_parts_nonempty": false,
-  "identical_measured_outputs": true,
-  "quality": {
-    "files": 356,
-    "empty": 0,
-    "words": 6501,
-    "word_errors": 474,
-    "wer": 7.291185971389017,
-    "chars": 39278,
-    "char_errors": 963,
-    "cer": 2.451754162635572,
-    "exact_texts": 0,
-    "exact_normalized": 154,
-    "sha256": "61fb00e6558320984c46375cc5c1deb8205b23eddf8185a90db258a7073d6af8"
-  }
+  "score_sha256": "ec990f4e0edd84ccadd3384bcdfaa74f91cf49245470286c3d1fbdcd86eda76b"
 }

@@ -20,32 +20,30 @@ test('file startup pairs cover fresh and saved weights with identical timed spea
     assert.equal(+r.requests,r.cache==='empty'?5:0);
     assert.ok(+r.firstMs>0 && +r.firstMs<=+r.textMs && +r.textMs<=+r.readyMs && +r.searchMs>0);
     assert.ok(Math.abs(+r.selectionMs + +r.readyMs - +r.wallMs)<0.2);
-    const key=[r.platform,r.code,r.leadMs,r.mbps,r.pair].join('/');
+    const key=[r.platform,r.code,r.leadMs,r.mbps,r.run].join('/');
     const runs=pairs.get(key)??[];
-    runs.push(r.site+'-'+r.cache);
+    runs.push(r.cache);
     pairs.set(key,runs);
   }
   for (const os of ['win32','darwin']) {
     for (const [profile,n] of [['ru/3000/100',4],['ru/0/100',4],['en/3000/100',2],['ru/3000/40',2],['ru/3000/1000',4]]) {
       for (let i=1;i<=n;i++) {
-        const order=['baseline-empty','baseline-saved','candidate-empty','candidate-saved'];
-        assert.deepEqual(pairs.get([os,profile,i].join('/')),i%2?order:order.slice(2).concat(order.slice(0,2)));
+        assert.deepEqual(pairs.get([os,profile,i].join('/')),['empty','saved']);
       }
     }
   }
   assert.equal(pairs.size,32);
 });
 
-test('each browser comparison preserves the transcript, timing, turns and exported text', async () => {
-  const builds = new Map(), recordings = new Map(), groups = new Map();
+test('each browser run preserves the transcript, timing, turns and exported text', async () => {
+  const modules = new Set(), recordings = new Map(), groups = new Map();
   for (const r of await rows('runs','web')) {
     const group = [r.device,r.chrome,r.file,r.asr_backend,r.mode].join('/');
-    const counts = groups.get(group) ?? {before:0,after:0,expected:r.asr_backend==='CPU'?2:5};
-    counts[r.build==='optimized' ? 'after' : 'before']++;
+    const counts = groups.get(group) ?? {seen:0,expected:r.asr_backend==='CPU'?2:5};
+    counts.seen++;
     groups.set(group,counts);
     assert.match(r.module_sha256,/^[a-f0-9]{64}$/);
-    if (builds.has(r.build)) assert.equal(r.module_sha256,builds.get(r.build));
-    builds.set(r.build,r.module_sha256);
+    modules.add(r.module_sha256);
     const digests = [r.input_sha256,r.text_sha256,r.timing_sha256];
     if (r.mode==='joint') {
       digests.push(r.turns_sha256);
@@ -66,15 +64,14 @@ test('each browser comparison preserves the transcript, timing, turns and export
     assert.ok(+r.asr_compute_ms>0 && +r.asr_compute_ms<=+r.asr_elapsed_ms+1 && +r.asr_elapsed_ms<=+r.total_ms+1);
     assert.ok(Math.abs(1000*r.audio_s/r.asr_compute_ms - r.model_realtime_x)<.002);
   }
-  assert.equal(new Set(builds.values()).size,2);
+  assert.equal(modules.size,1);
   assert.equal(groups.size,14);
-  for (const [key,{before,after,expected}] of groups) {
-    assert.equal(before,expected,key);
-    assert.equal(after,before,key);
+  for (const [key,{seen,expected}] of groups) {
+    assert.equal(seen,expected,key);
   }
   const exports = new Map(), app = new Map();
   for (const r of await rows('ui','web')) {
-    const key = [r.device,r.language,r.build,r.lead_ms,r.reused].join('/');
+    const key = [r.device,r.language,r.lead_ms,r.reused].join('/');
     app.set(key,(app.get(key) ?? 0)+1);
     assert.ok(+r.first_row_ms<=+r.seven_rows_ms && +r.seven_rows_ms<=+r.twenty_rows_ms);
     assert.ok(+r.twenty_rows_ms<=+r.new_file_ms && +r.new_file_ms<=+r.finished_ms);
@@ -84,24 +81,24 @@ test('each browser comparison preserves the transcript, timing, turns and export
     exports.set(r.language,r.txt_sha256);
   }
   assert.equal(exports.size,2);
-  assert.equal(app.size,32);
+  assert.equal(app.size,16);
   for (const count of app.values()) assert.equal(count,3);
 });
 
 test('search percentiles can be recomputed independently per browser and language', async () => {
   const series = new Map();
   for (const r of await rows('search','web')) {
-    const key = [r.device,r.chrome,r.language,r.build,r.series].join('/');
+    const key = [r.device,r.chrome,r.language,r.series].join('/');
     const prior = series.get(key);
     assert.equal(+r.rank,prior ? +prior.rank+1 : 1);
     assert.ok(+r.latency_ms>0 && (!prior || +r.latency_ms>=+prior.latency_ms));
     series.set(key,r);
   }
-  assert.equal(series.size,16);
+  assert.equal(series.size,8);
   for (const r of series.values()) assert.equal(+r.rank,r.language==='ru'?95:90);
   const restarts = new Map();
   for (const r of await rows('search-start','web')) {
-    const key = [r.device,r.chrome,r.language,r.build,r.series].join('/');
+    const key = [r.device,r.chrome,r.language,r.series].join('/');
     assert.ok(series.has(key));
     assert.ok(+r.latency_ms>0 && +r.focus_ms>=+r.lead_ms-1);
     assert.equal(r.first_hit,r.language==='ru'?'57:56':'12:38');

@@ -9,7 +9,7 @@ There is no warranty. This project is independent of the upstream maintainers.
 The port dated 2026-12-16 replaces execution of the upstream Rust recognizer with
 a Python reader for TZF3, FP16 inference, GPU kernels and a greedy Russian
 decoder. It adds file batching, streaming, benchmarking and reproducibility
-checks. Version 0.2.0 adds [MLX](https://github.com/ml-explore/mlx) with
+checks. Apple Silicon support uses [MLX](https://github.com/ml-explore/mlx) with
 custom Metal kernels and a convolutional graph built with
 [Core ML Tools](https://github.com/apple/coremltools). The NVIDIA build uses
 PyTorch and Triton. Optional M4A conversion invokes the local FFmpeg command.
@@ -28,7 +28,7 @@ dataset revisions with published results and respect each source's terms.
   source metadata locally. The primary transcripts come from GigaAM-v3-e2e-CTC.
   They are useful for measuring disagreement between recognizers.
 
-## Apple kernels in 0.3.0
+## Apple kernels
 
 [tiles.py](tinyasr_cuda/apple/tiles.py) uses the SIMD-group lane mapping from
 [MLX 0.32.5](https://github.com/ml-explore/mlx/blob/v0.32.5/mlx/backend/metal/kernels/steel/gemm/mma.h)

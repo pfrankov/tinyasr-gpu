@@ -60,9 +60,22 @@ for (const [language,{file,reference,referenceBytes,referenceHash}] of Object.en
 
 // The app carries only the two sets of aggregates, never transcripts,
 // GPU dependencies or the books inside its decoder.
+test('Russian White Nights has a self-contained reference for offline benchmarks',async()=>{
+  const fixture='tests/fixtures/white-nights-ru';
+  const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+  const bytes=await readFile(fixture+'.wer.json');
+  assert.equal(sha(bytes),'ac615f350c686a6c3840f49bd7baf22dca9c6da66c2f3b964c5ae50df1b2c769');
+  const {words,vocabulary,audio}=JSON.parse(bytes);
+  assert.equal(audio,sha(await readFile(fixture+'.opus')));
+  assert.equal(words.length,8541);
+  assert.ok(words.every(id=>typeof vocabulary[id]==='string' && vocabulary[id].length));
+});
+
 test('native comparison uses the measured median on the same hour, excluding warm-up', async()=>{
   const rows=await reportTable('demo-native');
   const gpu='NVIDIA GeForce RTX 4090';
+  const engines={tinyasr:'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo',
+    'whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
   const models=['tinyasr','gigaam','parakeet','whisper-turbo'];
   const all=[...models,'whisper-large'];
   assert.equal(rows.length,all.length*4*Object.keys(examples).length);
@@ -75,7 +88,7 @@ test('native comparison uses the measured median on the same hour, excluding war
       const series=group.filter(row=>row.model===model);
       assert.deepEqual(series.map(row=>+row.run),[0,1,2,3]);
       for (const row of series) {
-        assert.equal(row.gpu,gpu);
+        assert.deepEqual([row.gpu,row.backend,row.engine],[gpu,'cuda',engines[model]]);
         assert.equal(row.warmup,String(row.run==='0'));
         assert.equal(row.audio_sha256,audio);
         assert.equal(row.reference_sha256,example.referenceHash);
@@ -97,4 +110,36 @@ test('native comparison uses the measured median on the same hour, excluding war
       assert.deepEqual(example.benchmark[model],{edits:+median.edits,ms:+median.ms});
     }
   }
+});
+
+test('published native numbers use the matching CUDA median and the separate compute test',async()=>{
+  const readme=await readFile('README.md','utf8');
+  const report=await readFile('docs/demo-native.md','utf8');
+  const rows=await reportTable('demo-native');
+  const names={tinyasr:'TinyASR · WhisperServer',parakeet:'Parakeet TDT v3',
+    gigaam:'GigaAM v4 RNN-T','whisper-turbo':'Whisper large-v3-turbo'};
+  const speed=value=>Math.round(value).toLocaleString('en-US')+'×';
+  for (const [id,name] of Object.entries(names)) {
+    const line=[name];
+    for (const lang of ['ru','en']) {
+      const runs=rows.filter(r=>r.language===lang && r.model===id && r.warmup==='false')
+        .sort((a,b)=>a.ms-b.ms);
+      const r=runs[1];
+      const duration=(+r.ms/1000).toFixed(3)+' s';
+      line.push(duration,speed(3600000/r.ms),r.wer+'%');
+      assert.ok(report.replaceAll('**','').includes('| '+[name,r.edits,r.wer+'%',duration].join(' | ')+' |'));
+    }
+    assert.ok(readme.includes('| '+line.join(' | ')+' |'),name);
+  }
+  const record=JSON.parse(await readFile('docs/cuda-compute.json','utf8'));
+  assert.deepEqual([record.device,record.card,record.samples,record.segments,record.duration_s],
+    ['cuda','NVIDIA GeForce RTX 4090',57600000,276,3600]);
+  assert.deepEqual([record.config.batch,record.config.decode,record.config.chunk],[48,256,16]);
+  for(const key of ['audio_sha256','model_sha256','text_sha256']) assert.match(record[key],/^[a-f0-9]{64}$/);
+  const times=record.compute_s.slice().sort((a,b)=>a-b);
+  assert.equal(times.length,7);
+  assert.ok(times.every(t=>Number.isFinite(t) && t>0));
+  assert.deepEqual([record.best_s,record.median_s],[times[0],times[3]]);
+  assert.deepEqual([record.best_x,record.median_x],[3600/times[0],3600/times[3]]);
+  assert.ok(readme.includes(speed(record.best_x)+' peak · '+speed(record.median_x)+' median'));
 });

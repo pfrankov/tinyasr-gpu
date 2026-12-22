@@ -1,7 +1,6 @@
 // An otherwise empty page hosts the distributable module. Warm up once,
 // then time each complete call and its separate model-only intervals.
 import { chromium, webkit, firefox } from 'playwright';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -27,10 +26,8 @@ async function demoScore(text) {
   const clip=examples[language];
   if (!control && (!clip || resolve(file)!==resolve('web',clip.file)))
     throw Error('DEMO_WER=1 requires a known recording and its matching language');
-  // Keep historical reference words out of the app and all recognition inputs.
-  const reference=control
-    ? execFileSync('git',['show','8becc5c065c5ed89fa7b68014bbc180f12f1ff4b:web/example.wer.json'])
-    : await readFile(resolve('web',clip.reference));
+  // Load the reference only for scoring, after recognition has finished.
+  const reference=await readFile(control ? 'tests/fixtures/white-nights-ru.wer.json' : resolve('web',clip.reference));
   const expected=control?'ac615f350c686a6c3840f49bd7baf22dca9c6da66c2f3b964c5ae50df1b2c769':clip.referenceHash;
   const {words,vocabulary,audio}=JSON.parse(reference);
   const sha=data=>createHash('sha256').update(data).digest('hex');

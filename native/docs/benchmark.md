@@ -29,16 +29,15 @@ file throughput. It cannot establish how much speech was correctly recognized.
 Padding is excluded. Empty files, empty
 clips and their time ranges are recorded. With `--strict`, measured runs must
 have nonempty files and clips, and the same output hash across repeats. The
-long-form cases enforce these checks. With one cycle per run, versions 0.3.0 and up
-require strict runs to match the initial output. The CLI reports
+long-form cases enforce these checks. With one cycle per run, strict mode
+requires each pass to match the initial output. The CLI reports
 `initial_matches_measured` for this comparison and uses null for unequal
-cycle counts. Some archived runs predate that field. Their individual
-hashes allow the same check. FLEURS contains some cuts with empty
+cycle counts. FLEURS contains some cuts with empty
 text, so it is scored on all complete utterances, including any omissions.
 
 ## Reference runs
 
-The [Apple Silicon guide](apple.md) records the Metal and hybrid results.
+The [Apple Silicon guide](apple.md) covers the Metal and hybrid commands.
 The Mac tests use a single complete pass per measured run. Fast WAV uses 11
 timed runs. Other long-form cases use three. The file and resident cases
 within each profile use the same grouping. Both devices repeat each
@@ -48,29 +47,17 @@ the hash of every measured output.
 
 ### NVIDIA CUDA
 
-The original 0.1.0 NVIDIA reports were measured on one RTX 3090 with a 350 W power limit,
-a Core i9-11900K, Linux x86-64, CPython 3.12.13 and driver 595.91.07. Inputs
-and output used local tmpfs. Every long-form row used one warm-up pass followed
-by three timed runs of six corpus passes each. No other compute process was
-observed on the GPU during these timed runs.
-
-| Mode | Seconds per measured run | Combined time | Audio hours | Speed |
-|---|---|---:|---:|---:|
-| [WAV files](../benchmarks/wav.json) | 16.25, 16.10, 16.15 | 48.501 s | 163.228 | 12,116× |
-| [Resident PCM](../benchmarks/resident.json) | 15.63, 15.67, 15.69 | 46.992 s | 163.228 | 12,505× |
-
-For the combined rate, divide the sum of audio seconds by the sum of measured
-wall seconds. Divide by 60 for audio hours per minute or multiply by 24 for
-a daily projection. Throughput on a folder of unrelated short utterances can
-differ substantially. A real-time latency guarantee needs a separate test.
+For each long-form case, `reproduce.py` runs three timed passes of six cycles
+on CUDA. The same files repeat in the same order. Count each source recording
+once when reporting the size of the corpus. Count the audio in every timed cycle
+when calculating throughput.
 
 On NVIDIA the optional `--monitor` samples the visible card via NVML approximately every
 100 ms. The summary includes only samples in measured runs. A busy percentage
 is the fraction of time one or more kernels ran on the card. Other processes
 can contribute. The concurrent process count is null when NVML cannot identify the current
 process, for example in a container with a different PID namespace. Time windows shorter than
-one sampling interval may have no sample. The reference reports use the same
-fields from an external NVML sampler. The model timing does not require NVML.
+one sampling interval may have no sample. The model timing does not require NVML.
 
 ## Data
 
@@ -78,16 +65,13 @@ fields from an external NVML sampler. The model timing does not require NVML.
   contains 193 stereo FLAC recordings at 44.1 or 48 kHz. The WAV command
   averages channels in float32, uses a streaming SoXR MQ converter and writes
   522,328,753 mono PCM16 samples at 16 kHz. The encoder processed 2,600 clips
-  per pass. The Mac throughput cases cover 7,800 measured clips each. Each
-  NVIDIA throughput case covers 46,800 measured clips. Its primary reference is machine
+  per pass. The number of cycles and repetitions depends on the device and profile. Its primary reference is machine
   generated. `machine_reference_disagreement` quantifies transcript differences
   against that ASR system. See the [dataset card](https://huggingface.co/datasets/lab260/Balalaika-longform#licensing-and-attribution)
   for credits, processing and source licenses.
 - [Google FLEURS, ru_ru](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru)
-  is checked against its reference text. The [test split](../benchmarks/test.json)
-  has 775 files and 950 edits in 15,105 words. The NVIDIA [dev split](../benchmarks/dev.json)
-  has 356 files and 382 edits in 6,501 words. All files returned text.
-  The two splits had 10 of 861 and 6 of 389 clips with no emitted text.
+  is checked against its reference text. The test split has 775 files and 15,105 words.
+  The development split has 356 files and 6,501 words.
   Word error rate sums word-level Levenshtein distances per file and divides by
   reference words. Normalization uses NFKC, lowercase and ё → е. Punctuation
   separates words. Numbers remain as written. The score does not describe
@@ -134,6 +118,11 @@ source files. Always give its word error rate alongside speed.
 `--check-only` needs the prepared dataset, JSONL files and summaries.
 It does not load either accelerator runtime. An existing reference from
 another architecture may have different prepared audio bytes.
+
+The [control files](../benchmarks/) pin the input, model, grouping, sample coverage
+and transcript digest for each profile. The SHA-256 of the full score object uses
+sorted keys and compact JSON. Verification recalculates the score, checks it against
+the local report, then checks the digest. Timings come from the local run.
 
 ## Interpreting differences
 

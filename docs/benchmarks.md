@@ -45,9 +45,10 @@ CPU_WORKERS=1 node scripts/benchmark.mjs cpu web/example.opus ru 1
 
 The [runner](../scripts/benchmark.mjs) imports only the SDK in an empty page and warms it with a 5.4-second WAV. Pass `webgpu`, `cpu` or `auto`, a path, a language code and 1–10 repeats. Strict modes require that backend. Check `backend` and `cpuWorkers` in the run records. The final JSON line reports `medianComputeMs`, `medianTotalMs`, `realtimeX`, `sha256` and `timingSha256`. Only the model time contributes to the app's speed indicator.
 
-The [latest browser comparison](web-performance.md) used `CPU_WORKERS=6`. Run each WebGPU case in four fresh browsers, first two calls on the control, then three and two on the optimized build, then three on the control. Run each CPU case once per browser in the same order. Use the same runner for both SDKs. Do not discard the first long call after the short warm-up.
-
-The [earlier comparison](verification.md#browser) used two series of three passes in Chrome and Edge, reversing version and language order for the second series. WebKit used three passes per version and language.
+The [browser workloads](web-performance.md) record each input and machine
+separately. For CPU measurements include the worker count. The [device
+summary](verification.md#browser) lists the first pass and Improve on each
+hour-long demo. Keep the first click separate from repeat clicks.
 
 ### Compare decoding settings
 
@@ -63,7 +64,10 @@ DICTIONARY=terms.txt WORD_SCORES=1 BEAM=5 node scripts/benchmark.mjs webgpu web/
 
 ### Measure demo WER
 
-Use the same SDK, browser and device for all three recordings. The older Russian control uses its reference from commit [8becc5c](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/web/example.wer.json), so that row requires the commit in local Git history. Both current demos are self-contained in the checkout.
+Use a single browser, SDK and device. The two public examples and the
+[Russian *White Nights* control](../tests/fixtures/white-nights-ru.opus) each
+have an independent reference. The control and its [test-only word list](../tests/fixtures/white-nights-ru.wer.json)
+are available in a source download without Git history. They do not ship with the website.
 
 ```sh
 npm run standalone
@@ -94,7 +98,8 @@ The standalone check saves the models, cuts the network connection and reopens t
 
 ### Measure first-pass ranking
 
-See [paired results](ranking/first-pass.md) for both GPUs and the CPU. Build the current SDK and a clean checkout of [5c32008](https://github.com/pfrankov/tinyasr-gpu/tree/5c320086a16ff5639418b1032eec510fcca5a031). Set `OLD_SDK` to the old `target/sdk` directory. Use [local weights](#use-local-weights) and run the commands from the current checkout.
+Build the SDK with `npm run build`. Use the same recording for both decoder
+settings. The [ranking study](ranking/first-pass.md) lists the inputs and controls.
 
 ```sh
 export CHROME_CHANNEL=chrome WORD_SCORES=1 TINYASR_MODELS_DIR="$PWD/.cache"
@@ -103,26 +108,24 @@ for lang in ru en
 do
   file=tests/fixtures/white-nights-ru.opus
   if [ "$lang" = en ]; then file=web/example-en.opus; fi
-  CANDIDATE_DIR="$OLD_SDK" BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
   CANDIDATE_DIR=target/sdk BEAM=1 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
   CANDIDATE_DIR=target/sdk BEAM=4 node scripts/benchmark.mjs webgpu "$file" "$lang" 3
 done
 ```
 
-Run each of the six possible command orders once. Reverse the order for English and alternate which language starts each round. For CPU, replace `webgpu` with `cpu` and set `CPU_WORKERS=6`. Compare the median and best `computeMs`, time to first segment and `totalMs` separately.
-
-For the archived comparison of ranked transcripts, use the [original runner and scoring setup](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/docs/benchmarks.md#measure-first-pass-ranking). The current demo benchmark always isolates the decoder.
+Reverse the order in a fresh process for each repeat. For CPU runs use
+`cpu` and record `CPU_WORKERS`. Verify the input and output hashes every time.
 
 ### Measure the Improve button
 
-See the [file window comparison](file-windows.md) for the 16, 20 and 24 second experiments. The runner compares the first and improved timeline inside each build. Across builds the number of first-pass windows can change. Repeated runs must reproduce each build’s own transcript and cues.
-
-Use a hardware WebGPU adapter. Build the current app with `npm run build`. Point `BASELINE_DIR` at a separate built `dist` directory to alternate old and new builds, or omit it for the current build alone. The runner accepts `ru` or `en` and 1–7 pairs. Leave `TINYASR_MODELS_DIR` unset to fetch the pinned assets, or supply a directory containing the speech, speaker and search assets for both languages.
+Use a hardware WebGPU adapter. Run `npm run build` and start in the project
+root. The [file window report](file-windows.md) gives per-pass error counts
+and separates model time from click-to-text latency.
 
 ```sh
 export CHROME_CHANNEL=chrome
-BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve.mjs ru 4 > improve-ru.jsonl
-BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve.mjs en 4 > improve-en.jsonl
+node scripts/benchmark-improve.mjs ru 4 > improve-ru.jsonl
+node scripts/benchmark-improve.mjs en 4 > improve-en.jsonl
 ```
 
 Each browser starts with the full one-hour demo. It clicks **Improve**, then **Undo improvement** and **Improve** again. Group `repeat: false` and `repeat: true` separately. Compare `improved.computeMs` for model work, `improved.totalMs` for the complete speech request and `actionMs` for the interval from the button click to the first animation frame after the new text is in the document. The first transcription, model download and speaker analysis finish before that click. The speed display uses only model work.
@@ -131,8 +134,7 @@ The `score` object counts errors in the visible first and improved transcripts. 
 
 ```sh
 trial="$(mktemp -d)"
-git show 8becc5c065c5ed89fa7b68014bbc180f12f1ff4b:web/example.wer.json > "$trial/previous.wer.json"
-node scripts/benchmark-improve.mjs ru 1 tests/fixtures/white-nights-ru.opus "$trial/previous.wer.json"
+node scripts/benchmark-improve.mjs ru 1 tests/fixtures/white-nights-ru.opus tests/fixtures/white-nights-ru.wer.json
 for split in dev test
 do
   data=".cache/fleurs-$split"
@@ -143,11 +145,10 @@ done
 
 The joined controls are one recording each. Their pause placement, recording dictionary and WER can differ from the separate-clip scores.
 
-To isolate audio preparation, run the following comparison without model weights. It feeds both WASM builds the same decoded Russian hour and then repeats the comparison at 1/32 amplitude. Exclude the warm-up and compare paired differences in milliseconds. The script checks the original waveform bytes and sample counts.
-
-```sh
-BASELINE_DIR=/path/to/old/dist node scripts/benchmark-improve-audio.mjs > features.jsonl
-```
+The optional [feature extractor experiment](../scripts/benchmark-improve-audio.mjs)
+needs two distinct experimental configurations. Set `BASELINE_DIR` to the
+control directory and `CANDIDATE_DIR` to the variant. Both receive the same
+PCM, without loading the speech model.
 
 For accuracy, prepare a [reference corpus](#corpora-and-accuracy). The batch runner uses the SDK ranker for all three widths. `--acoustic` measures the decoder without ranking. A single `BEAM=5` call has no first transcript to compare against. The low-level `--improve` comparison prepares a scored first pass, ranks final readings and checks for missing speech. It enables word scores and beam 5 itself. It excludes overlapping boundary checks. Use the button benchmark above and [demo WER checks](#measure-demo-wer) for the complete application path. The reported compute interval includes the second model pass and ranking. `rankMs` isolates candidate readout, word timing for alternatives and scoring. `reranked` counts changed windows before the missing-speech check. `kept` counts first-pass windows selected by that check.
 
@@ -162,9 +163,10 @@ do
 done
 ```
 
-Use `CANDIDATE_DIR=/path/to/old/dist` with `--acoustic` to measure the previous greedy decoder. The button benchmark checks for identical first passes, so compare builds with different first passes in separate invocations. The ranking table is served from the pinned repository data in local tests.
+The page benchmark includes the UI and preservation of manual edits. The
+batch runner measures the SDK on the same inputs without rendering.
 
-Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains beam 5 readings, transcripts and word timings. Use the corresponding historical checkout to reproduce earlier four-path captures. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [earlier study](improve/).
+Use the following commands to evaluate the dictionary, phrase context, frequency model and combinations on the same acoustic paths. The capture contains beam 5 readings, transcripts and word timings. Use test recordings and keep these files local. Each replay starts with empty recording memory. See [the ranking report](ranking/) and the [decoder settings](improve/).
 
 ```sh
 node scripts/benchmark-batches.mjs .cache/test 1 ru --candidates > .cache/paths.jsonl
@@ -203,18 +205,19 @@ for split in test-clean test-other
 do
   dir=".cache/libri-$split"
   "$py" scripts/prepare-librispeech.py ".cache/$split.tar.gz" "$dir"
-  CANDIDATE_DIR="$OLD_DIST" WORD_SCORES=1 BEAM=1 node scripts/benchmark-batches.mjs "$dir" 1 en --acoustic > "$dir/before.jsonl"
+  WORD_SCORES=1 BEAM=1 node scripts/benchmark-batches.mjs "$dir" 1 en --acoustic > "$dir/acoustic.jsonl"
   WORD_SCORES=1 BEAM=1 node scripts/benchmark-batches.mjs "$dir" 1 en > "$dir/first.jsonl"
   WORD_SCORES=1 BEAM=4 node scripts/benchmark-batches.mjs "$dir" 1 en > "$dir/beam4.jsonl"
   node scripts/benchmark-batches.mjs "$dir" 1 en --improve > "$dir/improved.jsonl"
-  for pass in before first beam4 improved
+  for pass in acoustic first beam4 improved
   do
     native/.venv/bin/tinyasr-ru score "$dir/references.tsv" "$dir/$pass.jsonl"
   done
 done
 ```
 
-Set `OLD_DIST` to the built `dist` directory of the earlier revision for the first command. Use the previous `target/sdk` directory only for the SDK runner. Each chapter supplies its own context, including across utterance boundaries. These scores are specific to the joined chapters.
+Each chapter supplies its own context, including across utterance boundaries.
+The acoustic-only option isolates greedy decoding without first-pass ranking.
 
 ## Live microphone
 
@@ -249,12 +252,14 @@ node scripts/benchmark-live-words.mjs webgpu 3 > words-webgpu.jsonl
 node scripts/benchmark-live-words.mjs cpu 3 > words-cpu.jsonl
 ```
 
-To reproduce the [comparison](verification.md#word-latency), set `BASELINE_DIR` to the built site from `a5fdb86` before running those two commands. The runner alternates the order of the two builds and checks equality within each language and backend. Use `CANDIDATE_DIR` for a build outside `dist`. Run one benchmark at a time with the computer awake. Each pair takes at least a minute per backend.
+For short inputs, compare each final transcript with the file run on the same PCM.
+Use [the timing study](verification.md#word-latency) for the scope of the measurements.
 
-For the current 20-second clock, repeat each sequence three times in a single take with `--long`. This gives 40.2 s of Russian and 48 s of English, crossing several full windows. Compare with a separately built [16-second release](https://github.com/pfrankov/tinyasr-gpu/tree/273b6e8d8f115aed71cf1445600525eed1de8910).
+Use `--long` to exercise confirmed 20-second windows. Each sequence repeats
+three times in a single take, giving 40.2 s of Russian and 48 s of English.
+Keep word timing separate from hardware counter collection.
 
 ```sh
-export BASELINE_DIR=/path/to/previous/dist
 export CHROME_CHANNEL=chrome
 for backend in webgpu cpu; do
   node scripts/benchmark-live-words.mjs "$backend" 3 --long > "long-$backend.jsonl"
@@ -262,9 +267,11 @@ for backend in webgpu cpu; do
 done
 ```
 
-Use independent latency and load runs. The runner checks the final text, every cue, margins and speaker turns against an upload of the recorded WAV within each build. A change of window size can change the digest across builds. The latency comparison stops if the two versions match different word positions in the reference. Review those transcripts before comparing latency. The words shown during a draft never become reference material.
-
-For the [20-second recording comparison](file-windows.md#live-speech), use `273b6e8` for the earlier build. Keep the machine free of other benchmarks. Match each pair by backend, input hash, language and pair number. Pool the matched positions across both languages for the median, arithmetic mean and nearest-rank 90th percentile. Sum browser CPU time and WebGPU pass time separately over the same audio duration. The two workloads can overlap. On macOS, set `TINYASR_MAC_COUNTERS=1` before the load runs to include the Chrome processes’ energy counters. Keep the CPU and GPU time columns separate from those counters.
+The runner checks the final text, every cue, margins and speaker turns against
+an upload of the recorded WAV. Match each run by backend, input hash and language.
+The [live report](file-windows.md#live-speech) pools matched positions across
+both languages for each device and backend. Keep the machine free of other
+benchmarks during the test.
 
 - The 13.4 s Russian input combines the [FLEURS fixture](../tests/fixtures/ru.wav) and the first eight seconds of the [Russian White Nights recording](../tests/fixtures/white-nights-ru.opus). The 16 s English input combines eight seconds from the English example at 0 and 1,820 s. Both recordings change speakers.
 - The script lists approximate word endings in milliseconds, marked by listening to the clips and inspecting the waveform. It aligns visible words in order, ignoring case and punctuation. Consecutive words can blend together, so the results describe these clips and have no sample-level precision.
@@ -275,14 +282,14 @@ For the [20-second recording comparison](file-windows.md#live-speech), use `273b
 <a id="live-load"></a>
 ### CPU and GPU work during recording
 
-Use the same prerequisites as for [word latency](#word-latency). To reproduce the [resource comparison](verification.md#live-efficiency), build [1e036ee](https://github.com/pfrankov/tinyasr-gpu/commit/1e036eeb5b18384f4a4de6045e2dcbf9efca5d70) in a separate checkout and point `BASELINE_DIR` at its `dist`. Omit that variable for a single build. Run the commands sequentially.
+Use the same prerequisites as for [word latency](#word-latency). Run the
+[workload check](verification.md#live-efficiency) in a separate browser session
+so collecting hardware counters does not affect the word timing run.
 
 ```sh
 export CHROME_CHANNEL=chrome
-export BASELINE_DIR=/path/to/previous/dist
 node scripts/benchmark-live-words.mjs webgpu 3 --load > load-webgpu.jsonl
 node scripts/benchmark-live-words.mjs cpu 3 --load > load-cpu.jsonl
-node scripts/benchmark-live-encoder.mjs ru 10 > fixed-webgpu.jsonl
 node tests/live-encoder.mjs webgpu ru
 node tests/live-encoder.mjs cpu ru
 ```
@@ -314,19 +321,22 @@ nvidia-smi --query-gpu=timestamp,power.draw,clocks.current.graphics,utilization.
 | `speech` | The same Russian and English inputs as the word timing test. |
 | `room` | 16 s of deterministic quiet noise with a 100 Hz and a 173 Hz tone. |
 | `pauses` | Both English readers with 6 s of noise between them and 10 s at the end. |
-| `background` | 32 s of English speech, with the SDK's `previewEnabled` set to false. The earlier build ignores that property and continues drafting. This compares scheduling policies. Chrome itself stays visible. |
+| `background` | 32 s of English speech with previewEnabled set to false. |
 
 If another workload interrupts a comparison, exclude the affected measurement and repeat it. Set `LIVE_CASE` to `speech-ru`, `speech-en`, `room`, `pauses`, `background` or `meeting` and `LIVE_PAIR` to the original pair number. For example, `LIVE_CASE=pauses LIVE_PAIR=2 node scripts/benchmark-live-words.mjs webgpu 3 --load` runs the second pair in reverse order, with both warm-ups.
 
-For separate launches, omit `BASELINE_DIR` and run each build as `CANDIDATE_DIR`. Label the outputs by build, since a single-build run always reports `after`. Alternate the order between pairs. Verify matching browser versions, input and output hashes before calculating a difference.
-
-For each backend, compare matching `input` digests in alternating order and verify identical `output` digests within each build. Sum times over equal amounts of audio. Divide total time by the number of runs for cost per recording. Divide it by total recorded time for cost per second.
+For each backend, match the recording and input digest and check the transcript
+digest across repeats. Sum CPU and GPU work separately over the load runs.
+Use the actual measurement interval as the denominator for utilization.
 
 - `cpuMs` sums the change in CPU time across processes in the isolated Chrome instance, including the renderer, browser, utility processes and GPU process. Multiple threads can run at once. This includes the overhead of the timing hooks in profiled runs.
 - WebGPU needs the adapter's `timestamp-query` feature. `gpuMs` sums the measured durations of compute passes on the speech and speaker devices. `devices` gives each worker's breakdown, including passes rounded to zero. `groups` counts dispatched workgroups. Workgroups vary in cost, and passes can overlap. Neither metric covers graphics rendering or data transfers.
 - `drafts` counts speech previews. `voiceUpdates` counts analyzed batches, including complete observations. A faster model may fit more previews into a second. Keep the timing and output checks alongside the resource numbers. These counters cannot tell you the temperature or power draw of the laptop.
 
-The [fixed schedule](../scripts/benchmark-live-encoder.mjs) isolates GPU encoder work. It requires both builds. Each sees the same 16 growing windows from 160 ms to 16 s, starting 17,600 samples into the repeated [Russian fixture](../tests/fixtures/ru.wav). Warm-up checks a SHA-256 digest of every projection against the other build. The timed pairs alternate order, clear the live cache between takes and read the timestamp queries once at the end. Take the median of the `gpuMs` array. This measurement excludes the decoder, speaker grouping, display, microphone clock and transfers.
+To compare two encoder schedules, set `BASELINE_DIR` and `CANDIDATE_DIR`
+to their respective builds and run `node scripts/benchmark-live-encoder.mjs ru 10`.
+The [fixed schedule](../scripts/benchmark-live-encoder.mjs) removes timing-dependent
+preview choices from the workload.
 
 The [encoder check](../tests/live-encoder.mjs) also compares full and cached projections bit for bit, along with tokens, timestamps and score margins. It includes a shortened window, modified samples, two consecutive takes and a WebGPU file batch between live passes. It checks the parameter upload size and forces device loss during a live pass in Auto. The retry and following projection must match fresh CPU results.
 
@@ -370,7 +380,7 @@ Use a fresh browser profile. In the Network panel, keep the network log and sele
 | French | 1 | 2 | 2 | 1 | 77.7 MB |
 | Amharic | 1 | 2 | 0 | 0 | 66.6 MB |
 
-The selected word table has high priority alongside speech. A browser with the previous speech checkpoint only needs the new word table to update recognition. The first pass uses it for completed windows. Live drafts bypass ranking. **Improve** reuses the same weights. The built-in demo also fetches its own reference and scoring worker. Neither is needed for an upload.
+The selected word table has high priority alongside speech. The same verified file is shared by the first pass and Improve.
 
 Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
 
@@ -399,9 +409,8 @@ node scripts/cache-speakers.mjs --with-search
 node scripts/benchmark-review.mjs 5 > word-review.csv
 ```
 
-Set `BASELINE_DIR` to another built site with the same pause detector and expected transcript. The runner alternates the two sites, each with its own browser storage. It accepts one to seven measured passes per language. Run 0 starts with an empty profile and populates the vocabulary. Use later runs for warm medians.
-
-For the [archived review comparison](https://github.com/pfrankov/tinyasr-gpu/blob/693c94d34ad49013fc9021ff9176fbfdf38d6b66/docs/benchmarks.md#word-review-and-learning), run the script from `693c94d` against `ea44149`. Both used 277 Russian paragraphs. The same recording now produces 279 paragraphs. The [accuracy and queue benchmark](optimization/reproduce.md) can compare different cuts.
+Run each language in a fresh profile. Keep warm-up separate from measured
+calls and compare the saved transcript hashes before aggregating results.
 
 `model_ms` contains only ASR computation. `word_review_ms` times the final spelling check, local learning and any immediate text update. The two times from file selection end at the reviewed text (`text_ready_ms`) and the complete document with speaker labels (`app_ready_ms`). The script records counts and a digest, leaving the actual words out of the CSV. See [review precision and recall](recognition.md#word-review-results) for the separate comparison with human references.
 
@@ -420,7 +429,8 @@ The [choice benchmark](../scripts/benchmark-choices.mjs) reopens each selected W
 
 The Russian control is [White Nights](../tests/fixtures/white-nights-ru.opus). Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
 
-Prepare the [local speech archive](#use-local-weights) first. These commands time the current app. For the [archived two-build comparison](https://github.com/pfrankov/tinyasr-gpu/blob/97b92981efdf52f987ce6db7816f5ddcc1f99683/docs/benchmarks.md#measuring-file-startup), run the script from `97b9298` against `817f8a4`. That study predates the change to Russian pause detection.
+Prepare the [local speech archive](#use-local-weights). These commands
+exercise both empty and saved model caches in the same browser profile.
 
 ```sh
 npm ci
@@ -437,7 +447,9 @@ node scripts/benchmark-startup.mjs ru 3000 1000 4 > gigabit.jsonl
 
 The arguments select the recording language, picker delay in milliseconds (zero drops immediately), shared throughput in Mbit/s and number of pairs. Set `CANDIDATE_DIR` to use another build in place of `dist`. For a paired run, set `BASELINE_DIR` to the matching control build. Use the same compiler, language settings and pause detector on both sides. On Windows set the directories using PowerShell environment variables and run the same Node commands.
 
-Each pair reverses the order of the two builds. Each build gets a fresh browser context, then a second run after reloading the page with saved weights. A loopback server serves the five pinned files with a 50 ms response delay and shares the byte budget across writable connections. The browser runs the actual WebGPU models and indexes the transcript. This controls network variation but cannot predict CDN response times.
+Each run uses a fresh context, then a second page with the saved weights.
+Check the digests, request counts, speaker assignments and search hit before
+summarizing the timings.
 
 Each JSON line records milliseconds. Compare medians separately by browser, language, rate, gesture and cache state. `selectionMs` runs from the gesture to the selected file. `firstMs`, `textMs` and `readyMs` start at selection and end at the first paragraph, all text and the final speaker result respectively. `wallMs` includes selection. `searchMs` starts when the first phrase is pasted and ends at the highlighted result after layout. The runner checks the paragraph count, the digest of timestamped text and visible speaker assignments, the semantic match time and the exact set of model requests.
 
@@ -476,7 +488,8 @@ Without `TINYASR_MODELS_DIR` the browser downloads the language and voice models
 
 Measure from the call to `transcribe()`. `firstTextMs`, `sevenPhrasesMs` and `twentyPhrasesMs` mark the first, seventh and twentieth nonempty text events. Short files can omit later marks. These measurements also work without speakers. `firstAnalysisMs` is the first completed voice-model batch. `soundtrackMs` marks the video WAV becoming available. `transcribedMs` records when the ASR text is complete. `computeMs` and `voiceMs` measure the two overlapping model workloads independently. Never add them. `totalMs` includes decoding, any remaining model setup, grouping and callbacks.
 
-For a version comparison, run the same benchmark script against each built `target/sdk/tinyasr.mjs`. Use identical input bytes, backend and worker limits. Restart the browser between series and reverse the order of the builds in the second series. Check `sha256`, `timingSha256` and `turnsSha256` for the same device and backend. They cover the transcript, the segment and word timing JSON, and the complete list of speaker turns. Hashing runs outside the timer.
+Use identical input bytes and record both backend names. If measuring ASR
+and speaker work at the same time, use the full call duration as the wall clock.
 
 The [combined runs](diarization.md#combined-processing) used an hour of English, with a looping test pattern and the existing audio sample. To generate that MP4 locally with FFmpeg, run the following in an empty scratch directory with `REPO` set to the absolute path of the checkout. This is a fixture generator only.
 
@@ -555,7 +568,7 @@ For native Rust callers, `quality::Audio::from_samples` borrows 16 kHz mono floa
 
 The Russian package requires Python 3.12 and [uv](https://docs.astral.sh/uv/). Choose one of `make cuda` on Linux x86-64 with NVIDIA, `make metal` on Apple Silicon or `make coreml` for Metal plus Core ML. These targets install the pinned package, prepare `.cache/en-ru-uk.tzf` and check a short fixture. See the [platform requirements](../native/README.md).
 
-Use the archived Russian *White Nights* fixture to reproduce the published measurements. Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
+Use the Russian *White Nights* test fixture to reproduce the published measurements. Prepare a mono PCM16 WAV at 16 kHz once. File conversion and model setup stay outside inference timing. Use the same WAV on every host.
 
 ```sh
 mkdir -p .cache
@@ -618,7 +631,7 @@ asr=native/.venv/bin/tinyasr-ru
 "$asr" bench .cache/ru-1h.wav .cache/fast-pcm --model .cache/en-ru-uk.tzf --profile fast --chunk 9 --preload-pcm --repeat 5 --strict
 ```
 
-On NVIDIA, use `--device cuda` without an Apple profile. To reproduce the original one-hour resident CUDA series, use `--repeat 3 --preload-pcm --strict` twice in separate processes. For the standard hybrid on Apple Silicon, use `--device metal-ane` with no profile. For the file counterpart of a resident test, omit `--preload-pcm` and change the output directory.
+On NVIDIA, use `--device cuda` without an Apple profile. For a one-hour resident CUDA series, use `--repeat 3 --preload-pcm --strict`. For the standard hybrid on Apple Silicon, use `--device metal-ane` with no profile. For the file counterpart of a resident test, omit `--preload-pcm` and change the output directory.
 
 Read `summary.json` in each result directory. `measured[].sec` contains per-run wall times. `per_hour` is combined throughput. Check `initial_matches_measured` when applicable, `identical_measured_outputs`, `all_files_nonempty` and `all_parts_nonempty`. A strict failure leaves the report on disk for diagnosis. Check `empty_ranges_s` in the JSONL output.
 
@@ -645,16 +658,13 @@ Replace `test` with `dev` for FLEURS development data. The [per-file runner](../
 
 For live **quality** checks, use `--live` on short mono recordings. The runner delivers part of each recording, waits for a real draft, then supplies the remaining samples and finishes. This exercises the same PCM16 conversion as the microphone. Delivery is accelerated, so use the [word latency test](#word-latency) for timings.
 
-With `BASELINE_DIR` pointing at the earlier site's build and the new site in `dist`, compare the Russian FLEURS development split as follows. Substitute `cpu` for `webgpu` to check the CPU path.
+To check live Russian recognition against independent references, run
 
 ```sh
 asr=native/.venv/bin/tinyasr-ru
 "$asr" corpus fleurs-dev .cache/live-dev
-CANDIDATE_DIR="$BASELINE_DIR" node scripts/corpus.mjs webgpu .cache/live-dev/audio --live > .cache/live-before.jsonl
-node scripts/corpus.mjs webgpu .cache/live-dev/audio --live > .cache/live-after.jsonl
-"$asr" score .cache/live-dev/references.tsv .cache/live-before.jsonl
-"$asr" score .cache/live-dev/references.tsv .cache/live-after.jsonl
-"$asr" compare .cache/live-before.jsonl .cache/live-after.jsonl
+node scripts/corpus.mjs webgpu .cache/live-dev/audio --live > .cache/live.jsonl
+"$asr" score .cache/live-dev/references.tsv .cache/live.jsonl
 ```
 
 Check that every `partialCount` is positive. For each filename the same `segmentSha256` means the complete segment JSON matched, including text, token offsets, word timing and score margins. Compare within a backend because the segment also records the backend name.
@@ -666,54 +676,50 @@ For Balalaika, use the original WAV set. Its reference transcripts are machine-g
 node scripts/benchmark-batches.mjs .cache/balalaika 3 ru > .cache/batch-bal.jsonl
 ```
 
-The archived WAV set has `inputSha256` equal to `523b1ba8e1ed83b1db5350442d06df995e976091dc201b37016a442e282b7714`. A different set of files is a separate experiment.
+The pinned WAV set has `inputSha256` equal to `523b1ba8e1ed83b1db5350442d06df995e976091dc201b37016a442e282b7714`. A different set of files is a separate experiment.
 
-### Compare RTX 3090 and RTX 4090
-
-Use the [NVIDIA protocol](../native/docs/benchmark.md#nvidia-cuda). The reference setup uses local tmpfs for inputs and outputs. Each long-form measurement runs six passes over 193 WAV files. Each FLEURS split uses one pass after warm-up. Score all utterances, including those with empty segments.
-
-```sh
-asr=native/.venv/bin/tinyasr-ru
-"$asr" corpus fleurs-dev .cache/dev
-"$asr" bench .cache/balalaika .cache/cuda-wav --model .cache/en-ru-uk.tzf --device cuda --repeat 3 --cycles 6 --strict
-"$asr" bench .cache/balalaika .cache/cuda-pcm --model .cache/en-ru-uk.tzf --device cuda --repeat 3 --cycles 6 --preload-pcm --strict
-"$asr" bench .cache/test .cache/cuda-test --model .cache/en-ru-uk.tzf --device cuda --repeat 1
-"$asr" bench .cache/dev .cache/cuda-dev --model .cache/en-ru-uk.tzf --device cuda --repeat 1
-```
-
-The RTX 4090 comparison repeated this series in the order PCM, WAV, dev, test with fresh result directories. The RTX 3090 numbers come from the [archived reports](../native/benchmarks/). Check the model digest, corpus digest, versions and batch settings when comparing. To match the archived Apple Silicon tests, follow the [Metal and Core ML protocol](../native/docs/apple.md) and [profile-specific settings](../native/docs/performance.md). Those tests used a different M4 Pro configuration.
 
 ## Recalculate the results
 
-The [CSV](benchmarks.csv) contains 448 timed measurements and 40 rejected runs. The first eight columns identify a comparison group. Warm-ups and the first cold call in each app series are excluded. Each per-file SDK row for Balalaika sums 193 separate calls. The CUDA corpus rows count all passes in the measured batch.
-
-- `timer` identifies the measurement in `measured_s`. Use `model` for inference, `queue` for native throughput and `full call` for the early SDK measurements. Where recorded, `full_call_s` gives the whole browser call separately.
-- `audio_s` is the amount of audio counted by that protocol. `speed_x` is a rounded display value. Use the seconds columns for calculations.
-- `status=rejected` identifies failed strict checks on the one-hour recording. These rows keep the times and empty segment counts for diagnosis and have no speed value. The FLEURS accuracy tests retain every utterance, including empty segments, when calculating `wer_pct`. Blank fields indicate missing or inapplicable data.
-
-This example uses only the Python standard library. It prints the paired browser results for the current SDK. Change the filter to select another experiment. Keep different hardware, configurations, inputs and timers in separate groups.
+Use the primary source for the measurement you need. The [CUDA model timer](cuda-compute.json)
+starts with acoustic features in memory. The [streaming CLI](optimization/cuda-hour.csv)
+accepts the same audio in 20 ms packets. The [native model comparison](demo-native.csv)
+uses the two demo hours, with a fresh transcript state and PCM in memory.
+The [browser report](file-windows/clicks.csv) also records how long the interface
+takes to show the result.
 
 ```sh
 python3 - <<'PY'
 import csv
-from collections import defaultdict
+import json
+from pathlib import Path
 from statistics import median
 
-groups = defaultdict(list)
-with open('docs/benchmarks.csv', encoding='utf-8', newline='') as f:
-    for row in csv.DictReader(f):
-        if row['status'] != 'measured':
-            continue
-        if row['experiment'] != 'Browser SDK' or row['configuration'] != 'Batched':
-            continue
-        key = tuple(row[k] for k in ('runtime', 'machine', 'experiment', 'backend',
-                                     'configuration', 'input', 'language', 'timer'))
-        groups[key].append((float(row['audio_s']), float(row['measured_s'])))
-
-for key, runs in groups.items():
-    audio, times = zip(*runs)
-    assert max(audio) - min(audio) < 0.001
-    print(' / '.join(key), f'n={len(times)}', f'best={audio[0]/min(times):,.0f}×',
-          f'median={audio[0]/median(times):,.0f}×', f'combined={sum(audio)/sum(times):,.0f}×')
+docs = Path("docs")
+model = json.loads((docs / "cuda-compute.json").read_text())
+print("Encoder and decoder", model["card"], len(model["compute_s"]), "runs")
+for name, seconds in [("Best", min(model["compute_s"])), ("Median", median(model["compute_s"]))]:
+    print(name, f"{seconds:.6f} s", f"{model['duration_s']/seconds:,.0f}×")
+with (docs / "optimization/cuda-hour.csv").open() as f:
+    replay = list(csv.DictReader(f))
+print("Streaming", median(float(r["sec"]) for r in replay), "s")
+with (docs / "demo-native.csv").open() as f:
+    rows = list(csv.DictReader(f))
+assert {row["backend"] for row in rows} == {"cuda"}
+assert {row["gpu"] for row in rows} == {model["card"]}
+for lang in ["ru", "en"]:
+    group = [r for r in rows if r["language"] == lang and r["warmup"] == "false"]
+    assert len({r["wav_sha256"] for r in group}) == 1
+    for name in ["tinyasr", "parakeet", "gigaam", "whisper-turbo"]:
+        samples = [r for r in group if r["model"] == name]
+        assert len(samples) == 3 and len({r["transcript_sha256"] for r in samples}) == 1
+        seconds = median(float(r["ms"]) for r in samples) / 1000
+        print(lang, name, f"{seconds:.3f} s", f"{3600/seconds:,.0f}×", samples[0]["wer"] + "% WER")
 PY
 ```
+
+Check [Whisper large-v3 repetitions](demo-native.md#full-whisper-large-v3-control)
+separately. A fast run with unusable output does not belong in the ranking.
+For the [native M4 Pro study](verification.md#reproduce-russian-fleurs), sum the
+substitutions, insertions and deletions over the 775 independent utterances
+and divide by the number of reference words.

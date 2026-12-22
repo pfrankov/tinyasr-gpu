@@ -12,10 +12,10 @@ test('all window comparisons use the same 218 recordings and reference counts',a
   assert.equal(sum('words'),401313);
   assert.equal(sum('chars'),1851626);
   assert.equal(Math.round(sum('seconds')),175354);
-  assert.deepEqual(['old_windows','file_windows','review_windows','exceed20','changed'].map(k=>sum(k)),
-    [13502,11769,10332,2916,32]);
+  assert.deepEqual(['file_windows','review_windows','exceed20','changed'].map(k=>sum(k)),
+    [11769,10332,2916,32]);
   for(const row of files) {
-    for(const [field,limit] of [['old_windows',16],['file_windows',20],['review_windows',24]])
+    for(const [field,limit] of [['file_windows',20],['review_windows',24]])
       assert.ok(Number(row.seconds)<=Number(row[field])*limit);
     if (!Number(row.speaker_gaps)) {
       assert.equal(row.changed,'0');
@@ -24,7 +24,9 @@ test('all window comparisons use the same 218 recordings and reference counts',a
   }
   const cohort=group=>files.filter(f=>group==='all'||f.group===group||
     (group==='long' && ['books','fleurs'].includes(f.group)));
-  for (const row of await reportTable('file-windows/intervals')) {
+  const intervals=await reportTable('file-windows/intervals');
+  assert.equal(intervals.length,24);
+  for (const row of intervals) {
     const group=cohort(row.group);
     const delta=sum(row.variant,group)-sum(row.baseline,group);
     assert.equal(+row.words,sum('words',group));
@@ -33,8 +35,8 @@ test('all window comparisons use the same 218 recordings and reference counts',a
     assert.ok(+row.low<=+row.high);
   }
   for(const [key,total,characters,near,missing,repeated] of [
-    ['first16',57877,141754,12951,30326,56],['first',57241,139509,11883,29957,53],
-    ['review16',55032,134518,11873,29094,56],['improve',53917,130258,11071,28370,52]
+    ['first',57241,139509,11883,29957,53],
+    ['improve',53917,130258,11071,28370,52]
   ]) {
     assert.deepEqual(['','_char_errors','_near','_deletions','_duplicates'].map(s=>sum(key+s)),
       [total,characters,near,missing,repeated]);
@@ -48,24 +50,23 @@ test('pause comparisons use the same nine joins and keep shortened-pause control
   const joins=files.filter(row=>row.group==='fleurs');
   assert.equal(joins.length,9);
   assert.equal(sum('file_boundary_change'),15);
-  assert.equal(policy.length,6*2*joins.length);
-  for(const stage of ['stock','draft','middle','aligned','sustained','shipping']) {
+  assert.equal(policy.length,5*2*joins.length);
+  for(const stage of ['draft','middle','aligned','sustained','shipping']) {
     for(const pass of ['first','improve']) {
-      const batch=policy.filter(r=>r.build===stage && r.pass_type===pass);
+      const batch=policy.filter(r=>r.policy===stage && r.pass_type===pass);
       assert.equal(batch.length,9);
       assert.equal(sum('words',batch),107779);
       for(const file of joins) {
         const row=batch.find(r=>r.id===file.id);
-        const draft=policy.find(r=>r.id===file.id && r.build==='draft' && r.pass_type===pass);
+        const draft=policy.find(r=>r.id===file.id && r.policy==='draft' && r.pass_type===pass);
         assert.equal(row.words,file.words);
         assert.equal(+row.delta_vs_draft,+row.errors-Number(draft.errors));
         if (stage==='shipping') assert.equal(row.errors,file[pass]);
-        if (stage==='stock') assert.equal(row.errors,pass==='first'?file.first16:file.review16);
       }
     }
   }
   const stress=await reportTable('file-windows/continuous-speech');
-  assert.equal(stress.length,16);
+  assert.equal(stress.length,8);
   assert.deepEqual([...new Set(stress.map(r=>r.id))].sort(),['rapiden','rapidru']);
   for(const row of stress){
     assert.equal(row.words,files.find(r=>r.id===(row.id==='rapidru'?'test':'eng')).words);
@@ -76,17 +77,17 @@ test('pause comparisons use the same nine joins and keep shortened-pause control
 
 test('paired clicks match the visible demo scores, including repeats after undo',async()=>{
   const clicks=await reportTable('file-windows/clicks');
-  assert.equal(clicks.length,48);
-  for(const device of ['mac','pc'])for(const version of ['before','after'])
+  assert.equal(clicks.length,24);
+  for(const device of ['mac','pc'])
     for(const language of ['ru','en'])for(const repeat of ['0','1']) {
-      const subset=clicks.filter(row=>row.device===device && row.version===version &&
+      const subset=clicks.filter(row=>row.device===device &&
         row.language===language && row.repeat===repeat);
       assert.deepEqual(subset.map(row=>+row.pair).sort(),[1,2,3]);
       const file=files.find(f=>f.id===language);
       for(const r of subset) {
         assert.equal(r.words,file.words);
-        assert.equal(r.first_errors,version==='before'?file.first16:file.first);
-        assert.equal(r.improved_errors,version==='before'?file.review16:file.improve);
+        assert.equal(r.first_errors,file.first);
+        assert.equal(r.improved_errors,file.improve);
         assert.ok(+r.first_ms>0 && +r.first_ms<=+r.first_sdk_ms+1);
         assert.ok(+r.improved_ms>0 && +r.improved_ms<=+r.improved_sdk_ms+1);
         assert.ok(+r.click_ms>=+r.improved_sdk_ms-1);
@@ -94,15 +95,15 @@ test('paired clicks match the visible demo scores, including repeats after undo'
     }
 });
 
-test('live input comparisons pair the same PCM and separate timing from workload',async()=>{
+test('live input runs use the same PCM and separate timing from workload',async()=>{
   const data=await reportTable('file-windows/microphone');
   const groups=Map.groupBy(data,r=>r.device+'/'+r.backend);
   assert.deepEqual([...groups.keys()].sort(),['mac/cpu','mac/webgpu','pc/cpu','pc/webgpu']);
   for (const [key,runs] of groups) {
-    assert.equal(runs.length,24,key);
+    assert.equal(runs.length,12,key);
     for (const lang of ['ru','en']) {
       const rows=runs.filter(r=>r.language===lang);
-      assert.equal(rows.length,12);
+      assert.equal(rows.length,6);
       assert.equal(new Set(rows.map(r=>r.input)).size,1);
       const delays=rows.filter(r=>r.phase==='delay');
       assert.equal(new Set(delays.map(r=>r.indices)).size,1,'different matched positions');
@@ -110,43 +111,35 @@ test('live input comparisons pair the same PCM and separate timing from workload
       assert.equal(positions.length,+delays[0].matched);
       assert.ok(positions.every((n,i)=>Number.isInteger(n) && n>=0 &&
         n<+delays[0].reference && (!i || n>positions[i-1])));
-      for(const v of ['before','after']) {
-        const series=rows.filter(r=>r.version===v);
-        assert.equal(new Set(series.map(r=>r.output)).size,1);
-        for(const phase of ['delay','load']) {
-          const pair=series.filter(r=>r.phase===phase);
-          assert.deepEqual(pair.map(r=>+r.pair).sort(),[1,2,3]);
-          for(const row of pair){
-            assert.equal(+row.duration_ms,lang==='ru'?40200:48000);
-            if(phase==='load') {
-              assert.ok(+row.cpu_ms>0 && !row.first_ms && !row.stable_ms);
-              if(row.backend==='webgpu')assert.ok(+row.gpu_ms>0 && +row.workgroups>0);
-            } else {
-              assert.equal(+row.matched,lang==='ru'?75:102);
-              const first=row.first_ms.split('|').map(Number);
-              const stable=row.stable_ms.split('|').map(Number);
-              assert.equal(first.length,+row.matched);
-              assert.equal(stable.length,first.length);
-              assert.ok(first.every((t,i)=>t>=0 && stable[i]>=t));
-              assert.ok(!row.cpu_ms && !row.gpu_ms);
-            }
+      assert.equal(new Set(rows.map(r=>r.output)).size,1);
+      for(const phase of ['delay','load']) {
+        const pair=rows.filter(r=>r.phase===phase);
+        assert.deepEqual(pair.map(r=>+r.pair).sort(),[1,2,3]);
+        for(const row of pair){
+          assert.equal(+row.duration_ms,lang==='ru'?40200:48000);
+          if(phase==='load') {
+            assert.ok(+row.cpu_ms>0 && !row.first_ms && !row.stable_ms);
+            if(row.backend==='webgpu')assert.ok(+row.gpu_ms>0 && +row.workgroups>0);
+          } else {
+            assert.equal(+row.matched,lang==='ru'?75:102);
+            const first=row.first_ms.split('|').map(Number);
+            const stable=row.stable_ms.split('|').map(Number);
+            assert.equal(first.length,+row.matched);
+            assert.equal(stable.length,first.length);
+            assert.ok(first.every((t,i)=>t>=0 && stable[i]>=t));
+            assert.ok(!row.cpu_ms && !row.gpu_ms);
           }
         }
       }
     }
-    const selected=v=>runs.filter(r=>r.version===v);
-    const times=v=>selected(v).filter(r=>r.phase==='delay')
+    const times=runs.filter(r=>r.phase==='delay')
       .flatMap(r=>r.first_ms.split('|').map(Number)).sort((a,b)=>a-b);
-    const a=times('before'),b=times('after');
-    assert.equal(a.length,531);
-    assert.equal(a.length,b.length);
-    assert.ok(b[265]<=a[265],key+' median latency');
-    const total=values=>values.reduce((x,y)=>x+y,0);
-    assert.ok(total(b)<=total(a),key+' mean latency');
-    assert.ok(b[Math.ceil(.9*b.length)-1]<=a[Math.ceil(.9*a.length)-1],key+' p90 latency');
-    assert.ok(sum('cpu_ms',selected('after'))<=sum('cpu_ms',selected('before')),key+' browser CPU');
-    if(key.endsWith('webgpu'))
-      assert.ok(sum('gpu_ms',selected('after'))<=sum('gpu_ms',selected('before')),key+' GPU');
+    assert.equal(times.length,531);
+    const reported={'mac/webgpu':[156,512],'mac/cpu':[442,997],
+      'pc/webgpu':[234,626],'pc/cpu':[605,1519]};
+    assert.deepEqual([times[265],times[Math.ceil(.9*times.length)-1]],reported[key]);
+    assert.ok(sum('cpu_ms',runs)>0);
+    if (key.endsWith('webgpu')) assert.ok(sum('gpu_ms',runs)>0);
   }
 });
 

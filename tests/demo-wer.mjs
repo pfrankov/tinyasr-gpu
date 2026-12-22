@@ -96,7 +96,7 @@ try {
       assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
         .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
       assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
-        ['GigaAM v4','Parakeet TDT v3','TinyASR','Whisper v3 Turbo']);
+        ['GigaAM v4','Parakeet TDT v3','TinyASR (WhisperServer)','Whisper v3 Turbo']);
     };
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
@@ -170,6 +170,18 @@ try {
         const bounds=section.getBoundingClientRect();
         const reader=document.getElementById('text').getBoundingClientRect();
         const tone=getComputedStyle(section).color;
+        if (matchMedia('(max-width:760px), (max-height:500px)').matches) {
+          for (const row of section.querySelectorAll('tr')) {
+            let last;
+            for (const cell of row.cells) {
+              const range=document.createRange();
+              range.selectNodeContents(cell);
+              const rect=range.getBoundingClientRect();
+              if (last && rect.left-last.right<6) return false;
+              last=rect;
+            }
+          }
+        }
         return bounds.width>0 && bounds.left>=0 && bounds.right<=innerWidth+1 &&
           bounds.bottom<=innerHeight+1 && (bounds.bottom<=reader.top+1 || bounds.left>=reader.right-1) &&
           reader.height>30 && reader.bottom<=innerHeight+1 &&
@@ -199,7 +211,7 @@ try {
     await el('searchAction').click();
     await el('query').fill(language==='ru'?'Александр':'night');
     await page.locator('#text mark.current').first().waitFor({timeout:10000});
-    for (const [width,height] of [[320,568],[568,320]]) {
+    for (const [width,height] of [[320,568],[541,320],[568,320]]) {
       await layout('search',width,height);
       await page.waitForFunction(()=>{
         const hit=document.querySelector('#text mark.current').getBoundingClientRect();
