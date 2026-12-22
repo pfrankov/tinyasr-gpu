@@ -18,8 +18,8 @@ async function load(example,source,signal) {
 // Fixed numbers for the same verified hour. Neither editing the reader
 // nor changing browser backends can change the native benchmark.
 const models={
-  'tinyasr-fast':'TinyASR Fast',
-  tinyasr:'TinyASR Quality',
+  'tinyasr-fast':'TinyASR Fast (WhisperServer)',
+  tinyasr:'TinyASR Quality (WhisperServer)',
   gigaam:'GigaAM v4',
   parakeet:'Parakeet TDT v3',
   'whisper-turbo':'Whisper v3 Turbo'
@@ -32,8 +32,6 @@ function populateComparison(example,count) {
     const model=document.createElement('th');
     model.scope='row';
     model.textContent=models[id];
-    if (id==='tinyasr-fast') model.title='WhisperServer · TinyASR Fast';
-    if (id==='tinyasr') model.title='WhisperServer · TinyASR Quality';
     row.append(model);
     row.insertCell().textContent=strings.modelTime(ms<1000 ? Math.round(ms) : ms,2);
     row.insertCell().textContent=processingRate(3600,ms,ui);

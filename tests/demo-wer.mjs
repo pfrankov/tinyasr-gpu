@@ -86,7 +86,6 @@ try {
       assert.equal(await figure.getByRole('table',{name:/RTX 4090/}).count(),1);
       assert.equal(await figure.locator('button,a,summary,[tabindex]').count(),0);
       assert.match(await el('comparisonTitle').innerText(),/RTX 4090 · CUDA/);
-      assert.match(await el('comparisonTitle').textContent(),/TinyASR · WhisperServer/);
       assert.match(await el('comparisonTitle').innerText(),language==='ru'?/Нативный тест/:/Native benchmark/);
       const rows=await figure.locator('tbody tr').evaluateAll(entries=>entries.map(r=>[
         r.dataset.model,...[...r.cells].slice(1).map(cell=>cell.textContent)
@@ -99,7 +98,7 @@ try {
       assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
         .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
       assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
-        ['GigaAM v4','Parakeet TDT v3','TinyASR Fast','TinyASR Quality','Whisper v3 Turbo']);
+        ['GigaAM v4','Parakeet TDT v3','TinyASR Fast (WhisperServer)','TinyASR Quality (WhisperServer)','Whisper v3 Turbo']);
     };
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
@@ -171,6 +170,13 @@ try {
       }
       assert.ok(fits,language+' '+stage+' quality controls at '+width);
       const comparisonFits=await el('modelComparison').evaluate(section=>{
+        // Both names, including their engine, must stay readable in the actual layout.
+        for (const name of section.querySelectorAll('tr[data-model^="tinyasr"] th')) {
+          const range=document.createRange();
+          range.selectNodeContents(name);
+          const rect=range.getBoundingClientRect();
+          if (!name.innerText.includes('WhisperServer') || rect.width===0 || rect.height===0) return false;
+        }
         const bounds=section.getBoundingClientRect();
         const reader=document.getElementById('text').getBoundingClientRect();
         const tone=getComputedStyle(section).color;
