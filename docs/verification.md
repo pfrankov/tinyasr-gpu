@@ -2,24 +2,14 @@
 
 [How to run the benchmarks](benchmarks.md) · [App and SDK checks](scenarios.md) · [Instant Voice to Text](https://pfrankov.github.io/tinyasr-gpu/)
 
-| Question | Report | Measurements |
-| --- | --- | --- |
-| How fast is the encoder and decoder on RTX 4090? | [Model computation](#model-only) | [Seven synchronized runs](cuda-compute.json) |
-| How long does transcription take on the same GPU? | [Native CUDA model comparison](demo-native.md) | [PCM to text](demo-native.csv) |
-| How accurate are the models on short Russian clips? | [Native Metal on M4 Pro](#russian-asr-comparison) | [FLEURS](russian-wer.csv) |
-| What does the app show? | [Browser WER](#one-hour-demo-wer) · [WebGPU on two devices](#browser-sdk-on-one-hour-recordings) | [First pass and Improve](file-windows/clicks.csv) |
-| How do pauses and repeated words affect accuracy? | [218 recordings](file-windows.md) | [Counts and joins](file-windows/recordings.csv) |
-| How long do the first paragraph and speaker labels take? | [Browser startup](startup.md) · [WebGPU and CPU](web-performance.md) | [Click timings](startup-runs.csv) · [SDK](web-runs.csv) |
-| How well does diarization work? | [Speaker analysis and meetings](diarization.md) | [Timing](diarization-runs.csv) · [DER](diarization-quality.csv) |
-| When does a spoken word appear? | [Microphone](#microphone-recording) · [CUDA streams](optimization/) | [Word times and work](file-windows/microphone.csv) |
-| What else was verified? | [Long files](#long-files) · [Search](#transcript-search) · [Languages](#languages) | [Limits](#limits) · [Run the checks](#repeat) |
+[Native model comparison](demo-native.md) · [Browser results](#browser-sdk-on-one-hour-recordings) · [Russian FLEURS](#russian-asr-comparison) · [Speaker labels](diarization.md) · [First text](startup.md)
 
-### Test machines
+## Test machines
 
-- **MacBook Pro** with Apple M4 Pro, 12 CPU cores, 16 GPU cores, 24 GB of unified memory and macOS 27.2.1. The native FLEURS comparison used Metal. Browser runs report their own backend.
-- **Windows with RTX 4090** on an Intel Core i7-11700KF with 32 GB of RAM, Windows 11 Pro build 22631 and NVIDIA driver 581.29. All native model comparisons on the two demo files used Windows CUDA. The separate Python CUDA package ran in WSL2.
+- **MacBook Pro** with Apple M4 Pro, 12 CPU cores, 16 GPU cores, 24 GB of unified memory and macOS 27.2.1. The native TinyASR and FLEURS runs used Metal. Browser runs report their own backend.
+- **Windows with RTX 4090** on an Intel Core i7-11700KF with 32 GB of RAM, Windows 11 Pro build 22631 and NVIDIA driver 581.29. The five native results on the page use CUDA on Windows. The separate Python CUDA package ran in WSL2.
 
-The native model comparison, live browser results and model-only timings each have a different clock. The multiplier is the duration of the recording divided by measured time. We compute it before rounding the time.
+Speed is recording length divided by measured time. Rates use unrounded times.
 
 ## One-hour demo WER
 
@@ -40,16 +30,18 @@ Improve uses up to five candidate paths, early pruning and a greedy recheck at s
 
 All four recognizers used **native Metal on the same Apple M4 Pro**. Every audio sample was matched against its stored SHA-256. All 775 Russian FLEURS test clips were recognized separately with no prompts, vocabulary hints or history from other clips. The [results](russian-wer.csv) use the same 15,105 reference words. This is a quality study. It does not compare throughput.
 
-| Engine and model | Substitutions | Deletions | Insertions | Edits | WER |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| whisper.cpp · Whisper large-v3-turbo | 557 | 91 | 50 | 698 | 4.62% |
-| WhisperServer · TinyASR | 671 | 88 | 73 | 832 | 5.51% |
-| parakeet.cpp · Parakeet TDT v3 | 770 | 118 | 52 | 940 | 6.22% |
-| whisper.cpp · Whisper tiny | 4,395 | 454 | 851 | 5,700 | 37.74% |
+| Native engine and model | Edits | WER |
+|---|---:|---:|
+| whisper.cpp · Whisper large-v3-turbo | 698 | 4.62% |
+| WhisperServer · TinyASR | 832 | 5.51% |
+| parakeet.cpp · Parakeet TDT v3 | 940 | 6.22% |
+| whisper.cpp · Whisper tiny | 5,700 | 37.74% |
+
+[Weights, configurations and error breakdown](russian-wer.csv)
 
 The [scorer](../scripts/demo-native/fleurs.py) normalizes case and punctuation, folds Russian ё to е and retains digits. A numeral and its spelled-out form can count as different words. For TinyASR, 294 edits occurred in 155 clips containing digits (8.77% WER) and 538 in the 620 other clips (4.58%). This split describes the references. It does not attribute every error to a numeral.
 
-[WhisperServer’s native file engine](https://github.com/pfrankov/whisper-server/tree/70b20f6258dcf8d0e791f8d534a12c2e799fcb87/ThirdParty/TinyASRGPU) ran TinyASR with device `metal` and the full quality review. The stored control transcripts came from [Parakeet TDT v3](https://huggingface.co/ggml-org/parakeet-GGUF/tree/35156454d1a39de06863303dd209fd2bed6ee079) Q4_0 and [Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1) large-v3-turbo Q5_0 and tiny Q5_1 in the [pinned ggml implementations](https://github.com/ggml-org/whisper.cpp/tree/1da4dc82fa7996d4edda05890dca65aeceaafd6d). Both ggml decoders were greedy. Whisper used Russian, one candidate and temperature zero. We verified the Metal device logs, file order, individual PCM hashes and sample counts, then scored the saved text again. No browser or CPU-only measurements enter this table.
+[WhisperServer’s native file engine](https://github.com/pfrankov/whisper-server/tree/9cb64f110c65b6d3df22495df810393b85832c8f/ThirdParty/TinyASRGPU) ran TinyASR with device `metal` and the full quality review. The stored control transcripts came from [Parakeet TDT v3](https://huggingface.co/ggml-org/parakeet-GGUF/tree/35156454d1a39de06863303dd209fd2bed6ee079) Q4_0 and [Whisper](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1) large-v3-turbo Q5_0 and tiny Q5_1 in the [pinned ggml implementations](https://github.com/ggml-org/whisper.cpp/tree/1da4dc82fa7996d4edda05890dca65aeceaafd6d). Both ggml decoders were greedy. Whisper used Russian, one candidate and temperature zero. We verified the Metal device logs, file order, individual PCM hashes and sample counts, then scored the saved text again. No browser or CPU-only measurements enter this table.
 
 ### Reproduce Russian FLEURS
 
@@ -58,7 +50,7 @@ Start at the repository root on an M4 Pro. Supply the [pinned audio archive and 
 ```sh
 mkdir -p target
 git clone --no-checkout https://github.com/pfrankov/whisper-server.git target/ws-metal
-git -C target/ws-metal checkout --detach 70b20f6258dcf8d0e791f8d534a12c2e799fcb87
+git -C target/ws-metal checkout --detach 9cb64f110c65b6d3df22495df810393b85832c8f
 python3 target/ws-metal/scripts/prepare_rust.py
 crate=target/ws-metal/ThirdParty/TinyASRGPU
 cp scripts/demo-native/whisperserver.rs "$crate/examples/"
@@ -84,44 +76,22 @@ are pinned to these exact outputs to prevent relabeling a different model.
 The CSV records each weight digest and a separate digest of normalized text.
 
 <a id="browser"></a>
+<a id="browser-macbook"></a>
+<a id="browser-windows"></a>
 ## Browser SDK on one-hour recordings
 
-The app displays active computation on the user's own device. The two tables below use the first click on Improve in each session. Numbers are medians of three Chrome WebGPU runs. The full click time includes displaying the revised text. See [measurements, memory and methodology](file-windows.md#timing).
+Median active model time across three Chrome WebGPU runs. [Click-to-text time and memory](file-windows.md#timing) include the surrounding application work.
 
-<a id="browser-macbook"></a>
-### MacBook Pro M4 Pro
-
-| Language | First pass | First speed | Improve | Improve speed | Click to text |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Russian | 4.129 s | 872× | 6.789 s | 530× | 7.304 s |
-| English | 3.998 s | 900× | 6.062 s | 594× | 6.598 s |
-
-<a id="browser-windows"></a>
-### Windows with RTX 4090
-
-| Language | First pass | First speed | Improve | Improve speed | Click to text |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Russian | 1.026 s | 3,508× | 2.247 s | 1,602× | 3.659 s |
-| English | 0.969 s | 3,716× | 1.965 s | 1,832× | 3.436 s |
+| Device | Russian · First / Improve | English · First / Improve |
+|---|---:|---:|
+| MacBook Pro · M4 Pro | 4.13 s / 6.79 s | 4.00 s / 6.06 s |
+| Windows · RTX 4090 | 1.03 s / 2.25 s | 0.97 s / 1.97 s |
 
 <a id="model-only"></a>
+<a id="native-cuda"></a>
 ## Native runs on the one-hour sample
 
-<a id="native-cuda"></a>
-### RTX 4090 · CUDA in WSL2
-
-Two native CUDA tests used the **same** Russian *White Nights* PCM16 WAV, the same weights and 57,600,000 mono samples at 16 kHz. The [file digest](cuda-compute.json) matches the [streaming environment](optimization/cuda-environment.json). This is a separate recording from the Russian browser demo.
-
-| What the clock covers | Repeats | Best | Median | Speed at median |
-| --- | ---: | ---: | ---: | ---: |
-| [Encoder and decoder on prepared features](cuda-compute.json) | 7 | **0.14994 s · 24,010×** | 0.15583 s | **23,103×** |
-| [Streaming CLI including audio reads, updates and JSONL](optimization/cuda-hour.csv) | 3 | 36.37535 s · 99× | 37.02035 s | 97× |
-
-The [model-only runner](benchmarks.md#model-only) prepares features once and batches independent segments. The FP16 configuration allows 48 encoder inputs per batch and 256 decoder tracks per group. Every timed pass reproduced the reference text of all 276 segments. This checks reproducibility. WER requires a human transcript.
-
-Streaming advances a single state in order. It reads 20 ms packets, advances the model every 320 ms, and emits text along the way. The CLI processed 11,252 updates per hour. That work has different dependencies from an offline batch. The time gap cannot be attributed to CUDA versus WebGPU.
-
-For a complete file, use the [Windows CUDA comparison](demo-native.md). It starts with audio in memory, includes feature extraction and applies full quality review on the two demo files. It does not reuse acoustic features across recordings.
+Use the [native file comparison](demo-native.md) for complete transcripts. The two diagnostic runs on Russian *White Nights* measure different operations. The [model timer](cuda-compute.json) starts with prepared features. The [streaming CLI](optimization/cuda-hour.csv) processes audio in order, including 11,252 incremental updates. [Reproduce the measurements](benchmarks.md#model-only).
 
 ## Microphone recording
 

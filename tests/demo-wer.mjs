@@ -86,20 +86,24 @@ try {
       assert.equal(await figure.getByRole('table',{name:/RTX 4090/}).count(),1);
       assert.equal(await figure.locator('button,a,summary,[tabindex]').count(),0);
       assert.match(await el('comparisonTitle').innerText(),/RTX 4090 · CUDA/);
+      assert.match(await el('comparisonTitle').textContent(),/TinyASR · WhisperServer/);
       assert.match(await el('comparisonTitle').innerText(),language==='ru'?/Нативный тест/:/Native benchmark/);
       const rows=await figure.locator('tbody tr').evaluateAll(entries=>entries.map(r=>[
         r.dataset.model,...[...r.cells].slice(1).map(cell=>cell.textContent)
       ]));
       const format=new Intl.NumberFormat(language,{style:'percent',minimumFractionDigits:2,maximumFractionDigits:2}).format;
-      const times=ms=>(ms/1000).toLocaleString(language,{minimumFractionDigits:2,maximumFractionDigits:2})+(language==='ru'?' с':' s');
+      const times=ms=>ms<1000
+        ? Math.round(ms)+(language==='ru'?' мс':' ms')
+        : (ms/1000).toLocaleString(language,{minimumFractionDigits:2,maximumFractionDigits:2})+(language==='ru'?' с':' s');
       const rates=ms=>(3600000/ms).toLocaleString(language,{useGrouping:true,maximumFractionDigits:3600000/ms<10?1:0})+'×';
       assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
         .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
       assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
-        ['GigaAM v4','Parakeet TDT v3','TinyASR (WhisperServer)','Whisper v3 Turbo']);
+        ['GigaAM v4','Parakeet TDT v3','TinyASR Fast','TinyASR Quality','Whisper v3 Turbo']);
     };
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
+      assert.equal(await el('wer').locator('.wer-label').innerText(),'WER');
       const text=await page.locator('#text p bdi').allTextContents();
       assert.deepEqual(await stored(),saved);
       assert.doesNotMatch(text.join(' '),/АлекСандр|WonderFul/);
@@ -222,7 +226,7 @@ try {
     await el('searchAction').click();
     await el('query').waitFor({state:'hidden',timeout:5000});
     await layout('initial',320,640);
-    await layout('initial',1280,820);
+    for (const width of [761,900,980,1024,1280]) await layout('initial',width,820);
     await el('improve').click();
     await page.locator('#improve[data-mode=undo]').waitFor();
     await check('improved',initial);

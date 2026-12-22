@@ -14,15 +14,17 @@ INPUTS = {
     "ru": "71316194f243c064b2fdf2bcce4fb35e4c1ae9cd73d6d272d8a08b70b5183d89",
     "en": "9ca4c454703460c32ec606da32302e960f5aa6c951398b050badcfbafd3ca15a",
 }
+TINYASR = ("tinyasr", "tinyasr-fast")
+CHECKPOINT = "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
 WEIGHTS = {
-    "tinyasr": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69",
+    **dict.fromkeys(TINYASR, CHECKPOINT),
     "whisper-turbo": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
     "whisper-large": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
 }
 
 
 ENGINES = {
-    "tinyasr": "WhisperServer",
+    **dict.fromkeys(TINYASR, "WhisperServer"),
     "gigaam": "PyTorch",
     "parakeet": "NeMo",
     "whisper-turbo": "whisper.cpp",
@@ -123,11 +125,11 @@ def python_runs(measure, path):
     for _ in range(4):
         torch.cuda.synchronize()
         text, seconds = measure(path, pcm)
-        yield text, seconds * 1000, torch.cuda.get_device_name(0)
+        yield text, seconds * 1000, torch.cuda.get_device_name(0), None
 
 
 def tinyasr_runs(args, lang, wav):
-    cmd = [args.exe, args.checkpoint, lang, "3", wav]
+    cmd = [args.exe, args.checkpoint, lang, args.model, "3", wav]
     rows = subprocess.check_output(cmd, encoding="utf-8").splitlines()
     info, *passes = map(json.loads, rows)
     samples = hashlib.sha256()
@@ -136,9 +138,10 @@ def tinyasr_runs(args, lang, wav):
         while block := audio.read(1 << 20):
             samples.update(block)
     if (
-        info["engine"] != ENGINES["tinyasr"]
+        info["model"] != args.model
+        or info["engine"] != ENGINES[args.model]
         or info["language"] != lang
-        or info["weights"] != WEIGHTS["tinyasr"]
+        or info["weights"] != CHECKPOINT
         or not info["device"].startswith("CUDA · ")
     ):
         raise ValueError("Unexpected native engine, language, checkpoint or GPU")
@@ -146,6 +149,7 @@ def tinyasr_runs(args, lang, wav):
         text = row["text"]
         if (
             row["run"] != i
+            or not 0 < row["model_ms"] <= row["ms"]
             or row["samples"] != 57_600_000
             or row["audio"] != INPUTS[lang]
             or row["pcm"] != samples.hexdigest()
@@ -154,7 +158,7 @@ def tinyasr_runs(args, lang, wav):
             or row["segments"] < 1
         ):
             raise ValueError("Incomplete or inconsistent native recording")
-        yield text, row["ms"], info["device"].removeprefix("CUDA · ")
+        yield text, row["ms"], info["device"].removeprefix("CUDA · "), row["model_ms"]
 
 
 def whisper_runs(args, lang, wav):
@@ -172,7 +176,7 @@ def whisper_runs(args, lang, wav):
     for i, ms in enumerate(re.findall(r"IVTT_MS ([\d.]+) SAMPLES 57600000\b", diagnostics)):
         stem = args.output / f"{lang}-{i}"
         stem.with_suffix(".json").rename(stem.with_suffix(".whisper.json"))
-        yield stem.with_suffix(".txt").read_text(encoding="utf-8"), float(ms), gpu.group(1)
+        yield stem.with_suffix(".txt").read_text(encoding="utf-8"), float(ms), gpu.group(1), None
 
 
 def main():
@@ -189,14 +193,14 @@ def main():
     if args.exe:
         args.exe = args.exe.resolve(strict=True)
         check(args.checkpoint, WEIGHTS[args.model])
-        measure = tinyasr_runs if args.model == "tinyasr" else whisper_runs
+        measure = tinyasr_runs if args.model in TINYASR else whisper_runs
     else:
         measure = (gigaam if args.model == "gigaam" else parakeet)(args.checkpoint)
     for lang, digest in INPUTS.items():
         path = args.inputs / f"{lang}.wav"
         check(path, digest)
         runs = measure(args, lang, path) if args.exe else python_runs(measure, path)
-        for run, (text, ms, gpu) in zip(range(4), runs, strict=True):
+        for run, (text, ms, gpu, model_ms) in zip(range(4), runs, strict=True):
             if not text.strip() or not 0 < ms < float("inf"):
                 raise ValueError("Empty transcript or invalid timer")
             row = {
@@ -211,6 +215,8 @@ def main():
                 "ms": ms,
                 "transcript": hashlib.sha256(text.encode()).hexdigest(),
             }
+            if model_ms is not None:
+                row["model_ms"] = model_ms
             print(json.dumps(row), flush=True)
             stem = args.output / f"{lang}-{run}"
             stem.with_suffix(".json").write_text(json.dumps(row) + "\n", encoding="utf-8")

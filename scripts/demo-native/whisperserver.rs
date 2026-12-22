@@ -8,7 +8,7 @@ use std::{
     path::Path,
     time::Instant,
 };
-use tinyasr_gpu::quality::{Delivery, Engine};
+use tinyasr_gpu::quality::{Delivery, Engine, Profile};
 
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
@@ -62,8 +62,8 @@ const DEVICE: (&str, &str) = ("cuda", "CUDA · ");
 
 fn run() -> Result<(), String> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    let [checkpoint, lang, runs, files @ ..] = args.as_slice() else {
-        return Err("Expected WEIGHTS LANG MEASURED_RUNS WAV...".into());
+    let [checkpoint, lang, model, runs, files @ ..] = args.as_slice() else {
+        return Err("Expected WEIGHTS LANG MODEL MEASURED_RUNS WAV...".into());
     };
     let count = runs.parse::<usize>().map_err(|_| "Invalid run count")?;
     if count > 3
@@ -75,13 +75,18 @@ fn run() -> Result<(), String> {
         return Err("Invalid file count, language or run count".into());
     }
     let weights = read(Path::new(checkpoint), 128 << 20)?;
-    let mut engine = Engine::new(&weights, lang, DEVICE.0)?;
+    let profile = match model.as_str() {
+        "tinyasr" => Profile::Quality,
+        "tinyasr-fast" => Profile::Fast,
+        _ => return Err("Expected tinyasr or tinyasr-fast".into()),
+    };
+    let mut engine = Engine::with_profile(&weights, lang, DEVICE.0, profile)?;
     if !engine.backend().starts_with(DEVICE.1) {
         return Err(format!("{} required", DEVICE.0));
     }
     println!(
         "{}",
-        json!({"device":engine.backend(),"engine":"WhisperServer","weights":sha(&weights),"language":lang})
+        json!({"model":model, "device":engine.backend(),"engine":"WhisperServer","weights":sha(&weights),"language":lang})
     );
     drop(weights);
     for file in files {
@@ -99,7 +104,7 @@ fn run() -> Result<(), String> {
         let fingerprint = sha(bytemuck::cast_slice(&pcm));
         for pass in 0..=count {
             let started = Instant::now();
-            engine.begin("")?;
+            engine.start("", count > 0)?;
             let (end, segments) =
                 engine.next_with(&pcm, Delivery::File, usize::MAX, |_| None, |_| false)?;
             let text = segments
@@ -108,13 +113,14 @@ fn run() -> Result<(), String> {
                 .collect::<Vec<_>>()
                 .join(" ");
             let ms = started.elapsed().as_secs_f64() * 1000.;
+            let model_ms = engine.device_time().map(|clock| clock.total() * 1000.);
             engine.clear();
             if end != pcm.len() || !engine.backend().starts_with(DEVICE.1) {
                 return Err("Incomplete GPU result".into());
             }
             println!(
                 "{}",
-                json!({"run":pass,"ms":ms,"transcript":sha(text.as_bytes()),"text":text,
+                json!({"run":pass,"ms":ms,"model_ms":model_ms,"transcript":sha(text.as_bytes()),"text":text,
                 "samples":end,"audio":digest,"pcm":fingerprint,"segments":segments.len()})
             );
         }

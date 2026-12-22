@@ -123,7 +123,6 @@ export const strings = {
   keepWord: pick('Keep original','Оставить'),
   correct: pick('Correct','Исправить'),
   compareModels: pick('Compare models', 'Сравнение моделей'),
-  browserWer: pick('Browser WER', 'WER в браузере'),
   nativeTest: pick('Native benchmark', 'Нативный тест'),
   testModel: pick('Model', 'Модель'),
   testTime: pick('Time', 'Время'),

@@ -74,9 +74,9 @@ test('Russian White Nights has a self-contained reference for offline benchmarks
 test('native comparison uses the measured median on the same hour, excluding warm-up', async()=>{
   const rows=await reportTable('demo-native');
   const gpu='NVIDIA GeForce RTX 4090';
-  const engines={tinyasr:'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo',
+  const engines={tinyasr:'WhisperServer','tinyasr-fast':'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo',
     'whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
-  const models=['tinyasr','gigaam','parakeet','whisper-turbo'];
+  const models=['tinyasr','tinyasr-fast','gigaam','parakeet','whisper-turbo'];
   const all=[...models,'whisper-large'];
   assert.equal(rows.length,all.length*4*Object.keys(examples).length);
   for (const [language,example] of Object.entries(examples)) {
@@ -90,6 +90,9 @@ test('native comparison uses the measured median on the same hour, excluding war
       for (const row of series) {
         assert.deepEqual([row.gpu,row.backend,row.engine],[gpu,'cuda',engines[model]]);
         assert.equal(row.warmup,String(row.run==='0'));
+        if (row.engine==='WhisperServer') {
+          assert.ok(+row.model_ms>0 && +row.model_ms<=+row.ms);
+        } else assert.equal(row.model_ms,'');
         assert.equal(row.audio_sha256,audio);
         assert.equal(row.reference_sha256,example.referenceHash);
         assert.match(row.wav_sha256,/^[a-f0-9]{64}$/);
@@ -116,7 +119,7 @@ test('published native numbers use the matching CUDA median and the separate com
   const readme=await readFile('README.md','utf8');
   const report=await readFile('docs/demo-native.md','utf8');
   const rows=await reportTable('demo-native');
-  const names={tinyasr:'TinyASR · WhisperServer',parakeet:'Parakeet TDT v3',
+  const names={'tinyasr-fast':'TinyASR Fast',tinyasr:'TinyASR Quality',parakeet:'Parakeet TDT v3',
     gigaam:'GigaAM v4 RNN-T','whisper-turbo':'Whisper large-v3-turbo'};
   const speed=value=>Math.round(value).toLocaleString('en-US')+'×';
   for (const [id,name] of Object.entries(names)) {
@@ -125,9 +128,8 @@ test('published native numbers use the matching CUDA median and the separate com
       const runs=rows.filter(r=>r.language===lang && r.model===id && r.warmup==='false')
         .sort((a,b)=>a.ms-b.ms);
       const r=runs[1];
-      const duration=(+r.ms/1000).toFixed(3)+' s';
-      line.push(duration,speed(3600000/r.ms),r.wer+'%');
-      assert.ok(report.replaceAll('**','').includes('| '+[name,r.edits,r.wer+'%',duration].join(' | ')+' |'));
+      const duration=r.ms<1000 ? Math.round(r.ms)+' ms' : (r.ms/1000).toFixed(2)+' s';
+      line.push([duration,speed(3600000/r.ms),r.wer+'%'].join(' · '));
     }
     assert.ok(readme.includes('| '+line.join(' | ')+' |'),name);
   }
@@ -141,5 +143,11 @@ test('published native numbers use the matching CUDA median and the separate com
   assert.ok(times.every(t=>Number.isFinite(t) && t>0));
   assert.deepEqual([record.best_s,record.median_s],[times[0],times[3]]);
   assert.deepEqual([record.best_x,record.median_x],[3600/times[0],3600/times[3]]);
-  assert.ok(readme.includes(speed(record.best_x)+' peak · '+speed(record.median_x)+' median'));
+  // Published file speeds must never be replaced by the diagnostic model-only figures.
+  const section=readme.split('## Benchmarks')[1].split('## Quick start')[0];
+  assert.ok(!section.includes(speed(record.best_x)) && !section.includes(speed(record.median_x)));
+  assert.equal(section.split('\n').filter(s=>s.startsWith('|')).length,Object.keys(names).length+2);
+  assert.match(report,/tinyasr-fast tinyasr/);
+  assert.match(report,/model_ms/);
+  assert.match(report,/checkout --detach [a-f0-9]{40}/);
 });

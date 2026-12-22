@@ -76,7 +76,7 @@ def recognize(args):
     check(args.checkpoint, WEIGHTS["tinyasr"])
     with args.output.open("xb") as f:
         # The engine resets per clip. The references are never passed to the recognizer.
-        subprocess.run([args.exe, args.checkpoint, "ru", "0", *clips(args.wav)], stdout=f, check=True)
+        subprocess.run([args.exe, args.checkpoint, "ru", "tinyasr", "0", *clips(args.wav)], stdout=f, check=True)
 
 
 def verify_control(model, data, log):
@@ -100,7 +100,7 @@ def hypotheses(args, pairs):
     data = [json.loads(line) for line in args.results.read_text(encoding="utf-8").splitlines()]
     if args.model == "tinyasr":
         meta = data.pop(0)
-        if meta != dict(engine="WhisperServer", device=f"Metal · {GPU}", weights=WEIGHTS["tinyasr"], language="ru"):
+        if meta != dict(model="tinyasr", engine="WhisperServer", device=f"Metal · {GPU}", weights=WEIGHTS["tinyasr"], language="ru"):
             raise ValueError("Expected the native WhisperServer engine on Metal")
     else:
         log = args.results.with_suffix(".log").read_text(encoding="utf-8")

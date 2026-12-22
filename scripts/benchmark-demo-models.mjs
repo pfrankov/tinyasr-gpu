@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { examples } from '../web/examples.js';
 import { normalizeWords, wordErrors } from '../web/wer.js';
 
-const engines={tinyasr:'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo','whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
+const engines={tinyasr:'WhisperServer','tinyasr-fast':'WhisperServer',gigaam:'PyTorch',parakeet:'NeMo','whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
 
 const [action,dir,runs,...extra]=process.argv.slice(2);
 if (!dir || extra.length || !(action==='audio' ? !runs : action==='score' && runs))
@@ -76,7 +76,7 @@ async function repeatedSegments(stem,code,model,text) {
 
 async function score() {
   const data=['language,model,run,warmup,gpu,backend,engine,reference_words,output_words,edits,wer,ms,realtime_x,'+
-    'identical_segments,from_ms,to_ms,audio_sha256,wav_sha256,reference_sha256,transcript_sha256'];
+    'identical_segments,from_ms,to_ms,audio_sha256,wav_sha256,reference_sha256,transcript_sha256,model_ms'];
   let device;
   for (const [code,example] of Object.entries(examples)) {
     const bytes=await readFile(join('web',example.reference));
@@ -100,12 +100,18 @@ async function score() {
         assert.deepEqual([info.language,info.model,info.run,info.warmup,gpu,info.wav,transcript],
           [code,model,run,run===0,device,waveform,sha(text)],stem);
         assert.ok(Number.isFinite(ms) && ms>0,stem);
+        if (info.engine==='WhisperServer') {
+          assert.ok(info.model_ms>0 && info.model_ms<=ms,stem);
+        } else assert.equal(info.model_ms,undefined,stem);
         const tokens=normalizeWords(text);
         assert.ok(tokens.length,stem);
         const edits=wordErrors(reference,tokens);
+        // At 24,000×, rounding to a microsecond before dividing moves the
+        // rate by up to 0.08×. Retain sub-microsecond times for short runs.
+        const duration=ms.toFixed(ms<1000?6:3);
         data.push([code,model,run,info.warmup,gpu,info.backend,info.engine,reference.length,tokens.length,edits,
-          (100*edits/reference.length).toFixed(2),ms.toFixed(3),(3600000/ms).toFixed(3),
-          ...await repeatedSegments(stem,code,model,text),audio,waveform,example.referenceHash,transcript].join(','));
+          (100*edits/reference.length).toFixed(2),duration,(3600000/ms).toFixed(3),
+          ...await repeatedSegments(stem,code,model,text),audio,waveform,example.referenceHash,transcript,info.model_ms?.toFixed(3)??''].join(','));
       }
     }
   }

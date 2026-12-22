@@ -685,6 +685,7 @@ Use the primary source for the measurement you need. The [CUDA model timer](cuda
 starts with acoustic features in memory. The [streaming CLI](optimization/cuda-hour.csv)
 accepts the same audio in 20 ms packets. The [native model comparison](demo-native.csv)
 uses the two demo hours, with a fresh transcript state and PCM in memory.
+Use [the two WhisperServer profiles](demo-native.md#time-tinyasr-alone) to measure a full file. The separate `model_ms` column covers the CUDA encoder and decoder only.
 The [browser report](file-windows/clicks.csv) also records how long the interface
 takes to show the result.
 
@@ -710,7 +711,7 @@ assert {row["gpu"] for row in rows} == {model["card"]}
 for lang in ["ru", "en"]:
     group = [r for r in rows if r["language"] == lang and r["warmup"] == "false"]
     assert len({r["wav_sha256"] for r in group}) == 1
-    for name in ["tinyasr", "parakeet", "gigaam", "whisper-turbo"]:
+    for name in ["tinyasr-fast", "tinyasr", "parakeet", "gigaam", "whisper-turbo"]:
         samples = [r for r in group if r["model"] == name]
         assert len(samples) == 3 and len({r["transcript_sha256"] for r in samples}) == 1
         seconds = median(float(r["ms"]) for r in samples) / 1000

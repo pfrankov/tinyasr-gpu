@@ -2,7 +2,7 @@
 
 Turn audio and video into text on your device. Use the browser app, JavaScript SDK, or command-line tool. Your files and transcripts are not uploaded.
 
-**[Try the browser app](https://pfrankov.github.io/tinyasr-gpu/)** · [Speed](#benchmarks) · [Russian WER](#russian-word-error-rate) · [Build and use](#quick-start)
+**[Try the browser app](https://pfrankov.github.io/tinyasr-gpu/)** · [Speed](#benchmarks) · [Russian WER](docs/verification.md#russian-asr-comparison) · [Build and use](#quick-start)
 
 https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 
@@ -24,7 +24,7 @@ For uploads and microphone recordings, the browser looks for a quiet cut between
 
 The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE.md#one-hour-recordings). Both build a temporary dictionary as speech arrives, rank alternatives using earlier phrases and correct spellings just like a new upload. They start with no personal terms or saved history. The book only supplies the reference for scoring. **WER** shows the word error rate of the displayed text. Edits change the score and stay in the sample. Your recordings keep personalization and have no reference score. [Browser results](docs/verification.md#one-hour-demo-wer).
 
-Click **WER** in either sample to show or hide a [native CUDA benchmark on one RTX 4090](docs/demo-native.md). It compares TinyASR, GigaAM v4, Parakeet TDT v3 and Whisper large-v3-turbo on that recording. The browser displays the measured times, speed relative to real time and WER without downloading the other models. The large speed figure in the player still measures your device.
+Click **WER** to compare native models on the same recording. The large speed figure shows your browser’s current run. The comparison uses [saved CUDA results](docs/demo-native.md), so the page downloads no other speech models.
 
 When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Both passes reuse the same weights, including the word table where available (320.5–960.5 KiB). The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
 
@@ -46,37 +46,17 @@ The browser needs a secure context such as GitHub Pages over HTTPS or localhost.
 
 ## Benchmarks
 
-### Transcription speed
+One hour of audio on the same RTX 4090, using native CUDA. Each cell shows elapsed time, speed relative to real time and word error rate. [WhisperServer](https://github.com/pfrankov/whisper-server) runs both TinyASR profiles.
 
-**24,010× peak · 23,103× median on one RTX 4090.** The [batched CUDA test](docs/verification.md#model-only) ran the encoder and decoder on one hour of Russian speech with the acoustic features already in memory. The fastest of seven runs took 149.94 ms and the median took 155.83 ms. [Individual times and hashes](docs/cuda-compute.json)
+| Model | Russian · An Ordinary Story | English · White Nights |
+|---|---:|---:|
+| TinyASR Fast | 156 ms · 23,130× · 8.96% | 146 ms · 24,723× · 8.89% |
+| TinyASR Quality | 1.47 s · 2,453× · 4.18% | 1.32 s · 2,725× · 4.09% |
+| Parakeet TDT v3 | 5.06 s · 711× · 4.75% | 4.67 s · 771× · 2.40% |
+| GigaAM v4 RNN-T | 5.45 s · 661× · 2.00% | 7.35 s · 490× · 3.36% |
+| Whisper large-v3-turbo | 88.00 s · 41× · 3.63% | 69.53 s · 52× · 2.31% |
 
-### Native transcription on one RTX 4090
-
-How long does it take to turn an hour of decoded audio into text? We used **native CUDA for every model** on the same Windows PC. TinyASR ran through [WhisperServer’s file engine](docs/demo-native.md#what-the-times-measure) with both passes, ranking and boundary checks. Each model received the identical waveform for a given language. Times are medians of three warm runs.
-
-| Model | Russian time | Speed | WER ↓ | English time | Speed | WER ↓ |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TinyASR · WhisperServer | 2.176 s | 1,655× | 4.18% | 1.969 s | 1,828× | 4.09% |
-| Parakeet TDT v3 | 5.064 s | 711× | 4.75% | 4.669 s | 771× | 2.40% |
-| GigaAM v4 RNN-T | 5.446 s | 661× | 2.00% | 7.346 s | 490× | 3.36% |
-| Whisper large-v3-turbo | 88.002 s | 41× | 3.63% | 69.533 s | 52× | 2.31% |
-
-The Russian hour is *An Ordinary Story*. The English hour is *White Nights*. Whisper large-v3 repeated a phrase for more than 40 minutes on both recordings. [Full results, including the failed runs](docs/demo-native.md) · [All timings](docs/demo-native.csv)
-
-[Browser measurements by device](docs/verification.md#browser-sdk-on-one-hour-recordings) · [Live CUDA](docs/optimization/) · [Run the benchmarks](docs/benchmarks.md)
-
-### Russian word error rate
-
-All four engines ran natively on **the same Apple M4 Pro using Metal**. Each started fresh for each of the 775 Russian FLEURS test clips. WER divides total word edits by 15,105 reference words. Lower is better.
-
-| Model | Configuration | Metal engine | Edits | FLEURS WER |
-| --- | --- | --- | ---: | ---: |
-| Whisper large-v3-turbo | Q5_0 · ggerganov | whisper.cpp | 698 | 4.62% |
-| TinyASR | File quality · beam 5 | WhisperServer | 832 | 5.51% |
-| Parakeet TDT v3 | 0.6B · Q4_0 | parakeet.cpp | 940 | 6.22% |
-| Whisper tiny | Q5_1 | whisper.cpp | 5,700 | 37.74% |
-
-[Clip preparation and scoring](docs/verification.md#russian-asr-comparison) · [Error counts and transcript hashes](docs/russian-wer.csv)
+[Reproduce the comparison](docs/demo-native.md) · [Browser results](docs/verification.md#browser-sdk-on-one-hour-recordings) · [775 Russian clips](docs/verification.md#russian-asr-comparison)
 
 ## Quick start
 
@@ -118,7 +98,7 @@ make cli
 ./target/release/tinyasr --lang en meeting.m4a > transcript.txt
 ```
 
-Pass `--improve` to run the draft, the five-path review and selective boundary checks in one native process. On both one-hour demos the normalized words match the improved browser text. [Native quality, time and 192 additional recordings](docs/demo-native.md#other-recordings).
+Pass `--improve` to run the draft, the five-path review and selective boundary checks in one native process. On both one-hour demos the normalized words match the improved browser text. [Additional recordings](docs/demo-native.md#other-recordings).
 
 ```sh
 cargo build --locked --release --features cli,cuda --bin tinyasr

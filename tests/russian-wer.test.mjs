@@ -35,9 +35,11 @@ test('Russian WER uses the same 775 independent clips on one native Metal device
     scores[row.dataset]=row;
   }
   const readme=await readFile('README.md','utf8');
-  const section=readme.split('### Russian word error rate\n')[1].split('\n##')[0];
+  assert.match(readme,/docs\/verification\.md#russian-asr-comparison/);
+  const report=await readFile('docs/verification.md','utf8');
+  const section=report.split('## Russian ASR comparison\n')[1].split('\n##')[0];
   const [header,,...table]=section.split('\n').filter(s=>s.startsWith('|'));
-  assert.equal(header,'| Model | Configuration | Metal engine | Edits | FLEURS WER |');
+  assert.equal(header,'| Native engine and model | Edits | WER |');
   assert.equal(byModel.size,engines.size);
   assert.equal(table.length,byModel.size);
   for (const [model,{fleurs:f,no_digits,digits}] of byModel) {
@@ -46,7 +48,7 @@ test('Russian WER uses the same 775 independent clips on one native Metal device
     }
     assert.equal(f.configuration,digits.configuration);
     assert.equal(f.configuration,no_digits.configuration);
-    const row=[model,f.configuration,engines.get(model),Number(f.errors).toLocaleString('en-US'),
+    const row=[engines.get(model)+' · '+model,Number(f.errors).toLocaleString('en-US'),
       (100*f.errors/f.reference_words).toFixed(2)+'%'];
     assert.ok(table.includes('| '+row.join(' | ')+' |'),model);
   }
