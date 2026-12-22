@@ -78,15 +78,25 @@ test('native comparison uses the measured median on the same hour, excluding war
     'whisper-turbo':'whisper.cpp','whisper-large':'whisper.cpp'};
   const models=['tinyasr','tinyasr-fast','gigaam','parakeet','whisper-turbo'];
   const all=[...models,'whisper-large'];
-  assert.equal(rows.length,all.length*4*Object.keys(examples).length);
+  // Only the WhisperServer CLI omits the internal warm-up from its report.
+  assert.equal(rows.length,(all.length*4-2)*Object.keys(examples).length);
   for (const [language,example] of Object.entries(examples)) {
     const {words,audio}=JSON.parse(await readFile('web/'+example.reference));
     const group=rows.filter(row=>row.language===language);
-    assert.equal(new Set(group.map(row=>row.wav_sha256)).size,1);
+    const pcm={
+      en:'749becc244ea91daaa76cb3c901cfeb95c45a94d0c99d77100360287e6c6826c',
+      ru:'d4eb54f4cbe8557fba294f5696905644d5b72d1574cf8f350cc0c79886415d89'
+    };
+    assert.deepEqual([...new Set(group.map(row=>row.pcm_sha256))],[pcm[language]]);
+    assert.equal(new Set(group.map(row=>row.wav_sha256)).size,2);
+    for (const cli of [true,false]) {
+      const inputs=group.filter(row=>(row.engine==='WhisperServer')===cli);
+      assert.equal(new Set(inputs.map(row=>row.wav_sha256)).size,1);
+    }
     assert.deepEqual(Object.keys(example.benchmark).sort(),[...models].sort());
     for (const model of all) {
       const series=group.filter(row=>row.model===model);
-      assert.deepEqual(series.map(row=>+row.run),[0,1,2,3]);
+      assert.deepEqual(series.map(row=>+row.run),engines[model]==='WhisperServer'?[1,2,3]:[0,1,2,3]);
       for (const row of series) {
         assert.deepEqual([row.gpu,row.backend,row.engine],[gpu,'cuda',engines[model]]);
         assert.equal(row.warmup,String(row.run==='0'));
@@ -109,7 +119,7 @@ test('native comparison uses the measured median on the same hour, excluding war
       }
       assert.equal(new Set(series.map(row=>row.transcript_sha256)).size,1);
       assert.equal(new Set(series.map(row=>row.edits)).size,1);
-      const median=series.slice(1).sort((a,b)=>a.ms-b.ms)[1];
+      const median=series.filter(row=>row.warmup==='false').sort((a,b)=>a.ms-b.ms)[1];
       assert.deepEqual(example.benchmark[model],{edits:+median.edits,ms:+median.ms});
     }
   }
@@ -154,5 +164,6 @@ test('published native numbers use the matching CUDA median and the separate com
   assert.equal(section.split('\n').filter(s=>s.startsWith('|')).length,Object.keys(names).length+2);
   assert.match(report,/tinyasr-fast tinyasr/);
   assert.match(report,/model_ms/);
-  assert.match(report,/checkout --detach [a-f0-9]{40}/);
+  assert.match(report,/whisper-server transcribe/);
+  assert.match(report,/--benchmark 3/);
 });

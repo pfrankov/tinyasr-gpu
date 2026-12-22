@@ -995,8 +995,9 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
   #modelScores th span { line-height:1.06; }
   #result:has(#modelComparison:not([hidden])) #timeline {
     --digits:2.55rem;
-    grid-template-rows:80px 28px 43px;
-    row-gap:2px;
+    /* A two-line title and a wrapped CPU label must clear the waveform. */
+    grid-template-rows:minmax(80px,auto) 32px 43px;
+    row-gap:3px;
     padding-block:5px;
   }
 }

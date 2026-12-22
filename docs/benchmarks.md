@@ -710,7 +710,7 @@ assert {row["backend"] for row in rows} == {"cuda"}
 assert {row["gpu"] for row in rows} == {model["card"]}
 for lang in ["ru", "en"]:
     group = [r for r in rows if r["language"] == lang and r["warmup"] == "false"]
-    assert len({r["wav_sha256"] for r in group}) == 1
+    assert len({r["pcm_sha256"] for r in group}) == 1
     for name in ["tinyasr-fast", "tinyasr", "parakeet", "gigaam", "whisper-turbo"]:
         samples = [r for r in group if r["model"] == name]
         assert len(samples) == 3 and len({r["transcript_sha256"] for r in samples}) == 1

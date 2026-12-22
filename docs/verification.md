@@ -7,7 +7,7 @@
 ## Test machines
 
 - **MacBook Pro** with Apple M4 Pro, 12 CPU cores, 16 GPU cores, 24 GB of unified memory and macOS 27.2.1. The native TinyASR and FLEURS runs used Metal. Browser runs report their own backend.
-- **Windows with RTX 4090** on an Intel Core i7-11700KF with 32 GB of RAM, Windows 11 Pro build 22631 and NVIDIA driver 581.29. The five native results on the page use CUDA on Windows. The separate Python CUDA package ran in WSL2.
+- **Windows with RTX 4090** on an Intel Core i7-11700KF with 32 GB of RAM, Windows 11 Pro build 22631 and NVIDIA driver 581.29. All five native results use this GPU. The WhisperServer CLI ran in WSL2. NeMo, GigaAM and whisper.cpp ran on Windows.
 
 Speed is recording length divided by measured time. Rates use unrounded times.
 

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -13,6 +14,10 @@ from pathlib import Path
 INPUTS = {
     "ru": "71316194f243c064b2fdf2bcce4fb35e4c1ae9cd73d6d272d8a08b70b5183d89",
     "en": "9ca4c454703460c32ec606da32302e960f5aa6c951398b050badcfbafd3ca15a",
+}
+CLI_INPUTS = {
+    "ru": "3dcadcf3a7077c74f4111c9563910b77de3559477e1753e78e595167e483d5fc",
+    "en": "1108df092dd0d89c14a95407c07c010fd386d67b0717c20529a6b87fe8efe9c7",
 }
 TINYASR = ("tinyasr", "tinyasr-fast")
 CHECKPOINT = "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
@@ -128,37 +133,44 @@ def python_runs(measure, path):
         yield text, seconds * 1000, torch.cuda.get_device_name(0), None
 
 
+def cli_timings(report, model):
+    """Validate the recognizer timer, including the work outside CUDA kernels."""
+    name = "tinyasr-en-ru-uk" if model == "tinyasr" else model
+    if (report["model"], report["backend"], report["audio_s"], report["runs"]) != (name, "cuda", 3600, 3):
+        raise ValueError("Expected three CUDA runs on one hour of speech")
+    times = report["recognition_s"]
+    if len(times) != 3 or statistics.median(times) != report["median_s"]:
+        raise ValueError("Missing runs or inconsistent CLI median")
+    timers = (times, report["model_s"], report["encoder_s"], report["greedy_s"], report["beam_s"])
+    for seconds, total, encoder, greedy, beam in zip(*timers, strict=True):
+        if not 0 < total <= seconds or abs(encoder + greedy + beam - total) > 1e-7:
+            raise ValueError("Inconsistent CUDA timings")
+        if (beam == 0) != (model == "tinyasr-fast"):
+            raise ValueError("Unexpected review pass")
+        yield seconds * 1000, total * 1000
+
+
 def tinyasr_runs(args, lang, wav):
-    cmd = [args.exe, args.checkpoint, lang, args.model, "3", wav]
-    rows = subprocess.check_output(cmd, encoding="utf-8").splitlines()
-    info, *passes = map(json.loads, rows)
-    samples = hashlib.sha256()
-    with wav.open("rb") as audio:
-        audio.seek(58)
-        while block := audio.read(1 << 20):
-            samples.update(block)
-    if (
-        info["model"] != args.model
-        or info["engine"] != ENGINES[args.model]
-        or info["language"] != lang
-        or info["weights"] != CHECKPOINT
-        or not info["device"].startswith("CUDA · ")
-    ):
-        raise ValueError("Unexpected native engine, language, checkpoint or GPU")
-    for i, row in enumerate(passes):
-        text = row["text"]
-        if (
-            row["run"] != i
-            or not 0 < row["model_ms"] <= row["ms"]
-            or row["samples"] != 57_600_000
-            or row["audio"] != INPUTS[lang]
-            or row["pcm"] != samples.hexdigest()
-            or row["transcript"] != hashlib.sha256(text.encode()).hexdigest()
-            or row["transcript"] != passes[0]["transcript"]
-            or row["segments"] < 1
-        ):
-            raise ValueError("Incomplete or inconsistent native recording")
-        yield text, row["ms"], info["device"].removeprefix("CUDA · "), row["model_ms"]
+    devices = subprocess.check_output(
+        ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], text=True, timeout=15
+    ).strip().splitlines()
+    if len(devices) != 1:
+        raise ValueError("This comparison requires a single NVIDIA GPU")
+    if args.checkpoint.name != "en-ru-uk.tzf":
+        raise ValueError("Use the verified en-ru-uk.tzf from the CLI archive")
+    cmd = [
+        args.exe, "transcribe", wav, "--offline", "--models", args.checkpoint.resolve().parent,
+        "--tinyasr-backend", "cuda", "--model", args.model, "--language", lang,
+        "--format", "text", "--benchmark", "3",
+    ]
+    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", timeout=600)
+    if result.returncode:
+        raise RuntimeError(result.stderr[-800:])
+    # The CLI verifies all transcripts against the warm-up before returning one text.
+    report, = [json.loads(line) for line in result.stderr.splitlines() if line.startswith("{") and '"recognition_s"' in line]
+    (args.output / f"{lang}.cli.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    for ms, model_ms in cli_timings(report, args.model):
+        yield result.stdout.strip(), ms, devices[0], model_ms
 
 
 def whisper_runs(args, lang, wav):
@@ -185,7 +197,7 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("inputs", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--exe", type=Path, help="Path to the WhisperServer example or instrumented whisper-cli")
+    parser.add_argument("--exe", type=Path, help="Path to whisper-server or the instrumented whisper-cli")
     args = parser.parse_args()
     if bool(args.exe) != (args.model in WEIGHTS):
         parser.error("--exe is required only for TinyASR and whisper.cpp")
@@ -196,11 +208,13 @@ def main():
         measure = tinyasr_runs if args.model in TINYASR else whisper_runs
     else:
         measure = (gigaam if args.model == "gigaam" else parakeet)(args.checkpoint)
-    for lang, digest in INPUTS.items():
-        path = args.inputs / f"{lang}.wav"
+    cli = args.model in TINYASR
+    inputs = CLI_INPUTS if cli else INPUTS
+    for lang, digest in inputs.items():
+        path = args.inputs / (f"{lang}-16.wav" if cli else f"{lang}.wav")
         check(path, digest)
         runs = measure(args, lang, path) if args.exe else python_runs(measure, path)
-        for run, (text, ms, gpu, model_ms) in zip(range(4), runs, strict=True):
+        for run, (text, ms, gpu, model_ms) in zip(range(1 if cli else 0, 4), runs, strict=True):
             if not text.strip() or not 0 < ms < float("inf"):
                 raise ValueError("Empty transcript or invalid timer")
             row = {
