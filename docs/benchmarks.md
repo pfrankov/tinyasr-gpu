@@ -84,6 +84,7 @@ node tests/demo-wer.mjs --standalone
 CPU=1 node tests/demo-wer.mjs
 BROWSER=webkit node tests/demo-wer.mjs
 BROWSER=webkit node tests/demo-wer.mjs --standalone
+BROWSER=firefox node tests/demo-wer.mjs --standalone
 node tests/boundary-pass.mjs
 node tests/boundary-pass.mjs --sdk
 CPU=1 node tests/boundary-pass.mjs
