@@ -119,8 +119,8 @@ test('published native numbers use the matching CUDA median and the separate com
   const readme=await readFile('README.md','utf8');
   const report=await readFile('docs/demo-native.md','utf8');
   const rows=await reportTable('demo-native');
-  const names={'tinyasr-fast':'TinyASR Fast (WhisperServer)',tinyasr:'TinyASR Quality (WhisperServer)',parakeet:'Parakeet TDT v3',
-    gigaam:'GigaAM v4 RNN-T','whisper-turbo':'Whisper large-v3-turbo'};
+  const names={'tinyasr-fast':'TinyASR Fast (WhisperServer)',tinyasr:'TinyASR Quality (WhisperServer)',parakeet:'Parakeet TDT v3 (NeMo)',
+    gigaam:'GigaAM v4 RNN-T (PyTorch)','whisper-turbo':'Whisper large-v3-turbo (whisper.cpp)'};
   const speed=value=>Math.round(value).toLocaleString('en-US')+'×';
   for (const [id,name] of Object.entries(names)) {
     const line=[name];

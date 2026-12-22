@@ -52,9 +52,9 @@ One hour of audio on the same RTX 4090, using native CUDA. Each cell shows elaps
 |---|---:|---:|
 | TinyASR Fast (WhisperServer) | 156 ms · 23,130× · 8.96% | 146 ms · 24,723× · 8.89% |
 | TinyASR Quality (WhisperServer) | 1.47 s · 2,453× · 4.18% | 1.32 s · 2,725× · 4.09% |
-| Parakeet TDT v3 | 5.06 s · 711× · 4.75% | 4.67 s · 771× · 2.40% |
-| GigaAM v4 RNN-T | 5.45 s · 661× · 2.00% | 7.35 s · 490× · 3.36% |
-| Whisper large-v3-turbo | 88.00 s · 41× · 3.63% | 69.53 s · 52× · 2.31% |
+| Parakeet TDT v3 (NeMo) | 5.06 s · 711× · 4.75% | 4.67 s · 771× · 2.40% |
+| GigaAM v4 RNN-T (PyTorch) | 5.45 s · 661× · 2.00% | 7.35 s · 490× · 3.36% |
+| Whisper large-v3-turbo (whisper.cpp) | 88.00 s · 41× · 3.63% | 69.53 s · 52× · 2.31% |
 
 [WhisperServer](https://github.com/pfrankov/whisper-server) · [Reproduce the comparison](docs/demo-native.md) · [Browser results](docs/verification.md#browser-sdk-on-one-hour-recordings) · [775 Russian clips](docs/verification.md#russian-asr-comparison)
 

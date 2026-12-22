@@ -98,7 +98,8 @@ try {
       assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
         .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
       assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
-        ['GigaAM v4','Parakeet TDT v3','TinyASR Fast (WhisperServer)','TinyASR Quality (WhisperServer)','Whisper v3 Turbo']);
+        ['GigaAM v4 (PyTorch)','Parakeet TDT v3 (NeMo)','TinyASR Fast (WhisperServer)',
+          'TinyASR Quality (WhisperServer)','Whisper v3 Turbo (whisper.cpp)']);
     };
     const check=async(stage,previous)=>{
       await el('wer').waitFor({timeout:10000});
