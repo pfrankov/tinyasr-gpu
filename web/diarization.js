@@ -1,18 +1,16 @@
 import { prepareRuntime } from './resource.js';
+import { serveFile } from './read-ahead.js';
 import { isMovie } from './soundtrack.js';
 import { workerLimit } from './parallelism.js';
-import { cacheState, forgetWeights, loadFiles } from './models.js';
+import { cacheState, forgetWeights, groupState, loadFiles } from './models.js';
 import { voiceModels, speakerModelBytes } from './voice-models.js';
 import { regroup, checkCount } from './speaker-groups.js';
 
 export { speakerModelBytes };
 export { labelSpeakers } from './speaker-text.js';
 
-export async function speakerModelState() {
-  const states = await Promise.all(voiceModels.map(m => cacheState(m.sha256)));
-  if (states.every(state=>state==='missing')) return 'missing';
-  if (states.includes('missing')) return 'partial';
-  return states.includes('session') ? 'session' : 'saved';
+export function speakerModelState() {
+  return groupState(voiceModels);
 }
 
 export async function forgetSpeakerModels() {
@@ -46,12 +44,12 @@ export async function prepareSpeakerModels({ signal, onProgress } = {}) {
 // The joint pipeline uses the feature worker as coordinator. A standalone
 // diarize call owns a reader but uses exactly the same model and grid code.
 export async function analyzeVoices(runtime, reader, {
-  backend, limit, signal, onProgress, pool, priming, speakerWeights
+  backend, limit, signal, onProgress, pool, priming, speakerWeights, speech, source
 }, start) {
   signal?.throwIfAborted();
   const controller = new AbortController();
   const workers = pool ?? [];
-  let cancel, failed,
+  let cancel, failed, replay,
     message,
     complete = false;
   try {
@@ -89,7 +87,7 @@ export async function analyzeVoices(runtime, reader, {
             ...(fresh ? { wasm: runtime.wasm, backend: requested } : {})
           }, [channel.port2]);
           if (fresh) {
-            const weights = await (loading ??= loadFiles(voiceModels, controller.signal, onProgress));
+            const weights = await (loading ??= loadFiles(voiceModels, controller.signal, onProgress, {speech}));
             controller.signal.throwIfAborted();
             if (!index) onProgress?.({ type: 'loading' });
             channel.port1.postMessage(weights, transfer ? weights.map(w => w.buffer) : []);
@@ -113,7 +111,11 @@ export async function analyzeVoices(runtime, reader, {
         try {
           if (data.type === 'error' || data.type === 'voice-error') reject(new Error(data.message));
           else if (data.type === 'opened') prepare(data.windows).catch(reject);
-          else if (data.type === 'diarized') resolve(data);
+          else if (data.type === 'voice-source') {
+            replay = data.port;
+            serveFile(replay, source.file);
+            replay.postMessage({movie:source.movie, language:source.language, size:source.file.size});
+          } else if (data.type === 'diarized') resolve(data);
           else onProgress?.(data);
         } catch (e) {
           reject(e);
@@ -129,6 +131,7 @@ export async function analyzeVoices(runtime, reader, {
     throw error;
   } finally {
     controller.abort();
+    replay?.close();
     reader.removeEventListener('message', message);
     reader.removeEventListener('error', failed);
     reader.removeEventListener('messageerror', failed);
@@ -151,32 +154,21 @@ export async function diarize(file, { backend = 'auto', cpuWorkers, speakers, si
   const [runtime, movie] = await Promise.all([prepareRuntime(signal), isMovie(file)]);
   signal?.throwIfAborted();
   const reader = new Worker(runtime.worker);
-  const controller = new AbortController();
   const { port1, port2 } = new MessageChannel();
   try {
-    reader.onerror = reader.onmessageerror = e =>
-      controller.abort(Error(e.message || 'Speaker reader failed'));
-    port1.onmessage = async ({ data: { start, end } }) => {
-      try {
-        const block = await file.slice(start, end).arrayBuffer();
-        port1.postMessage(block, [block]);
-      } catch (error) {
-        controller.abort(error);
-      }
-    };
+    serveFile(port1, file);
     reader.postMessage(
       {
         type: 'voice-reader',
         wasm: runtime.wasm,
         file: port2,
-        movie: movie ? file : undefined,
+        movie,
         size: file.size,
         speakers
       },
       [port2]
     );
-    const stop = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
-    return await analyzeVoices(runtime, reader, { backend, limit, signal: stop, onProgress }, start);
+    return await analyzeVoices(runtime, reader, { backend, limit, signal, onProgress }, start);
   } finally {
     port1.close();
     reader.terminate();

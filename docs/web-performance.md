@@ -57,8 +57,9 @@ three runs. The file also records repeat calls and a 1.5 s focus interval.
 
 ## Unified search
 
-The single search field accepts literal words and paraphrases. The
-[warm samples](web-search.csv) cover 95 Russian or 90 English queries in
+The single field shows literal hits immediately and adds related passages in playback order. With an empty cache, the [first lookup](startup.md) includes the model transfer. With a saved model, focusing the field can start indexing while you type. If the download fails, you can still navigate all literal hits.
+
+The [warm samples](web-search.csv) cover 95 Russian or 90 English queries in
 each of two series per device. The [first-query samples](web-search-start.csv)
 start a new worker with saved model files. The last column uses only the
 runs with no delay between focus and typing. All values are milliseconds.

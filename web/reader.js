@@ -194,18 +194,15 @@ function mark(hit) {
 }
 
 function selection() {
-  const pending = status && !['ready','error'].includes(status.type);
-  const error = status?.type === 'error';
+  const pending = status === 'waiting';
   const counter = hits.length ? (cursor+1) + ' / ' + hits.length :
-    pending ? '…' : pattern && !error ? strings.noHits : '';
+    pending ? '…' : pattern ? strings.noHits : '';
   if ($('counter').textContent !== counter) $('counter').textContent = counter;
   $('prev').disabled = $('next').disabled = hits.length < 2;
   $('prev').hidden = $('next').hidden = hits.length < 2;
   $('clearQuery').hidden = !query.value;
-  $('retrySearch').hidden = !error;
-  find.setAttribute('aria-busy', String(Boolean(pending)));
-  const hint = error ? strings.searchError : status?.type === 'download' ? strings.searchLoad :
-    pending ? strings.searchIndex : '';
+  find.setAttribute('aria-busy', String(pending));
+  const hint = pending ? strings.searchIndex : '';
   if ($('searchStatus').textContent !== hint) $('searchStatus').textContent = hint;
 }
 
@@ -228,49 +225,44 @@ function index(item) {
   }
 }
 
-function searchUpdate(data) {
-  const stage = status?.type;
-  status = data;
-  if (data.type === 'download') {
-    find.style.setProperty('--received', data.loaded / data.total);
-    if (stage === data.type) return;
-  } else find.style.removeProperty('--received');
-  if (data.type === 'ready') {
-    // Keep all occurrences in playback order. A later result can change
-    // the count, but must not pull the reader away from their selection.
-    const prior = hits[cursor];
-    const next = hits.filter(hit => hit.start != null);
-    for (const i of data.rows) {
-      const item = rows[i];
-      if (!item.matched) next.push({item});
-    }
-    next.sort((a, b) => a.item.start - b.item.start);
-    const position = restoreTime ?? prior?.item.start;
-    // During regrouping a literal occurrence may be ready before the
-    // previously selected paragraph has been re-encoded.
-    let index = restoreTime == null ? next.indexOf(prior) : -1;
-    if (index < 0 && position != null) {
-      index = next.findIndex(({item}) => item.start <= position && position < item.end);
-    }
-    restoreTime = null;
-    const same = index >= 0 && next[index].item === prior?.item;
-    if (!same) unmark();
-    hits = next;
-    cursor = index;
-    if (cursor < 0 && hits.length) return move(0);
-    if (cursor >= 0 && !same) {
-      const target = mark(hits[cursor]);
-      if (viewingMatch) scrollToText(target);
-    }
+function searchUpdate(related) {
+  status = 'ready';
+  if (!related.length && restoreTime == null && !hits.some(hit => hit.start == null)) return selection();
+  // Keep all occurrences in playback order. A later result can change
+  // the count, but must not pull the reader away from their selection.
+  const prior = hits[cursor];
+  const next = hits.filter(hit => hit.start != null);
+  for (const i of related) {
+    const item = rows[i];
+    if (!item.matched) next.push({item});
+  }
+  next.sort((a, b) => a.item.start - b.item.start);
+  const position = restoreTime ?? prior?.item.start;
+  // During regrouping a literal occurrence may be ready before the
+  // previously selected paragraph has been re-encoded.
+  let index = restoreTime == null ? next.indexOf(prior) : -1;
+  if (index < 0 && position != null) {
+    index = next.findIndex(({item}) => item.start <= position && position < item.end);
+  }
+  restoreTime = null;
+  const same = index >= 0 && next[index].item === prior?.item;
+  if (!same) unmark();
+  hits = next;
+  cursor = index;
+  if (cursor < 0 && hits.length) return move(0);
+  if (cursor >= 0 && !same) {
+    const target = mark(hits[cursor]);
+    if (viewingMatch) scrollToText(target);
   }
   selection();
 }
 
 function requestRelated(term, immediate = false) {
-  if (model && meaningful(term) && rows.some(item => !item.matched)) {
-    if (!status || status.type === 'ready') status = {type:'waiting'};
+  const eligible = model && meaningful(term);
+  if (eligible && rows.some(item => !item.matched)) {
+    status = 'waiting';
     semantic.request(model, term, rows, {immediate});
-  } else if (!term || status) {
+  } else if (!term || status || eligible) {
     status = null;
     semantic.close();
   }
@@ -308,15 +300,6 @@ export function addWaveform(block) {
   player.add(block);
 }
 
-// Only read verified, already saved weights. Leave small recordings and
-// CPU-bound jobs alone until the search field receives focus.
-export function prepareSearch() {
-  if (rows.length >= 8 && rows.at(-1).backend === 'WebGPU' && !pattern && !document.hidden) {
-    semantic.prepare(model, rows);
-    if (finished) semantic.extend(rows, true);
-  }
-}
-
 export function addWindow(part) {
   if (part.backend === 'CPU' && rows.at(-1)?.backend === 'WebGPU' && !pattern) semantic.close();
   if (!part.text) return;
@@ -324,8 +307,7 @@ export function addWindow(part) {
   rows.push(item);
   pane.append(item.row);
   if (rows.length === 1) arrangeSearch();
-  if (rows.length === 8) prepareSearch();
-  else if (!pattern && part.backend === 'WebGPU') semantic.extend(rows);
+  if (!pattern && part.backend === 'WebGPU') semantic.extend(rows);
   if (pattern) {
     index(item);
     if (cursor < 0 && hits.length) move(0);
@@ -541,10 +523,10 @@ export function finishReader(duration) {
 
 export function resetReader() {
   semantic.close();
+  semantic.resume();
   finished = false;
   status = restoreTime = null;
   model = searchModelFor($('language').value);
-  find.style.removeProperty('--received');
   rows = [];
   hits = [];
   cursor = -1;
@@ -590,7 +572,10 @@ export function initReader(reviewWord) {
     }
   };
   query.addEventListener('focus', () => {
-    if (!query.value) semantic.prepare(model, rows);
+    if (!query.value) {
+      semantic.prepare(model, rows);
+      if (finished) semantic.extend(rows, true);
+    }
   });
   query.addEventListener('input', event => { if (!event.isComposing) search(event); });
   query.addEventListener('compositionend', search);
@@ -599,11 +584,12 @@ export function initReader(reviewWord) {
   });
   $('prev').onclick = () => move(cursor - 1);
   $('next').onclick = () => move(cursor + 1);
-  $('retrySearch').onclick = () => {
-    semantic.close();
-    requestRelated(query.value.trim(), true);
-    query.focus({preventScroll:true});
-  };
+  window.addEventListener('online', () => {
+    if (semantic.resume() && pattern) {
+      requestRelated(query.value.trim(), true);
+      selection();
+    }
+  });
   const detach = () => { if (pane.scrollHeight > pane.clientHeight) follow(false); };
   pane.addEventListener('wheel', detach, { passive:true });
   pane.addEventListener('touchmove', detach, { passive:true });

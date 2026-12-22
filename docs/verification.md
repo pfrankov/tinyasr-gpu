@@ -103,7 +103,7 @@ The [live speech table](file-windows.md#live-speech) covers 531 matched position
 
 ## Transcript search
 
-[Search measurements](web-performance.md#unified-search) distinguish an initial query with saved weights from subsequent searches. The browser combines literal and semantic hits. Search runs locally and transcript text stays on the device.
+[File startup measurements](startup.md) separate exact matches from the first semantic lookup with an empty cache. [Search measurements](web-performance.md#unified-search) cover saved files and repeated queries. The browser combines both kinds of matches locally. [Recovery checks](../tests/search-recovery.mjs) cover offline use, Data Saver, partial caches, stalled and invalid responses and restoring the connection.
 
 <a id="long-files"></a>
 ## Long files and export

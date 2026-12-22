@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { reportTable } from './report-table.mjs';
+import { enDemo, ruDemo, spec } from './pinned.mjs';
+import { rankModelFor } from '../web/rank-models.js';
+import { searchModelFor } from '../web/search-models.js';
+import { voiceModels } from '../web/voice-models.js';
 
 const rows = (key, prefix = 'diarization') => reportTable(prefix + '-' + key);
 
@@ -15,10 +19,18 @@ test('file startup pairs cover fresh and saved weights with identical timed spea
     digests.set(r.code,r.hash);
     if (browsers.has(r.platform)) assert.equal(r.browser,browsers.get(r.platform));
     browsers.set(r.platform,r.browser);
-    assert.equal(+r.paragraphs,r.code==='ru'?277:274);
-    assert.equal(r.hit,r.code==='ru'?'57:56':'12:38');
-    assert.equal(+r.requests,r.cache==='empty'?5:0);
-    assert.ok(+r.firstMs>0 && +r.firstMs<=+r.textMs && +r.textMs<=+r.readyMs && +r.searchMs>0);
+    const demo=r.code==='ru'?ruDemo:enDemo;
+    const cold=r.cache==='empty';
+    const early=spec(r.code).gzipSize+rankModelFor(r.code).size;
+    const voices=voiceModels.reduce((n,file)=>n+file.size,0);
+    assert.equal(+r.paragraphs,demo.rows);
+    assert.equal(r.hit,demo.time);
+    assert.equal(+r.requests,cold?6:0);
+    assert.equal(+r.plannedBeforeFile,cold?early:0);
+    assert.equal(+r.plannedBeforeQuery,cold?early+voices:0);
+    assert.equal(+r.plannedAfterQuery,cold?searchModelFor(r.code).size:0);
+    assert.ok(+r.firstMs>0 && +r.firstMs<=+r.textMs && +r.textMs<=+r.readyMs);
+    assert.ok(+r.literalMs>0 && +r.literalMs<=+r.searchMs);
     assert.ok(Math.abs(+r.selectionMs + +r.readyMs - +r.wallMs)<0.2);
     const key=[r.platform,r.code,r.leadMs,r.mbps,r.run].join('/');
     const runs=pairs.get(key)??[];
@@ -26,13 +38,14 @@ test('file startup pairs cover fresh and saved weights with identical timed spea
     pairs.set(key,runs);
   }
   for (const os of ['win32','darwin']) {
-    for (const [profile,n] of [['ru/3000/100',4],['ru/0/100',4],['en/3000/100',2],['ru/3000/40',2],['ru/3000/1000',4]]) {
+    for (const [profile,n] of [['ru/2500/100',3],['ru/0/100',3],['en/2500/100',3],
+        ['en/0/100',3],['ru/2500/40',3],['en/2500/1000',2]]) {
       for (let i=1;i<=n;i++) {
         assert.deepEqual(pairs.get([os,profile,i].join('/')),['empty','saved']);
       }
     }
   }
-  assert.equal(pairs.size,32);
+  assert.equal(pairs.size,34);
 });
 
 test('each browser run preserves the transcript, timing, turns and exported text', async () => {

@@ -62,13 +62,30 @@ try {
   await page.unroute(rank.url);
   const damaged=Buffer.from(table);
   damaged[damaged.length-1]^=1;
-  await page.route(rank.url,r=>reply(r,damaged),{times:1});
-  assert.match(await page.evaluate(()=>run().catch(e=>e.message)),/SHA-256/);
+  await page.route(rank.url,r=>reply(r,damaged),{times:2});
+  // An explicit offline save must still report a broken checksum. Automatic
+  // recognition can continue with local context and never cache bad bytes.
+  await assert.rejects(page.evaluate(async()=> (await import('./tinyasr.mjs')).prepareModel('ru')),/SHA-256/);
+  const withoutTable=await page.evaluate(()=>run());
+  assert.match(withoutTable.text,/полчаса/);
+  assert.equal(await page.evaluate(async()=> (await import('./tinyasr.mjs')).modelState('ru')),'missing');
+  await page.route(rank.url,r=>r.abort('internetdisconnected'),{times:1});
+  assert.match((await page.evaluate(()=>run({beam:5}))).text,/полчаса/);
+  // A warm speech model must not sit behind an indefinitely stalled list.
+  const stalled=Promise.withResolvers();
+  await page.route(rank.url,async r=>{
+    await stalled.promise;
+    await r.abort().catch(()=>{});
+  },{times:1});
+  try {
+    const local=await page.evaluate(()=>run({signal:AbortSignal.timeout(8000)}));
+    assert.equal(local.text,withoutTable.text);
+  } finally { stalled.resolve(); }
   await page.route(rank.url,r=>reply(r,table));
   const saved=await page.evaluate(()=>run());
   assert.match(saved.text,/полчаса/);
   assert.equal(saved.hasMargins,false);
-  assert.equal(requests.filter(x=>x===rank.url).length,3);
+  assert.equal(requests.filter(x=>x===rank.url).length,6);
   assert.ok(requests.every(x=>x===rank.url || x===speech.url));
   // A browser with the shared checkpoint and an earlier vocabulary only
   // needs the selected replacement table. Its old entry must be retired.

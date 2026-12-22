@@ -99,11 +99,17 @@ export function waitForResult(page, options) {
   return page.locator('body:has(#result:not([hidden],.processing)) #again').waitFor(options);
 }
 
-export async function offlineAfterDownload(page, model) {
+export async function offlineAfterDownload(page, model, {search=false}={}) {
   const en = await page.locator('html').getAttribute('lang') === 'en';
   const ready = page.getByText(en ? 'Models saved in this browser' : 'Модели в кеше браузера', {exact:true});
   await page.locator('#prepare').click();
   await ready.waitFor({timeout:180000});
+  if (search) {
+    await page.locator('footer summary').click();
+    await page.locator('#saveSearch').click();
+    await page.locator('#saveSearch').waitFor({state:'hidden',timeout:90000});
+    await page.locator('#forgetSearch').waitFor();
+  }
   await page.unroute(model.url);
   await page.unroute(rankModelFor(en?'en':'ru').url);
   for (const url of voiceUrls) await page.unroute(url);

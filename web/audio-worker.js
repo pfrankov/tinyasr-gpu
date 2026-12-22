@@ -2,17 +2,16 @@ import init, { AudioFile, FeatureExtractor, Features } from './tinyasr.js';
 import { movieAudio } from './movie.js';
 import { movieTimeline, playbackPart } from './soundtrack.js';
 import { speakerFeed, voiceReader } from './voice-worker.js';
-import { readAhead } from './read-ahead.js';
+import { localFile, readAhead } from './read-ahead.js';
 
-export function source(port, size, pipeline = false) {
+export function source(port, size) {
   return readAhead(
     size,
     (start, end) =>
       new Promise(resolve => {
         port.onmessage = ({ data }) => resolve(data);
         port.postMessage({ start, end });
-      }),
-    pipeline
+      })
   );
 }
 
@@ -20,8 +19,9 @@ async function openAudio({ wasm, file, size, movie, language }) {
   await init({ module_or_path: wasm });
   // This dedicated port can fetch another range while the codec runs.
   // The direct reader shares a port with model requests and stays serial.
-  if (!movie) return AudioFile.open(source(file, size, true), size, language);
-  const metadata = await movieAudio(movie);
+  const input = localFile(file, size);
+  if (!movie) return AudioFile.open(readAhead(size, input.read, true), size, language);
+  const metadata = await movieAudio(input);
   const { stream } = metadata;
   const edits = movieTimeline(metadata);
   const audio = await AudioFile.open(readAhead(stream.size, stream.read, true), stream.size, language);
@@ -76,10 +76,27 @@ export async function features({ wasm, input, output, playback, diarization, bea
   await init({ module_or_path: wasm });
   const fbank = FeatureExtractor.create(false, beam);
   let voices;
+  async function reopen() {
+    // Ask for a local reader only on overflow and only after the
+    // speaker models are verified. A failed download needs no second read.
+    const {port1, port2} = new MessageChannel();
+    try {
+      const source = new Promise((resolve, reject) => {
+        port1.onmessage = ({data}) => resolve(data);
+        port1.onmessageerror = () => reject(Error('Invalid speaker source'));
+      });
+      self.postMessage({type:'voice-source', port:port2}, [port2]);
+      const audio = await openAudio({wasm, file:port1, ...await source});
+      return {next_pcm:() => audio.next_pcm(), free() { port1.close(); audio.free(); }};
+    } catch (error) {
+      port1.close();
+      throw error;
+    }
+  }
   // The codec can decode the next packet while this worker reads the
   // previous window. Only an explicit second pass needs the PCM as well.
   function extract(data) {
-    if (data.type === 'open' && diarization) voices = speakerFeed(data.duration);
+    if (data.type === 'open' && diarization) voices = speakerFeed(data.duration, reopen);
     if (data.type === 'end') {
       output.postMessage({ type: 'end', playback });
       return voices?.();

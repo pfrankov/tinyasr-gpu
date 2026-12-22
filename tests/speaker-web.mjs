@@ -174,7 +174,7 @@ async function verify(ru) {
       await el('filename').filter({hasText:'next.wav'}).waitFor();
       gate.resolve();
       await waitForResult(page);
-      assert.match(await el('notice').textContent(), /Hugging Face/);
+      assert.ok(await el('notice').isHidden(), 'An unavailable voice model keeps the plain transcript');
       assert.equal(await copy(), expected);
       assert.equal(await check(), 4);
       assert.equal(await page.evaluate(() => window.asrStarts), 1, 'A voice-only stop must keep ASR warm');

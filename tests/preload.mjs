@@ -1,4 +1,4 @@
-// Hold every response until the browser has requested the complete set.
+// Hold every response to check which gesture starts each download.
 // The picker and protected drag checks run in CI without model downloads.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -15,6 +15,8 @@ async function session(browser, url, code, action, complete = false) {
   const speech = spec(code), search = searchModelFor(code)?.files ?? [];
   const rank=rankModelFor(code);
   const files = [speech, ...voiceModels, ...search, rank].filter(Boolean);
+  const initial = [speech,rank,...(action==='offline'?voiceModels:[])].filter(Boolean);
+  const ids = list => list.map(file=>files.indexOf(file)).sort();
   const gates = files.map(()=>Promise.withResolvers());
   const requests = [], failures = [];
   page.setDefaultTimeout(15000);
@@ -62,7 +64,7 @@ async function session(browser, url, code, action, complete = false) {
     }
     await target('example').focus();
     if (code!=='en') await target('language').selectOption(code);
-    const bytes = files.reduce((n,f)=>n+(f.gzipSize ?? f.size),0);
+    const bytes = files.filter(f=>!search.includes(f)).reduce((n,f)=>n+(f.gzipSize ?? f.size),0);
     const size = (bytes / 1e6).toLocaleString('en',{maximumFractionDigits:1});
     await target('modelStatus').filter({hasText:size+' MB'}).waitFor();
     await target('browse').focus();
@@ -72,7 +74,7 @@ async function session(browser, url, code, action, complete = false) {
       window.dispatchEvent(new DragEvent('dragenter',{dataTransfer:drag}));
     });
     assert.deepEqual(requests,[]);
-    const pending = Promise.all(files.map(file=>page.waitForRequest(file.url)));
+    const pending = Promise.all(initial.map(file=>page.waitForRequest(file.url)));
     let picker;
     if (action==='picker') {
       [picker] = await Promise.all([page.waitForEvent('filechooser'),target('browse').click()]);
@@ -89,13 +91,12 @@ async function session(browser, url, code, action, complete = false) {
       });
     } else await target('prepare').click();
     await pending;
-    const expected = files.map((_,i)=>i);
-    assert.deepEqual(requests.slice().sort(),expected);
+    assert.deepEqual(requests.slice().sort(),ids(initial));
     assert.equal(await target('audio').evaluate(el=>el.files.length),0);
-    if (picker) assert.equal(await page.evaluate(()=>window.beforeChooser),files.length);
+    if (picker) assert.equal(await page.evaluate(()=>window.beforeChooser),initial.length);
     const trace = await page.evaluate(()=>weights);
     assert.equal(trace.find(r=>r.url===speech.url).priority,'high');
-    for (const f of search) assert.equal(trace.find(r=>r.url===f.url).priority,'low');
+    assert.deepEqual(trace.map(r=>r.url).sort(),initial.map(f=>f.url).sort());
     if (rank) assert.equal(trace.find(r=>r.url===rank.url).priority,'high');
     if (!complete) {
       if (picker) await target('audio').dispatchEvent('cancel');
@@ -110,15 +111,14 @@ async function session(browser, url, code, action, complete = false) {
       assert.equal(page.workers().length,0);
     } else {
       const delayedCache = !url.startsWith('file:') && browser.browserType() === chromium;
-      if (delayedCache) await page.evaluate(()=>{
-        // Hold the cache completion callback after the database has its
-        // own copy. All three consumers can already use verified bytes.
+      if (delayedCache) await page.evaluate(keys=>{
+        // Hold only the speculative cache writes shared with recognition.
         Object.defineProperty(navigator,'deviceMemory',{value:8});
         window.persist = Promise.withResolvers();
         window.saving = 0;
         const put = IDBObjectStore.prototype.put;
         IDBObjectStore.prototype.put = function(value,key) {
-          if (this.name==='weights') {
+          if (this.name==='weights' && keys.includes(key)) {
             const tx = this.transaction, complete = tx.oncomplete;
             tx.oncomplete = e=>{
               window.saving++;
@@ -127,35 +127,59 @@ async function session(browser, url, code, action, complete = false) {
           }
           return put.call(this,value,key);
         };
-      });
+      },initial.map(f=>f.gzipSha256??f.sha256));
+      const speakers=Promise.all(voiceModels.map(f=>page.waitForRequest(f.url)));
       await picker.setFiles('tests/fixtures/ru.wav');
+      await speakers;
+      assert.deepEqual(requests.slice().sort(),ids([...initial,...voiceModels]));
       await target('transfer').waitFor();
       gates[0].resolve(await archive(speech));
       if (rank) gates.at(-1).resolve(await fixture(rank));
       // Speech can finish while both other groups are still offline.
       await target('again').waitFor({timeout:60000});
       assert.match(await target('text').innerText(),/полчаса/);
+      await target('query').focus();
+      await target('query').fill('по');
+      assert.deepEqual(requests.slice().sort(),ids([...initial,...voiceModels]));
+      const related=Promise.all(search.map(f=>page.waitForRequest(f.url)));
       await target('query').fill('полчаса');
       assert.equal(await page.locator('#text mark').count(),1);
       await target('query').fill('прогулка по селу');
       await page.locator('.find[aria-busy=true]').waitFor();
+      await related;
       for (const [i,f] of voiceModels.entries()) gates[i+1].resolve(await voiceWeights(f));
       await waitForResult(page);
       assert.ok(await target('notice').isHidden());
       assert.equal(await page.locator('.find').getAttribute('aria-busy'),'true');
       for (const [i,f] of search.entries()) gates[i+1+voiceModels.length].resolve(await fixture(f));
       await page.locator('.find[aria-busy=false]').waitFor();
-      assert.ok(await target('retrySearch').isHidden());
+      assert.equal(await target('searchStatus').textContent(),'');
       if (delayedCache) {
-        await page.waitForFunction(count=>window.saving===count,files.length);
+        await page.waitForFunction(count=>window.saving===count,initial.length);
         await page.evaluate(()=>persist.resolve());
       }
+      // An empty list and a worker I/O failure look the same in the word
+      // editor. Verify the actual decoder reply, including in local WebKit.
+      await target('clearQuery').click();
+      await page.evaluate(()=>{
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function(data,...args) {
+          if (data.type==='alternatives') {
+            this.addEventListener('message', event=>window.reviewReply=event.data.type, {once:true});
+          }
+          return send.call(this,data,...args);
+        };
+      });
+      await page.locator('#text i[data-word]').nth(3).dblclick();
+      await page.waitForFunction(()=>window.reviewReply);
+      assert.equal(await page.evaluate(()=>window.reviewReply),'alternatives');
+      await page.locator('#wordDialog [data-dismiss]').first().click();
       await target('again').click();
       await page.getByText('Models saved in this browser',{exact:true}).waitFor();
-      assert.deepEqual(requests.slice().sort(),expected);
+      assert.deepEqual(requests.slice().sort(),ids(files));
     }
     assert.deepEqual(failures,[]);
-    console.log(browser.version(),code,action,files.length,'concurrent requests',complete?'shared with recognition':'cancelled');
+    console.log(browser.version(),code,action,initial.length,'initial requests',complete?'shared with recognition':'cancelled');
   } finally {
     for (const gate of gates) gate.resolve();
     await page.unrouteAll({behavior:'wait'});

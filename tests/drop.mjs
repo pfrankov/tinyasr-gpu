@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { serve } from '../scripts/serve.mjs';
 import { spec, reply, archive, stubSpeakers, stubAuxiliary, voiceUrls, waitForResult } from './pinned.mjs';
 import { silentMedia } from './silent.mjs';
+import { rankModelFor } from '../web/rank-models.js';
 
 const kind = ({ chromium, webkit, firefox })[process.env.BROWSER || 'chromium'];
 const browser = await kind.launch(kind===chromium ? {channel:process.env.CHROME_CHANNEL,args:['--mute-audio']} : {});
@@ -46,7 +47,7 @@ try {
     data.items.add(new File(['local'], 'voice.wav', { type:'audio/wav' }));
     return data;
   });
-  const downloads = [model.url,...voiceUrls,...auxiliary].map(url=>page.waitForRequest(url));
+  const downloads = [model.url,rankModelFor('ru').url].map(url=>page.waitForRequest(url));
   await Promise.all([...downloads,at('.brand').dispatchEvent('dragenter',{dataTransfer:dt})]);
   await at('#language').dispatchEvent('dragenter',{dataTransfer:dt});
   await at('.brand').dispatchEvent('dragleave',{dataTransfer:dt});

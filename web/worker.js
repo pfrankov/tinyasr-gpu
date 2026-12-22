@@ -10,7 +10,7 @@ import { applyDictionary, keepCorrections } from './dictionary.js';
 import { boundaryClip, checkBoundaries } from './boundaries.js';
 import { alignWindows, keepSupportedNames, takePCM } from './refinement.js';
 import { createRanker, rankWindow, takeCandidates } from './rerank.js';
-import { readAhead } from './read-ahead.js';
+import { localFile, readAhead } from './read-ahead.js';
 import { audioChoices } from './choices.js';
 import { voiceModel, liveVoiceReader } from './voice-worker.js';
 
@@ -526,17 +526,17 @@ function fail(error) {
 // Re-create one encoder window from the player's local audio. Starting
 // mid-window would change the acoustic context of short words. Only search
 // the nearby frames, even when the reader clicked late in a long file.
-async function alternatives({file,start,end,span,language}) {
+async function alternatives({file,size,start,end,span,language}) {
   // Demuxers jump between headers, seek points and nearby packets. Bound
   // the total work even on unindexed media and avoid large speculative reads.
   let remaining=20*1024*1024, reads=0;
-  const reader=readAhead(file.size,(a,b)=>{
+  const source=localFile(file,size);
+  const reader=readAhead(size,(a,b)=>{
     remaining-=b-a;
     if (remaining<0 || ++reads>320) throw Error('No nearby audio seek point');
-    return file.slice(a,b).arrayBuffer();
+    return source.read(a,b);
   },false,64*1024);
-  const audio=await AudioFile.open(reader,file.size);
-  const input=await audio.excerpt(start,end);
+  const input=await AudioFile.open(reader,size).then(audio=>audio.excerpt(start,end)).finally(()=>file.close());
   const encoded=await engine.encode(input);
   // 17 frames on the left prime the predictor. 15 on the right include
   // the emission delay and enough of the next word to find the boundary.

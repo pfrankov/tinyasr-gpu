@@ -370,24 +370,26 @@ To include the real network in a first visit, run `PAGE_LANGUAGE=en node tests/l
 
 ## Parallel model downloads
 
-Use a fresh browser profile. In the Network panel, keep the network log and select the recording language. Wait for the total download size to appear. Open the picker without choosing a file, or drag a single file over the page without dropping it. The app requests all missing files together. A Hugging Face redirect and the final CDN response belong to the same download.
+Use a fresh browser profile. Open the Network panel, preserve the log and select the recording language. Opening the picker or dragging a file onto the page starts speech and the selected word table together. Once the reader accepts the file, both speaker downloads can start. The microphone starts all transcription downloads after permission is granted. **Download now** saves the same set for offline use.
 
-| Recording language | Speech | Speakers | Search | Word table | Total with empty cache |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| English | 1 | 2 | 2 | 1 | 72.0 MB |
-| Russian | 1 | 2 | 2 | 1 | 76.1 MB |
-| Ukrainian | 1 | 2 | 2 | 1 | 79.2 MB |
-| German | 1 | 2 | 2 | 1 | 78.0 MB |
-| French | 1 | 2 | 2 | 1 | 77.7 MB |
-| Amharic | 1 | 2 | 0 | 0 | 66.6 MB |
+The first two size columns are cumulative. Search is a separate optional download. Sizes use decimal MB and the pinned files, including the compressed speech archive. HTTP content encoding can further reduce network traffic.
 
-The selected word table has high priority alongside speech. The same verified file is shared by the first pass and Improve.
+| Language | Picker or drag | Transcription with speakers | Optional search |
+| --- | ---: | ---: | ---: |
+| English | 33.73 MB | 63.56 MB | 8.40 MB |
+| Russian | 34.38 MB | 64.22 MB | 11.88 MB |
+| Ukrainian | 34.06 MB | 63.89 MB | 15.27 MB |
+| German | 32.93 MB | 62.76 MB | 15.27 MB |
+| French | 32.60 MB | 62.43 MB | 15.27 MB |
+| Amharic | 36.73 MB | 66.56 MB | — |
 
-Timing starts at the click or first file entry. Record the time of each fetch separately from the time spent deciding which file to choose. When the cache check has finished, the picker handler can start missing requests synchronously. If the page has lost focus, it rechecks storage. The speech download has high priority and background search has low priority. The browser decides how to schedule transfers and whether to use the anonymous preconnect hints. Opening the page, changing the language and hovering over a sample do not fetch weights.
+English, Russian and Ukrainian share a 33.40 MB speech model. Only the word table varies by language. The first pass and Improve use the same files. All languages share 29.83 MB of speaker models.
 
-The app lets the browser start all responses, then briefly slows background reads. It measures incoming speech bytes and removes that preference if throughput fails to improve by 25%, speech stalls for 900 ms or the total wait reaches 12 seconds. When speech benefits, speaker files can stay ahead of background search for up to 2.5 seconds within that limit. An explicit search removes the delay. The browser can continue buffering throughout.
+Opening the page, switching languages and hovering over a sample fetch no models. The browser can establish anonymous connections early. Count a redirect and its final response as one model download. The first eligible query starts both search files if needed. Focusing the field alone can prepare saved files. Offline and Data Saver sessions skip automatic search downloads. To prepare search explicitly, use **Save search model for offline use** under **Models and sample audio**.
 
-The [browser check](../tests/preload.mjs) holds all model responses to establish concurrency. With real fixtures it releases speech first and checks that the transcript is usable while other downloads are pending. Use the same [local speech archive](#use-local-weights) as above, then run the following commands.
+When a speaker download competes with speech, the app briefly slows its reads. It measures speech throughput from the start of that overlap. Browsers can still buffer some speaker data, so the first comparison waits for a quarter of the speech package or half the remaining bytes, whichever comes first. The app lifts the preference if throughput fails to improve by 25%, speech stalls for 900 ms or the total wait reaches 12 seconds.
+
+The [browser check](../tests/preload.mjs) holds each response to verify request timing. It releases speech and ranking first and checks the transcript while speakers are pending. Prepare the [local speech archive](#use-local-weights) and run the following commands.
 
 ```sh
 npm run standalone
@@ -395,9 +397,14 @@ node tests/preload.mjs --no-models
 node scripts/cache-speakers.mjs --with-search
 TINYASR_MODELS_DIR=.cache node tests/preload.mjs
 TINYASR_MODELS_DIR=.cache node tests/preload.mjs --standalone
+TINYASR_MODELS_DIR=.cache node tests/search-recovery.mjs
+TINYASR_MODELS_DIR=.cache CHROME_CHANNEL=chrome node tests/speaker-buffer.mjs
+TINYASR_MODELS_DIR=.cache CHROME_CHANNEL=chrome node tests/speaker-buffer.mjs --standalone
 ```
 
 The first check intercepts all model URLs and requires no saved weights. For a real connection check, inspect the timing of each response in a fresh profile. DNS and TLS may finish before the gesture. A browser can also defer the connection until it receives a request. Keep network timings separate from speech model speed.
+
+The buffer check runs the English hour twice. It sets the browser memory hint to 4 GB and holds both speaker responses until the text can be saved. Use a WebGPU device that can finish the text before the 15-second download timeout. You can also pass paths to MP4 or MOV files with multiple speakers and over 18 minutes of audio.
 
 ## Word review and learning
 
@@ -428,7 +435,7 @@ The [choice benchmark](../scripts/benchmark-choices.mjs) reopens each selected W
 
 ## Measuring file startup
 
-The Russian control is [White Nights](../tests/fixtures/white-nights-ru.opus). Use the [file startup benchmark](../scripts/benchmark-startup.mjs) for the time someone waits after choosing or dropping a file. The [comparison](startup.md) includes model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier continues to measure speech computation only.
+The [file startup benchmark](../scripts/benchmark-startup.mjs) uses the one-hour samples [An Ordinary Story](../web/example.opus) and [White Nights](../web/example-en.opus). The [measurements](startup.md) include model transfer, decoding, speech recognition and automatic speaker labels. The in-app multiplier measures speech computation only.
 
 Prepare the [local speech archive](#use-local-weights). These commands
 exercise both empty and saved model caches in the same browser profile.
@@ -439,11 +446,12 @@ npm run build
 export CHROME_CHANNEL=chrome TINYASR_MODELS_DIR="$PWD/.cache"
 node scripts/cache-speakers.mjs --with-search
 unset BASELINE_DIR CANDIDATE_DIR
-node scripts/benchmark-startup.mjs ru 3000 100 4 > picker.jsonl
-node scripts/benchmark-startup.mjs ru 0 100 4 > drop.jsonl
-node scripts/benchmark-startup.mjs en 3000 100 2 > english.jsonl
-node scripts/benchmark-startup.mjs ru 3000 40 2 > slower.jsonl
-node scripts/benchmark-startup.mjs ru 3000 1000 4 > gigabit.jsonl
+node scripts/benchmark-startup.mjs ru 2500 100 3 > picker.jsonl
+node scripts/benchmark-startup.mjs ru 0 100 3 > drop.jsonl
+node scripts/benchmark-startup.mjs en 2500 100 3 > english.jsonl
+node scripts/benchmark-startup.mjs en 0 100 3 > english-drop.jsonl
+node scripts/benchmark-startup.mjs ru 2500 40 3 > slower.jsonl
+node scripts/benchmark-startup.mjs en 2500 1000 2 > gigabit.jsonl
 ```
 
 The arguments select the recording language, picker delay in milliseconds (zero drops immediately), shared throughput in Mbit/s and number of pairs. Set `CANDIDATE_DIR` to use another build in place of `dist`. For a paired run, set `BASELINE_DIR` to the matching control build. Use the same compiler, language settings and pause detector on both sides. On Windows set the directories using PowerShell environment variables and run the same Node commands.
@@ -452,11 +460,11 @@ Each run uses a fresh context, then a second page with the saved weights.
 Check the digests, request counts, speaker assignments and search hit before
 summarizing the timings.
 
-Each JSON line records milliseconds. Compare medians separately by browser, language, rate, gesture and cache state. `selectionMs` runs from the gesture to the selected file. `firstMs`, `textMs` and `readyMs` start at selection and end at the first paragraph, all text and the final speaker result respectively. `wallMs` includes selection. `searchMs` starts when the first phrase is pasted and ends at the highlighted result after layout. The runner checks the paragraph count, the digest of timestamped text and visible speaker assignments, the semantic match time and the exact set of model requests.
+Each JSON line records one run. Compare medians by browser, language, rate, gesture and cache state. `selectionMs` measures the time spent picking the file. `firstMs`, `textMs` and `readyMs` start at selection and end at the first paragraph, all text and final speaker result respectively. `wallMs` includes selection. `literalMs` measures the first visible exact hit. `searchMs` includes the semantic lookup and layout for that same query. A second query checks a known paraphrase. `plannedBeforeFile` and `plannedBeforeQuery` count bytes requested by file selection and the first search, respectively. `plannedAfterQuery` counts the extra bytes requested by the first search. All three count the full size of each requested file, even when the transfer is still in progress.
 
 ## Transcript search
 
-Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app. It opens a short Russian upload first to cache the standard word table for an offline file change. The demos skip that table.
+Build the browser app and run the [search test](../tests/search.mjs) on both one-hour samples. The test uses the same input handler and worker as the app. It opens a short Russian upload first to exercise reuse of a running speech worker. The demo and the upload use the same word table. Neither downloads search files until the first eligible query.
 
 ```sh
 npm run standalone

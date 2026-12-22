@@ -30,23 +30,27 @@ test('GPU batches are bounded even when a memory hint is absent', () => {
 test('background reads resume when the speech transfer sees no benefit, pauses or ends', async t => {
   let now = 0;
   t.mock.method(performance,'now',()=>now);
-  const transfer = () => {
+  const transfer = (offset = 0) => {
     const controller = new AbortController();
     const lead = speechLead(controller.signal);
-    let finished = false, search = false;
-    lead.promise.then(()=>{finished=true;});
-    lead.search.promise.then(()=>{search=true;});
+    if (offset) {
+      lead.progress(offset,offset+100);
+      now += 12000;
+    }
+    const done=lead.start();
+    assert.equal(lead.start(),done);
+    let finished = false;
+    done.then(()=>{finished=true;});
     return {
       lead,
-      search:()=>search,
       async progress(loaded,elapsed) {
         now += elapsed;
-        lead.progress(loaded,100);
+        lead.progress(loaded+offset,100+offset);
         await Promise.resolve();
         return finished;
       },
       abort() {controller.abort();},
-      done:lead.promise,
+      done,
       released:()=>finished
     };
   };
@@ -54,31 +58,39 @@ test('background reads resume when the speech transfer sees no benefit, pauses o
   assert.equal(await flat.progress(1,250),false);
   assert.equal(await flat.progress(8,70),false);
   assert.equal(await flat.progress(25,170),true);
-  assert.equal(flat.search(),true);
   const faster = transfer();
   await faster.progress(1,200);
   await faster.progress(8,70);
   assert.equal(await faster.progress(25,60),false);
   assert.equal(await faster.progress(60,90),false);
   assert.equal(await faster.progress(100,100),true);
-  faster.lead.speechSettled();
-  assert.equal(faster.search(),false);
-  faster.lead.search.onDemand();
-  await Promise.resolve();
-  assert.equal(faster.search(),true);
+  const picker=transfer(70);
+  assert.equal(await picker.progress(1,70),false);
+  assert.equal(await picker.progress(8,70),false);
+  assert.equal(await picker.progress(25,60),false);
+  assert.equal(await picker.progress(100,180),true);
+  // A Windows browser can still be filling the speaker buffers when
+  // the first quarter of the remaining speech bytes has arrived.
+  const buffered=transfer(70);
+  await buffered.progress(1,10);
+  await buffered.progress(8,70);
+  assert.equal(await buffered.progress(25,170),false);
+  assert.equal(await buffered.progress(43,60),false);
+  assert.equal(await buffered.progress(100,190),true);
+  const independent=transfer(300);
+  await independent.progress(1,10);
+  await independent.progress(8,70);
+  assert.equal(await independent.progress(49,410),false);
+  assert.equal(await independent.progress(50,10),true);
+  const rejected = transfer();
+  rejected.lead.release();
+  await rejected.done;
+  assert.equal(rejected.released(),true);
   const aborted = transfer();
   aborted.abort();
   await aborted.done;
   t.mock.timers.enable({apis:['setTimeout']});
   const tick = async ms=>{ now+=ms; t.mock.timers.tick(ms); await Promise.resolve(); };
-  const voices = transfer();
-  await voices.progress(1,200);
-  await voices.progress(8,70);
-  await voices.progress(100,220);
-  await tick(2499);
-  assert.equal(voices.search(),false);
-  await tick(1);
-  assert.equal(voices.search(),true);
   const stalled = transfer();
   await tick(500);
   await stalled.progress(2,0);

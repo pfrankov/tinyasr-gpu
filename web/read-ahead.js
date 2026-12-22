@@ -1,3 +1,38 @@
+// Keep the original Blob on the page. In particular, WebKit may fail to
+// read a cloned file from a blob worker launched by a local HTML document.
+export function serveFile(port, file, read = (start, end) => file.slice(start, end).arrayBuffer()) {
+  port.onmessage = async ({data:{id, start, end}}) => {
+    try {
+      const block = await read(start, end);
+      port.postMessage({id, block}, [block]);
+    } catch (error) {
+      port.postMessage({id, error:error.message || String(error)});
+    }
+  };
+}
+
+// A movie can request up to four independent physical ranges per batch.
+// Match by id even when a later range finishes reading first.
+export function localFile(port, size) {
+  const pending = new Map();
+  let next = 0;
+  port.onmessage = ({data:{id, block, error}}) => {
+    const result = pending.get(id);
+    pending.delete(id);
+    if (error) result.reject(Error(error));
+    else result.resolve(block);
+  };
+  function read(start, end) {
+    const id = next++;
+    const result = Promise.withResolvers();
+    pending.set(id, result);
+    port.postMessage({id, start, end});
+    return result.promise;
+  }
+  // The movie demuxer needs only this subset of the Blob interface.
+  return {size, read, slice:(start, end) => ({arrayBuffer:() => read(start, end)})};
+}
+
 // The page answers one range at a time. After the first text, overlap a
 // single adjacent Blob read if sequential storage took at least 8 ms.
 // Neither the audio port nor the decoder can receive blocks out of order.

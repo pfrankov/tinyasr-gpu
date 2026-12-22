@@ -33,7 +33,6 @@ async function benchmark(page, code, paraphrase, expected) {
         if (find.ariaBusy !== 'false') return;
         observer.disconnect();
         clearTimeout(timer);
-        if (!document.getElementById('retrySearch').hidden) return reject(Error('Search unavailable'));
         (row() ?? find).getBoundingClientRect();
         resolve(performance.now() - start);
       });
@@ -173,7 +172,7 @@ async function run(code) {
     release.resolve();
   }
   await settled();
-  assert.ok(await el('retrySearch').isHidden());
+  assert.equal(await el('searchStatus').textContent(),'');
   assert.deepEqual(requests.slice().sort(),allowed.slice().sort());
   assert.equal(await time(),!network && !ru?'51:34':first);
   const [index,count] = await number();

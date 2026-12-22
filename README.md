@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/d3243559-575d-47ff-ab10-2a775df5a0bf
 2. Drop a file onto the page, choose **Record** to use your microphone or try **Transcribe sample**.
 3. Click a timestamp to listen, press `/` to search, or save the transcript as a TXT file.
 
-The app labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
+The app uses WebGPU when available and WebAssembly on the CPU otherwise. It labels different voices. You can rename speakers or fix a label. It supports WAV, FLAC, MP3, M4A, Ogg Opus, MP4, and MOV. For video, it reads only the sound.
 
 Use **Dictionary** to save names and technical terms in this browser. For example, `GitHub | git hub` offers the preferred spelling when the two words are heard. Click a dotted underline or double-click any word to [listen and compare spellings](docs/recognition.md#check-a-word). Pick a suggestion, edit it or type your own. **Correct** saves your spelling for the recording language. Ordinary words keep their capitalization in each sentence.
 
@@ -26,7 +26,9 @@ The one-hour samples use [Goncharov in Russian and Dostoevsky in English](NOTICE
 
 Click **WER** to compare native models on the same recording. The large speed figure shows your browser’s current run. The comparison uses [saved CUDA results](docs/demo-native.md), so the page downloads no other speech models.
 
-When you drag in a file, open the file picker or start recording, the app requests missing data for the selected language in parallel. Both passes reuse the same weights, including the word table where available (320.5–960.5 KiB). The browser uses WebGPU if available and CPU otherwise. See the [language and model list](native/tinyasr_cuda/checkpoint.json).
+Opening the file picker or dragging in a file starts the speech download for the selected language. Speaker models load when you open a valid recording or start the microphone. Both passes reuse the same files. English, Russian and Ukrainian share one speech model. Switching between them downloads only the missing word table, under 1 MB. [Download sizes and timing](docs/benchmarks.md#parallel-model-downloads) · [Supported languages](native/tinyasr_cuda/checkpoint.json)
+
+Text matches appear immediately. The first query that can find related passages also loads a search model for the recording language (8.4 MB for English, 11.9 MB for Russian). With no connection or with Data Saver on, the app uses only saved search models. You can always search the text. Audio, text and queries stay on your device.
 
 ### Record your voice
 
@@ -70,7 +72,7 @@ npm ci
 npm run standalone
 ```
 
-Open `target/instant-voice-to-text.html`. To use it offline, select a language and click **Download now** while online. Reopen the same file later in the same browser profile.
+Open `target/instant-voice-to-text.html`. While online, select a language and click **Download now** to save speech and speaker models. For offline semantic search, open **Models and sample audio** and select **Save search model for offline use**. Reopen the same file in the same browser profile.
 
 To host the app, run `npm run build` and serve `dist/` over HTTPS. Use `npm start` to preview it locally.
 

@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { serve } from './serve.mjs';
-import { archive, fixture, spec, voiceWeights, waitForResult } from '../tests/pinned.mjs';
+import { archive, fixture, spec, voiceWeights, waitForResult, enDemo, ruDemo } from '../tests/pinned.mjs';
 import { voiceModels } from '../web/voice-models.js';
 import { searchModelFor } from '../web/search-models.js';
 import { rankModelFor } from '../web/rank-models.js';
@@ -17,13 +17,14 @@ const leadMs=Number(lead), mbps=Number(rate), pairs=Number(repeats);
 assert.ok(Number.isInteger(leadMs) && leadMs >= 0 && leadMs <= 30000);
 assert.ok(Number.isFinite(mbps) && mbps >= 10 && mbps <= 1000);
 assert.ok(Number.isInteger(pairs) && pairs >= 1 && pairs <= 8);
-const speech=spec(code), auxiliary=[...searchModelFor(code).files,rankModelFor(code)];
+const speech=spec(code), rank=rankModelFor(code), auxiliary=[...searchModelFor(code).files,rank];
 const files=[speech, ...voiceModels, ...auxiliary];
+const indicesOf=models=>models.map(model=>files.indexOf(model)).sort();
 process.env.TINYASR_MODELS_DIR ||= '.cache';
 const buffers=await Promise.all([archive(speech),...voiceModels.map(voiceWeights),...auxiliary.map(f=>fixture(f))]);
 // Keep the manually verified search phrases tied to the same recordings.
-const source=resolve(code==='ru'?'tests/fixtures/white-nights-ru.opus':'web/example-en.opus');
-const phrase=code==='ru'?'девочка осталась сиротой':'crying girl';
+const source=resolve(code==='ru'?'web/example.opus':'web/example-en.opus');
+const {phrase,rows,time}=code==='ru'?ruDemo:enDemo;
 
 // Each tick shares bytes among writable sockets. Stop writing when the browser
 // stops reading. Otherwise the server itself buffers the full file and the
@@ -75,13 +76,15 @@ await new Promise(done=>host.listen(0,'127.0.0.1',done));
 const origin='http://127.0.0.1:'+host.address().port+'/';
 
 function observe({urls,origin}) {
-  const times=window.times={requests:[]}, now=()=>performance.now();
+  const times=window.times={requests:[],beforeFile:[],beforeQuery:[]}, now=()=>performance.now();
   const get=id=>document.getElementById(id);
   const fetchResource=window.fetch;
   window.fetch=(source,options)=>{
     const i=urls.indexOf(String(source));
     if (i<0) return fetchResource(source,options);
     times.requests.push(i);
+    if (!times.file) times.beforeFile.push(i);
+    if (!times.query) times.beforeQuery.push(i);
     return fetchResource(origin+i,options);
   };
   for (const [type,id,field] of [['click','browse','start'],['change','audio','file'],
@@ -136,32 +139,40 @@ async function measure(browser, site, pair) {
           [p.querySelector('time').dateTime,p.querySelector('bdi').textContent,p.querySelector('.speaker-name')?.dataset.speaker])};
       });
       assert.equal(result.backend,'WebGPU');
-      assert.equal(result.rows.length,code==='ru'?279:274);
+      assert.equal(result.rows.length,rows);
       const hash=createHash('sha256').update(JSON.stringify(result.rows)).digest('hex');
       digest??=hash;
       assert.equal(hash,digest,'Transcript, time or speaker labels changed');
-      await page.locator('#query').evaluate((field,value)=>{
+      const query=page.locator('#query');
+      const literalMs=await query.evaluate((field,value)=>{
         field.focus();
         field.value=value;
         field.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',data:value}));
-      },phrase);
+        const mark=document.querySelector('#text p.found mark');
+        if (!mark?.getBoundingClientRect().width) throw Error('Literal match must be available synchronously');
+        return performance.now()-times.query;
+      },code==='ru'?'рыбак':'lonely');
       await page.waitForFunction(()=>times.found);
-      const hit=await page.locator('#text p.found time').textContent();
-      assert.equal(hit,code==='ru'?'57:56':'12:38');
       const t=await page.evaluate(()=>times);
-      const inventory=await page.evaluate(async language=>{
-        const api=await import('./transcriber.js');
-        return Boolean(api.rankModelFor?.(language));
-      },code);
-      const required=inventory?files:files.slice(0,-1);
-      assert.deepEqual(t.requests.sort(),cache==='empty'?required.map((_,i)=>i):[]);
+      await query.fill(phrase);
+      await page.locator('.find[aria-busy=false]').waitFor();
+      const hit=await page.locator('#text p.found time').textContent();
+      assert.equal(hit,time);
+      assert.deepEqual(t.requests.sort(),cache==='empty'?files.map((_,i)=>i):[]);
+      if (site.name==='candidate' && cache==='empty') {
+        assert.deepEqual(t.beforeQuery.sort(),indicesOf([speech,rank,...voiceModels]));
+        assert.deepEqual(t.beforeFile.sort(),indicesOf([speech,rank]));
+      }
+      const bytes=indices=>indices.reduce((n,i)=>n+buffers[i].length,0);
       assert.deepEqual(failures,[]);
       assert.ok(t.start<=t.file && t.file<t.first && t.first<=t.text && t.text<=t.ready);
       const ms=x=>Math.round(x*10)/10;
       console.log(JSON.stringify({platform:process.platform,browser:browser.version(),code,
         site:site.name,pair,mbps,leadMs,cache,selectionMs:ms(t.file-t.start),
         firstMs:ms(t.first-t.file),textMs:ms(t.text-t.file),readyMs:ms(t.ready-t.file),
-        wallMs:ms(t.ready-t.start),searchMs:ms(t.found-t.query),
+        wallMs:ms(t.ready-t.start),literalMs:ms(literalMs),searchMs:ms(t.found-t.query),
+        plannedBeforeFile:bytes(t.beforeFile),plannedBeforeQuery:bytes(t.beforeQuery),
+        plannedAfterQuery:bytes(t.requests)-bytes(t.beforeQuery),
         paragraphs:result.rows.length,hash,hit,requests:t.requests.length}));
     }
   } finally {await page.close();}

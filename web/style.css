@@ -474,12 +474,6 @@ progress:indeterminate,#result:not(.processing) progress { display:none; }
 .find button svg { width:17px; }
 #prev svg { transform:rotate(180deg); }
 #counter { font-size:.75rem; white-space:nowrap; margin-right:4px; }
-.find[aria-busy=true]::after { content:""; position:absolute; bottom:0; inset-inline:10px; height:2px; border-radius:2px; background:var(--accent); transform:scaleX(var(--received,0)); transform-origin:left; }
-#retrySearch { color:var(--danger); gap:4px; }
-.find:has(> #retrySearch:not([hidden])) > svg { display:none; }
-#counter:empty + #retrySearch { width:auto; font-size:.79rem; padding-inline:6px; }
-#counter:not(:empty) + #retrySearch { order:-1; margin-inline-start:-7px; }
-#counter:not(:empty) + #retrySearch span { display:none; }
 #searchAction { min-width:40px; min-height:40px; color:var(--quiet); border-radius:10px; }
 #searchAction[aria-expanded=true] { background:var(--tint); color:var(--accent); }
 #searchAction[aria-expanded=false] svg:last-child,#searchAction[aria-expanded=true] svg:first-child { display:none; }

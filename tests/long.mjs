@@ -53,34 +53,18 @@ try {
       globalThis.largestRead=Math.max(globalThis.largestRead,part.size);
       return part;
     };
-    // Video inputs are read by the packet worker. Include those actual
-    // slices in the same limit check as audio reads served by the page.
-    function traceWorkerReads(){
-      const slice=File.prototype.slice;
-      let largest=0;
-      File.prototype.slice=function(...args){
-        const part=slice.apply(this,args);
-        if(part.size>largest) self.postMessage({testRead:largest=part.size});
-        return part;
-      };
-    }
-    const create=URL.createObjectURL.bind(URL);
-    URL.createObjectURL=blob=>create(blob.type==='text/javascript' ?
-      new Blob(['('+traceWorkerReads.toString()+')();\n',blob],{type:blob.type}) : blob);
-    window.Worker=class extends Worker{
-      constructor(...args){
-        super(...args);
-        this.addEventListener('message',e=>{
-          if(!e.data?.testRead)return;
-          e.stopImmediatePropagation();
-          globalThis.largestRead=Math.max(globalThis.largestRead,e.data.testRead);
-        },true);
-      }
+    // WebKit cannot reliably read cloned files inside a local blob worker.
+    // Check that audio and movie workers both request ranges on this page.
+    globalThis.sentFile=false;
+    const send=Worker.prototype.postMessage;
+    Worker.prototype.postMessage=function(data,...args){
+      if (data?.file instanceof Blob || data?.movie instanceof Blob) globalThis.sentFile=true;
+      return send.call(this,data,...args);
     };
   });
   if(!published) await stubAppModels(page,model);
   await page.goto(process.env.STANDALONE?pathToFileURL(resolve('target/instant-voice-to-text.html')).href:url);
-  if(process.env.STANDALONE) await offlineAfterDownload(page,model);
+  if(process.env.STANDALONE) await offlineAfterDownload(page,model,{search:true});
   assert.equal(await page.locator('html').getAttribute('lang'),language);
   // Observe actual DOM updates with no polling. These are wall times from
   // the user's action, separate from the speed based on computeMs.
@@ -164,6 +148,7 @@ try {
     assert.ok(actual===expected+'\n');
     const maxRead=await page.evaluate(()=>globalThis.largestRead);
     assert.ok(maxRead>0 && maxRead<=524288);
+    assert.equal(await page.evaluate(()=>globalThis.sentFile),false);
     assert.equal(await page.evaluate(()=>previewOnly.starts),0);
     const speed=await page.locator('#factor').textContent();
     assert.match(speed,/×$/);
@@ -175,11 +160,11 @@ try {
     }
     console.log({language,file,status,speed,backend,segments:rows.length,maxRead,latencyMs,finalTime:rows.at(-1).time});
     if (process.env.STANDALONE && file==='--example') {
-      // Download now must have prepared search as well as speech and voices.
+      // Explicitly saving search prepares its weights before disconnection.
       // The offline page has never sent a query before this point.
       await page.locator('#query').fill(en?enDemo.phrase:ruDemo.phrase);
       await page.locator('.find[aria-busy=false]').waitFor();
-      assert.ok(await page.locator('#retrySearch').isHidden());
+      assert.equal(await page.locator('#searchStatus').textContent(),'');
       assert.equal(await page.locator('#text p.found time').textContent(),en?enDemo.time:ruDemo.time);
     }
     await page.locator('#again').click();

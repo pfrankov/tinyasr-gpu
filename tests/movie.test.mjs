@@ -1,9 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { movieAudio } from '../web/movie.js';
-import { pairedReader, readAhead } from '../web/read-ahead.js';
+import { localFile, pairedReader, readAhead, serveFile } from '../web/read-ahead.js';
 import { packetEdits } from '../web/movie-fragments.js';
 import { movieTimeline, playbackPart, isMovie, playbackWave } from '../web/soundtrack.js';
+
+test('worker reads keep independent ranges in order and isolate a failed read',async()=>{
+  const {port1,port2}=new MessageChannel();
+  try {
+    const gate=Promise.withResolvers();
+    const data=new Blob(['0123456789']);
+    serveFile(port1,data,async(start,end)=>{
+      if (start===0) await gate.promise;
+      if (start===3) throw Error('Read failed');
+      return data.slice(start,end).arrayBuffer();
+    });
+    const file=localFile(port2,data.size);
+    const first=file.read(0,3);
+    const last=file.slice(6,10).arrayBuffer();
+    await assert.rejects(file.read(3,5),/Read failed/);
+    assert.equal(Buffer.from(await last).toString(),'6789');
+    gate.resolve();
+    assert.equal(Buffer.from(await first).toString(),'012');
+    assert.equal(Buffer.from(await file.read(1,3)).toString(),'12');
+  } finally {
+    port1.close();
+    port2.close();
+  }
+});
 
 test('only slow sequential audio overlaps one extra read after text arrives',async t=>{
   let now=0;
