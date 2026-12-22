@@ -954,6 +954,7 @@ main:has(+ #speakers:popover-open) #manageSpeakers svg:last-child { transform:ro
 #modelComparison :is(th,td) { padding:0; white-space:nowrap; text-align:right; font-weight:440; }
 #modelComparison th:first-child { text-align:left; }
 #modelScores th span { white-space:nowrap; font-size:.91em; }
+#modelScores strong { font-weight:700; color:var(--ink); }
 @media (height > 500px) and ((width < 390px) or (width > 760px)) {
   #modelScores th span { display:block; line-height:1.12; }
 }

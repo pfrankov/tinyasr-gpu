@@ -97,6 +97,13 @@ try {
       const rates=ms=>(3600000/ms).toLocaleString(language,{useGrouping:true,maximumFractionDigits:3600000/ms<10?1:0})+'×';
       assert.deepEqual(rows,Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms)
         .map(([name,{edits,ms}])=>[name,times(ms),rates(ms),format(edits/expected[language].words)]));
+      const highlighted=await figure.locator('tbody td strong').evaluateAll(nodes=>nodes.map(node=>[
+        node.closest('tr').dataset.model,node.closest('td').cellIndex,Number(getComputedStyle(node).fontWeight)>=650
+      ]));
+      assert.deepEqual(highlighted,[
+        ['tinyasr-fast',1,true],['tinyasr-fast',2,true],
+        [language==='ru'?'gigaam':'whisper-turbo',3,true]
+      ]);
       assert.deepEqual((await figure.locator('tbody th[scope=row]').allTextContents()).sort(),
         ['GigaAM v4 (PyTorch)','Parakeet TDT v3 (NeMo)','TinyASR Fast (WhisperServer)',
           'TinyASR Quality (WhisperServer)','Whisper v3 Turbo (whisper.cpp)']);

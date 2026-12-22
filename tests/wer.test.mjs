@@ -129,7 +129,12 @@ test('published native numbers use the matching CUDA median and the separate com
         .sort((a,b)=>a.ms-b.ms);
       const r=runs[1];
       const duration=r.ms<1000 ? Math.round(r.ms)+' ms' : (r.ms/1000).toFixed(2)+' s';
-      line.push([duration,speed(3600000/r.ms),r.wer+'%'].join(' · '));
+      const displayed=Object.values(examples[lang].benchmark);
+      const shortest=Math.min(...displayed.map(m=>m.ms));
+      const fewest=Math.min(...displayed.map(m=>m.edits));
+      const mark=(text,best)=>best?'**'+text+'**':text;
+      line.push([mark(duration,+r.ms===shortest),mark(speed(3600000/r.ms),+r.ms===shortest),
+        mark(r.wer+'%',+r.edits===fewest)].join(' · '));
     }
     assert.ok(readme.includes('| '+line.join(' | ')+' |'),name);
   }
