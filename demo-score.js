@@ -26,6 +26,10 @@ const models={
 };
 function populateComparison(example,count) {
   const scores=Object.entries(example.benchmark).sort((a,b)=>a[1].ms-b[1].ms);
+  // Every model sees the same recording and reference. The shortest time
+  // also gives the highest speed. Compare raw values before formatting.
+  const fastest=scores[0][1].ms;
+  const fewest=Math.min(...scores.map(([,score])=>score.edits));
   const rows=scores.map(([id,{edits,ms}])=>{
     const row=document.createElement('tr');
     row.dataset.model=id;
@@ -36,9 +40,14 @@ function populateComparison(example,count) {
     source.textContent='('+engine+')';
     model.append(name,' ',source);
     row.append(model);
-    row.insertCell().textContent=strings.modelTime(ms<1000 ? Math.round(ms) : ms,2);
-    row.insertCell().textContent=processingRate(3600,ms,ui);
-    row.insertCell().textContent=percent(edits/count);
+    function metric(text,best) {
+      const cell=row.insertCell();
+      if (best) cell.append(document.createElement('strong'));
+      (cell.firstElementChild??cell).textContent=text;
+    }
+    metric(strings.modelTime(ms<1000 ? Math.round(ms) : ms,2),ms===fastest);
+    metric(processingRate(3600,ms,ui),ms===fastest);
+    metric(percent(edits/count),edits===fewest);
     return row;
   });
   $('modelScores').replaceChildren(...rows);
