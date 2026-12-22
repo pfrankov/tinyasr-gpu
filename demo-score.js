@@ -18,7 +18,7 @@ async function load(example,source,signal) {
 // Fixed numbers for the same verified hour. Neither editing the reader
 // nor changing browser backends can change the native benchmark.
 const models={
-  tinyasr:'TinyASR',
+  tinyasr:'TinyASR (WhisperServer)',
   gigaam:'GigaAM v4',
   parakeet:'Parakeet TDT v3',
   'whisper-turbo':'Whisper v3 Turbo'

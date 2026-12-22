@@ -28,9 +28,9 @@ boundaries and case mappings use [ICU4X](https://github.com/unicode-org/icu4x)
 and the [Unicode License](https://www.unicode.org/license.txt). The native
 ranker reads the five frequency tables described below from the compiled binary.
 
-The Russian path also follows the supplied `tinyasr-cuda-ru-0.3.1.zip`
+The Russian path also follows the supplied TinyASR CUDA RU source archive
 (SHA-256 `07f6d704fa73daf5e24807a56fb923555547399322f238da5cd794d0d91385ef`).
-The specialized accelerators, tests and prior benchmarks are in `native/`.
+The specialized accelerators, tests and verification fixtures are in `native/`.
 The original notices in the source file `native/NOTICE.md` include Apple's MIT notice for
 the MLX lane mapping. The pinned checkpoint metadata was consolidated in
 `native/tinyasr_cuda/checkpoint.json` on 2026-12-16.
@@ -154,7 +154,12 @@ by Valery Yakovlev. It contains 00:00:28.920–01:00:28.920 of the
 [LibriVox M4B](https://archive.org/download/white_nights_librivox/BelyeNochi_librivox.m4b).
 This file keeps the existing pronunciation, word review and latency checks
 reproducible. It is excluded from the website, standalone HTML and SDK.
-See the [original cuts and reference sources](https://github.com/pfrankov/tinyasr-gpu/blob/8becc5c065c5ed89fa7b68014bbc180f12f1ff4b/NOTICE.md#one-hour-recordings).
+Its scoring reference, `tests/fixtures/white-nights-ru.wer.json`, follows the
+Russian original in Dostoevsky’s collected works, volume 2, Nauka, Leningrad,
+1988. Source texts from Alexey Komarov's Internet Library cover the
+[first night](https://ilibrary.ru/text/29/p.1/index.html) and the
+[second night](https://ilibrary.ru/text/29/p.2/index.html). The reference follows
+the audio cuts and accounts for the reader’s credits and a skipped clause.
 
 `tests/fixtures/ru.wav` is from [Google FLEURS, Russian development set](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/ru_ru),
 [Conneau et al., 2022](https://arxiv.org/abs/2205.12446), licensed under
