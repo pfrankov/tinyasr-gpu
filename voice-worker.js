@@ -63,7 +63,7 @@ export async function liveVoiceReader({live}) {
 }
 
 export async function voiceReader(audio, speakers, cancel, live) {
-  const first = await audio?.next_pcm();
+  let first = await audio?.next_pcm();
   if (!live && !first?.length) throw Error('Empty recording');
   const total = audio?.duration;
   const grid = voiceGrid(total);
@@ -79,6 +79,7 @@ export async function voiceReader(audio, speakers, cancel, live) {
   self.postMessage({ type: 'opened', windows });
   const config = await pending;
   if (!config) return;
+  if (audio?.begin) first = await audio.begin(first);
   const lanes = config.ports.map(lane);
   let { backend, fallback } = config;
   const active = () => ({ backend, fallback, cpuWorkers: backend === 'CPU' ? lanes.length : 0 });
@@ -159,13 +160,13 @@ export async function voiceReader(audio, speakers, cancel, live) {
 // Both consumers run in this worker and share read-only PCM. Enqueue the
 // original views by byte length. A Blob round trip copies each queued window
 // and can fail in a WebKit worker launched from a local HTML file.
-export function speakerFeed(duration) {
+export function speakerFeed(duration, reopen) {
   const highWaterMark = (navigator.deviceMemory >= 8 ? 256 : 64) * 1024 * 1024;
   const { readable, writable } = new TransformStream(undefined, undefined,
     new ByteLengthQueuingStrategy({ highWaterMark }));
   const input = readable.getReader(),
     output = writable.getWriter();
-  let closed = false;
+  let closed = false, waiting = true, buffered = 0, replay;
   function cancel() {
     // Release a producer waiting for space, even during a model download.
     closed = true;
@@ -173,7 +174,16 @@ export function speakerFeed(duration) {
   }
   const reader = {
     duration,
+    async begin(first) {
+      waiting = false;
+      if (!closed) return first;
+      // The model arrived after the queue filled. Decode the local source
+      // once for speakers, preserving the original grid and all samples.
+      replay = await reopen();
+      return replay.next_pcm();
+    },
     async next_pcm() {
+      if (replay) return replay.next_pcm();
       return (await input.read()).value;
     }
   };
@@ -181,9 +191,15 @@ export function speakerFeed(duration) {
     .catch(e => {
       self.postMessage({ type: 'voice-error', message: e.message || String(e) });
     })
-    .finally(cancel);
+    .finally(() => { replay?.free(); cancel(); });
   return pcm => {
     if (closed) return;
+    // Do not hold up recognition behind an unavailable speaker host.
+    // Once inference starts, normal stream backpressure bounds the queue.
+    if (waiting && pcm && (buffered += pcm.byteLength) > highWaterMark) {
+      cancel();
+      return;
+    }
     return (pcm ? output.write(pcm) : output.close()).catch(error => {
       if (!closed) throw error;
     });

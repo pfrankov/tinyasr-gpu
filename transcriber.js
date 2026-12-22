@@ -1,5 +1,5 @@
 import { workerLimit } from './parallelism.js';
-import { pairedReader } from './read-ahead.js';
+import { pairedReader, serveFile } from './read-ahead.js';
 import { dictionaryPlan } from './dictionary.js';
 import { reviewSpan } from './choices.js';
 import { speakerGaps } from './refinement.js';
@@ -8,7 +8,7 @@ import { isMovie, playbackWave } from './soundtrack.js';
 import { LiveAudio } from './live-audio.js';
 export { LiveAudio };
 import { analyzeVoices } from './diarization.js';
-import { cacheState, loadFiles, loadModel, loadRanking, modelFor, prepareWeight } from './models.js';
+import { cacheState, loadFiles, loadModel, loadRanking, modelFor, prepareWeight, ModelFileError } from './models.js';
 import {rankModelFor} from './rank-models.js';
 export {rankModelFor};
 import { voiceModels } from './voice-models.js';
@@ -167,6 +167,8 @@ export class Transcriber {
     if (this.#active || this.#review || !this.#worker) throw Error('Recognizer in use');
     const worker=this.#worker;
     const review=this.#review={};
+    const {port1,port2}=new MessageChannel();
+    serveFile(port1,file);
     const cancel=()=>this.close();
     signal?.addEventListener('abort',cancel,{once:true});
     try {
@@ -175,10 +177,11 @@ export class Transcriber {
         worker.onerror=worker.onmessageerror=e=>reject(Error(e.message||'Review worker failed'));
         worker.onmessage=({data})=>data.type==='alternatives'
           ? resolve(data.choices) : reject(Error(data.message||'Word review failed'));
-        worker.postMessage({type:'alternatives',file,language:this.#language,
-          start:segment.start,end:segment.end,span});
+        worker.postMessage({type:'alternatives',file:port2,size:file.size,language:this.#language,
+          start:segment.start,end:segment.end,span},[port2]);
       });
     } finally {
+      port1.close();
       signal?.removeEventListener('abort',cancel);
       if (this.#review===review) this.#review=null;
       worker.onmessage=worker.onerror=worker.onmessageerror=null;
@@ -230,6 +233,23 @@ export class Transcriber {
       // Blob.arrayBuffer() cannot be interrupted. A slow four-byte format
       // probe must not hold up cancellation or launch a worker after it.
       const cancelled = new Promise((_, reject) => { this.#active.reject = reject; });
+      const useTable=!acousticOnly && Boolean(rankModelFor(this.#language));
+      let table,tableProgress,waitingForTable=false;
+      const frequency=()=>table??=loadRanking(this.#language,{
+        signal:controller.signal,onProgress(event) {
+          // Keep speech progress monotonic during parallel downloads.
+          // Surface the table only if recognition actually waits for it.
+          if (event.cached) return;
+          tableProgress=event.type==='download'?event:undefined;
+          if (waitingForTable) onProgress?.(event);
+        }
+      }).catch(error => {
+        // The frequency list helps rank alternatives. Keep the recording
+        // vocabulary and the acoustic decoder usable without this file.
+        controller.signal.throwIfAborted();
+        if (!(error instanceof ModelFileError)) throw error;
+        return null;
+      });
       // Live input has a known format. Download models while the runtime
       // compiles. Each worker still consumes its own bytes or load error, even
       // when the request settles before the worker starts listening.
@@ -238,7 +258,8 @@ export class Transcriber {
         if (!this.#worker) speechWeights = loadModel(this.#language, {signal:controller.signal, onProgress});
         if (diarization && !this.#voiceWorkers.length)
           speakerWeights = loadFiles(voiceModels, controller.signal, onSpeakerProgress);
-        void Promise.allSettled([speechWeights, speakerWeights]);
+        if (useTable && !this.#tableLoaded) frequency();
+        void Promise.allSettled([speechWeights, speakerWeights, table]);
       }
       const [runtime, movie] = await Promise.race([
         // An unsuccessful speculative start leaves no speech worker.
@@ -318,17 +339,6 @@ export class Transcriber {
         // Only the page owns the Blob. Transfer each requested block to
         // the worker once, even when storage reads overlap.
         const read = pairedReader(file, controller.signal);
-        const useTable=!acousticOnly && Boolean(rankModelFor(this.#language));
-        let table,tableProgress,waitingForTable=false;
-        const frequency=()=>table??=loadRanking(this.#language,{
-          signal:controller.signal,onProgress(event) {
-            // Keep speech progress monotonic during parallel downloads.
-            // Surface the table only if recognition actually waits for it.
-            if (event.cached) return;
-            tableProgress=event.type==='download'?event:undefined;
-            if (waitingForTable) onProgress?.(event);
-          }
-        });
         const serve = port => async ({data: {start, end, weights, cachedOnly, ranking}}) => {
           try {
             let block;
@@ -337,8 +347,8 @@ export class Transcriber {
               if (tableProgress) onProgress?.(tableProgress);
               const bytes=await frequency();
               controller.signal.throwIfAborted();
-              port.postMessage(bytes,[bytes.buffer]);
-              this.#tableLoaded=true;
+              port.postMessage(bytes,bytes ? [bytes.buffer] : []);
+              this.#tableLoaded=Boolean(bytes);
               return;
             }
             if (weights) {
@@ -390,10 +400,10 @@ export class Transcriber {
           const control = new MessageChannel();
           const pcm = new MessageChannel();
           const input = new MessageChannel();
-          filePort.port1.onmessage = serve(filePort.port1);
+          serveFile(filePort.port1, file, movie ? undefined : (a,b)=>read(a,b,segments.length>0));
           preparation.push(() => filePort.port1.close());
           helper('packets', {file:filePort.port2,control:control.port2,output:pcm.port1},
-            {movie:movie ? file : undefined, language:this.#language, gaps});
+            {movie, language:this.#language, gaps});
           reader = helper('features', {input:pcm.port2,output:input.port1},
             {playback:movie && Boolean(onAudio), diarization, beam, recheck});
           audioPorts = {control:control.port1, input:input.port2, waveform:Boolean(onWaveform && !previousSegments)};
@@ -404,7 +414,8 @@ export class Transcriber {
           voices = analyzeVoices(runtime, reader, {
             backend:this.#backend, limit:Math.max(1, Math.floor(this.#cpuWorkers / 3)),
             signal:controller.signal, onProgress:onSpeakerProgress, pool:this.#voiceWorkers,
-            priming:warming?.voice, speakerWeights
+            priming:warming?.voice, speakerWeights, speech:modelFor(this.#language),
+            source:live ? undefined : {file, movie, language:this.#language}
           }, start).finally(closeVoice).then(diarization => ({diarization}), speakerError => ({speakerError}));
         }
         worker.postMessage({

@@ -1,14 +1,13 @@
-import { cacheState, modelFor, prepareWeight } from './models.js';
+import { cacheState, modelFor, preloadRanking, prepareWeight } from './models.js';
 import { speechLead } from './parallelism.js';
 import { prepareRuntime } from './resource.js';
-import { searchModelFor } from './search-models.js';
 import { voiceModels } from './voice-models.js';
 import {rankModelFor} from './rank-models.js';
 
-// The language of the recording determines the complete download set.
-// Keep the same list for the displayed size, the picker and offline use.
+// The displayed size is the complete transcription download. The picker
+// starts only speech and ranking. The reader requests search independently.
 function filesFor(code) {
-  return [modelFor(code), ...voiceModels, ...(searchModelFor(code)?.files ?? []), rankModelFor(code)].filter(Boolean);
+  return [modelFor(code), rankModelFor(code), ...voiceModels].filter(Boolean);
 }
 
 const size = file => file.gzipSize ?? file.size;
@@ -25,23 +24,31 @@ export async function fileModelState(code) {
   };
 }
 
-// Start every file independently. Only an explicit offline download
-// waits for the whole set. A selected recording joins just what it needs.
-export async function prepareFileModels(code, signal, {missing, onSpeech, onProgress, verifyCache = false, auxiliaryOnly = false} = {}) {
+// Start before the native picker can suspend the tab. Speaker downloads
+// belong to the audio reader and only begin after it has accepted the file.
+export async function preloadSpeech(code, signal, {missing, onSpeech}) {
+  const speech = modelFor(code);
+  const rank = rankModelFor(code);
+  const lead = !missing || missing.has(speech.url) ? speechLead(signal) : null;
+  const weights = prepareWeight(speech, {signal, missing:missing?.has(speech.url), headStart:lead});
+  // The actual transcription handles required errors and can take ownership
+  // of any in-flight transfer without waiting for the other resources.
+  await Promise.allSettled([
+    weights.finally(lead?.release).then(onSpeech),
+    rank && preloadRanking(rank, {signal, missing:missing?.has(rank.url)}),
+    prepareRuntime(signal)
+  ]);
+}
+
+// Explicit offline preparation verifies every file, including a cache hit.
+export async function prepareFileModels(code, signal, {missing, onProgress}) {
   signal.throwIfAborted();
   const files = filesFor(code);
-  if (auxiliaryOnly) {
-    // Live inference owns speech and voice weights from the first frame.
-    return Promise.allSettled(files.slice(1+voiceModels.length).map(file=>
-      prepareWeight(file,{signal,missing:missing?.has(file.url)})));
-  }
-  const lead = onSpeech && (!missing || missing.has(files[0].url)) ? speechLead(signal) : null;
   const sizes = files.map(file=>!missing || missing.has(file.url) ? size(file) : 0);
   const received = files.map(()=>0);
   const sum = values => values.reduce((n,v)=>n+v,0);
   const loading = files.map((file,i) => prepareWeight(file, {
-    signal, verifyCache, missing:missing?.has(file.url),
-    headStart:file===rankModelFor(code) ? undefined : i > voiceModels.length ? lead?.search : lead,
+    signal, verifyCache:true, missing:missing?.has(file.url),
     onProgress: onProgress && (data => {
       if (data.cached) sizes[i] = 0;
       else {
@@ -52,11 +59,6 @@ export async function prepareFileModels(code, signal, {missing, onSpeech, onProg
       onProgress(loaded < total ? {type:'download', loaded, total} : {type:'verifying'});
     })
   }));
-  if (lead) {
-    loading[0] = loading[0].finally(lead.speechSettled);
-    Promise.allSettled(loading.slice(0, 1 + voiceModels.length)).then(lead.release);
-  }
-  if (onSpeech) loading[0] = loading[0].then(onSpeech);
   loading.push(prepareRuntime(signal));
   const results = await Promise.allSettled(loading);
   signal.throwIfAborted();
@@ -65,6 +67,5 @@ export async function prepareFileModels(code, signal, {missing, onSpeech, onProg
   const failed = results.findIndex(result=>result.status==='rejected');
   if (failed < 0) return;
   if (failed === 0) throw results[failed].reason;
-  if (files[failed]===rankModelFor(code)) return 'rank';
-  return failed <= voiceModels.length ? 'voice' : 'search';
+  return files[failed]===rankModelFor(code) ? 'rank' : 'voice';
 }

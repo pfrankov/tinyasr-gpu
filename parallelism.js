@@ -33,18 +33,24 @@ export function gpuWindowLimit(cores, memory) {
 // independent links a permanent preference would just delay the speakers.
 export function speechLead(signal) {
   const {promise, resolve} = Promise.withResolvers();
-  const search = Promise.withResolvers();
   const stallMs = 900;
-  let last = performance.now(), first, baseline, speechDone = false;
-  const deadline = last + 12000;
-  let timer = setTimeout(check, stallMs);
+  let last, deadline, timer, first, baseline, offset = 0;
+  // A picker can stay open for seconds while only speech downloads.
+  // Measure the shared link starting with the first speaker request.
+  function start() {
+    if (timer === undefined) {
+      last = performance.now();
+      deadline = last + 12000;
+      timer = setTimeout(check, stallMs);
+    }
+    return promise;
+  }
   function release() {
     if (timer === null) return;
     clearTimeout(timer);
     timer = null;
     signal.removeEventListener('abort', release);
     resolve();
-    search.resolve();
   }
   function check() {
     const left = Math.min(last + stallMs, deadline) - performance.now();
@@ -53,27 +59,26 @@ export function speechLead(signal) {
   }
   function progress(loaded, total) {
     if (timer === null) return;
+    if (loaded >= total) return release();
+    if (timer === undefined) {
+      offset = loaded;
+      return;
+    }
     last = performance.now();
     if (last >= deadline) return release();
-    // Exclude connection setup from the baseline. Recheck from 25%
-    // onward, allowing for small variations in packet delivery.
+    const remaining = total - offset;
+    loaded -= offset;
+    // Some browsers buffer several MB after the speaker readers pause.
+    // Sample up to a quarter of the full pack before judging the gain.
+    // A late file selection should never need over half the remaining data.
     first ??= {loaded, at:last};
-    if (!baseline && loaded >= total * .08) baseline = {loaded, at:last};
-    if (loaded < total * .25) return;
+    if (!baseline && loaded >= remaining * .08) baseline = {loaded, at:last};
+    if (loaded < Math.min(total * .25, remaining * .5)) return;
     if (baseline.at === first.at || last === baseline.at) return release();
     const initial = (baseline.loaded - first.loaded) / (baseline.at - first.at);
     const current = (loaded - baseline.loaded) / (last - baseline.at);
-    if (current < initial * 1.25) return release();
-    if (loaded >= total) {
-      // Only a proven shared link gets a second, short preference. Give
-      // speaker labels a chance to catch up before background indexing.
-      speechDone = true;
-      resolve();
-      clearTimeout(timer);
-      timer = setTimeout(release, Math.min(2500, deadline - last));
-    }
+    if (current < initial * 1.25) release();
   }
   signal.addEventListener('abort', release, {once:true});
-  return {promise, progress, release, search:{promise:search.promise, onDemand:release},
-    speechSettled() { if (!speechDone) release(); }};
+  return {start, progress, release};
 }

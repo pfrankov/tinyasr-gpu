@@ -1,10 +1,10 @@
 import { asset } from './assets.js';
 
-export async function bytes(name, signal) {
+export async function bytes(name, signal, timeoutMs = 120000) {
   const source = await asset(name);
   if (source instanceof ArrayBuffer) return source;
   try {
-    const timeout = AbortSignal.timeout(120000);
+    const timeout = AbortSignal.timeout(timeoutMs);
     const response = await fetch(source, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (!response.ok) throw Error(`HTTP ${response.status}`);
     return await response.arrayBuffer();

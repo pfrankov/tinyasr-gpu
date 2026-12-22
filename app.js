@@ -3,12 +3,13 @@ import { recordVoice } from './microphone.js';
 import { liveTranscript } from './live-transcript.js';
 import { initSpeakers } from './speakers.js';
 import { initQuality, identifyWindow } from './quality.js';
-import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader, prepareSearch } from './reader.js';
+import { initReader, addWindow, addWaveform, resetReader, openReader, setTotal, finishReader } from './reader.js';
 import { bytes, prepareRuntime } from './resource.js';
 import { searchModelFor } from './search-models.js';
-import { cachedSearchFiles, forgetSearchFiles } from './search.js';
+import { forgetSearchFiles, saveSearchFiles } from './search.js';
 import { Transcriber, languages, modelFor, forgetModel } from './transcriber.js';
-import { fileModelState, prepareFileModels } from './file-models.js';
+import { fileModelState, preloadSpeech, prepareFileModels } from './file-models.js';
+import { groupState, ModelFileError } from './models.js';
 import { languageNames, locale } from './languages.js';
 import { localizePage, ui, strings } from './i18n.js';
 import { examples } from './examples.js';
@@ -112,7 +113,9 @@ function warmSpeech() {
   const release = () => {
     if (engine === candidate && !current && !microphone) resetEngine();
   };
-  candidate.warmup({diarization:true}).then(loaded => { if (!loaded) release(); }, release);
+  // Do not postpone warming a shared speech pack for a different language's
+  // word list. The transcription itself still requests and uses ranking.
+  candidate.warmup({diarization:true,acousticOnly:true}).then(loaded => { if (!loaded) release(); }, release);
 }
 
 function cancelPreload() {
@@ -142,18 +145,11 @@ function preload(source) {
   const controller = new AbortController();
   const job = preloading = {controller, source};
   const code = language.value;
-  prepareFileModels(code, controller.signal, {
+  preloadSpeech(code, controller.signal, {
     missing:takeMissing(),
-    auxiliaryOnly:source==='microphone',
     onSpeech() { if (!controller.signal.aborted) warmSpeech(); }
-  }).catch(() => {
-    // A background failure belongs to the feature that needs this file.
-    // Transcription, speakers and search report their own errors on use.
   }).finally(() => {
-    if (preloading === job) {
-      preloading = null;
-      if (job.source === 'recording') prepareSearch();
-    }
+    if (preloading === job) preloading = null;
     // A cancelled gesture may have finished and saved some files.
     if (!preloading && !current && !preparing && code === language.value) {
       refreshModel();
@@ -165,20 +161,42 @@ window.addEventListener('pagehide', cancelPreload);
 $('forgetSpeakers').addEventListener('click', cancelPreload);
 
 const searchDetails = $('searchInfo').closest('details');
+let savingSearch;
 async function refreshSearchCache() {
   if (!searchDetails.open) return;
   const code = language.value;
   const model = searchModelFor(code);
-  $('searchInfo').textContent = model ? strings.searchInfo(mb(model.size)) : strings.exactOnly;
+  const state = model && await groupState(model.files);
+  if (code !== language.value) return;
+  $('searchInfo').textContent = model
+    ? strings.searchInfo(mb(model.size).replace(' ', '\u00a0'), state) : strings.exactOnly;
   $('searchInfo').hidden = false;
-  const saved = model && await cachedSearchFiles(model);
-  if (code === language.value) $('forgetSearch').hidden = !saved;
+  $('saveSearch').hidden = !model || state === 'saved';
+  $('forgetSearch').hidden = !model || state === 'missing';
 }
 searchDetails.addEventListener('toggle', refreshSearchCache);
-$('forgetSearch').onclick = async () => {
+window.addEventListener('pagehide', () => savingSearch?.abort());
+$('saveSearch').onclick = async () => {
+  if (savingSearch) return savingSearch.abort();
   const model = searchModelFor(language.value);
   if (!model || current || preparing) return;
-  cancelPreload();
+  const controller = savingSearch = new AbortController();
+  $('saveSearch').textContent = strings.cancel;
+  $('forgetSearch').disabled = true;
+  try {
+    await saveSearchFiles(model, controller.signal);
+  } catch {
+    // The cache controls still reflect the files that were actually saved.
+  } finally {
+    savingSearch = null;
+    $('saveSearch').textContent = strings.saveSearch;
+    $('forgetSearch').disabled = Boolean(preparing);
+    await refreshSearchCache();
+  }
+};
+$('forgetSearch').onclick = async () => {
+  const model = searchModelFor(language.value);
+  if (!model || current || preparing || savingSearch) return;
   $('forgetSearch').disabled = true;
   try {
     await forgetSearchFiles(model);
@@ -211,6 +229,7 @@ async function refreshModel() {
 
 language.onchange = () => {
   cancelPreload();
+  savingSearch?.abort();
   resetEngine();
   $('problem').hidden = true;
   refreshModel();
@@ -222,13 +241,13 @@ $('prepare').onclick = async () => {
   preparing = new AbortController();
   $('problem').hidden = true;
   $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = true;
-  $('forgetSpeakers').disabled = $('forgetSearch').disabled = true;
+  $('forgetSpeakers').disabled = $('forgetSearch').disabled = $('saveSearch').disabled = true;
   $('prepareLabel').textContent = strings.cancel;
   $('modelStatus').textContent = strings.connecting;
   const status = $('modelStatus');
   try {
     const downloading = prepareFileModels(language.value, preparing.signal, {
-      missing:takeMissing(), verifyCache:true,
+      missing:takeMissing(),
       onProgress(data) {
         if (data.type === 'download') {
           status.textContent = strings.downloadModels + ' · ' + downloadSize(data);
@@ -243,7 +262,7 @@ $('prepare').onclick = async () => {
     cancelPreload();
     const result = await downloading;
     if (result) {
-      $('problem').textContent = {voice:strings.voiceCacheError,search:strings.searchCacheError,rank:strings.rankCacheError}[result];
+      $('problem').textContent = {voice:strings.voiceCacheError,rank:strings.rankCacheError}[result];
       $('problem').hidden = false;
     }
   } catch (error) {
@@ -255,7 +274,8 @@ $('prepare').onclick = async () => {
     status.style.removeProperty('--received');
     preparing = null;
     $('record').disabled = $('browse').disabled = $('example').disabled = language.disabled = false;
-    $('forgetSpeakers').disabled = $('forgetSearch').disabled = false;
+    $('forgetSpeakers').disabled = $('saveSearch').disabled = false;
+    $('forgetSearch').disabled = Boolean(savingSearch);
     $('prepareLabel').textContent = strings.prepare;
     await refreshModel();
     await speakers.refreshCache();
@@ -612,9 +632,8 @@ async function recognize(file, signal, {finish:finishLive, previous}) {
     if (result.text) {
       speakers.ready(result.diarization, beforeLabels ?? segments);
       if (result.diarization?.speakerCount>1) beforeLabels=null;
-      if (result.speakerError) {
-        $('notice').textContent = /fetch|model|sha-256|network|load|download|timeout/i.test(result.speakerError.message)
-          ? strings.speakerDownload : strings.speakerFailure;
+      if (result.speakerError && !(result.speakerError instanceof ModelFileError)) {
+        $('notice').textContent = strings.speakerFailure;
         $('notice').hidden = false;
       }
     }
@@ -687,7 +706,6 @@ $('record').onclick = async () => {
     const live=liveTranscript(recognizer(),audio,{signal:controller.signal,...quality.options()},
       error=>message(error)===strings.network);
     finish=live.finish;
-    preload('microphone');
     return live.settle;
   });
   microphone={controller,finished};
@@ -696,7 +714,6 @@ $('record').onclick = async () => {
   language.disabled=backend.disabled=false;
   if (!take || controller.signal.aborted) {
     controller.abort();
-    if (preloading?.source==='microphone') cancelPreload();
     releaseWhenIdle();
     $('record').focus({preventScroll:true});
     return;

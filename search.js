@@ -1,21 +1,34 @@
 import { bytes } from './resource.js';
-import { cacheState, forgetWeights, loadFiles } from './models.js';
+import { forgetWeights, groupState, loadFiles } from './models.js';
 
 let workerSource;
 
-export async function cachedSearchFiles(model) {
-  const states = await Promise.all(model.files.map(f => cacheState(f.sha256)));
-  return states.filter(state => state !== 'missing').length;
-}
+const searchSource = signal => workerSource ?? bytes('search-worker.js', signal, 15000);
+const localOnly = () => navigator.onLine === false || navigator.connection?.saveData;
 
 export function forgetSearchFiles(model) {
   return Promise.all(model.files.map(f => forgetWeights(f.sha256, f.name)));
 }
 
+// Only the explicit offline action should fill the cache without a query.
+export async function saveSearchFiles(model, signal) {
+  const controller = new AbortController();
+  try {
+    const active = AbortSignal.any([signal, controller.signal]);
+    const [source] = await Promise.all([
+      searchSource(active),
+      loadFiles(model.files, active, undefined, {saveOnly:true})
+    ]);
+    workerSource = source;
+  } finally {
+    controller.abort();
+  }
+}
+
 // Own one index per open recording. Only the fixed model files and the
 // worker script are fetched. Paragraphs and queries stay in this tab.
 export function createSearch(update) {
-  let job, latest, timer, idle, failed = false;
+  let job, latest, timer, idle, retryAfter = 0;
   const batch = 24;
   // Cover a typical two-hour recording without indexing arbitrarily long
   // files in the background. Explicit queries always search every row.
@@ -25,7 +38,6 @@ export function createSearch(update) {
     clearTimeout(timer);
     clearTimeout(idle);
     timer = latest = null;
-    failed = false;
     if (!job) return;
     job.controller.abort();
     job.worker?.terminate();
@@ -37,8 +49,16 @@ export function createSearch(update) {
     if (job !== state) return;
     if (!latest) return close();
     close();
-    failed = true;
-    update({type:'error'});
+    // Exact hits already exist. Do not restart a failed transfer on every
+    // keystroke or every new paragraph of a long recording.
+    retryAfter = performance.now() + 30000;
+    update([]);
+  }
+
+  function resume() {
+    const paused = retryAfter > 0;
+    retryAfter = 0;
+    return paused;
   }
 
   function send() {
@@ -81,22 +101,34 @@ export function createSearch(update) {
     try {
       // A focus gesture can overlap verification and indexing with typing.
       // Even a partially evicted model must not initiate a download here.
-      const cached = focused && await loadFiles(model.files, signal, undefined, {cachedOnly:true});
+      let cached;
+      if (focused || localOnly()) {
+        const storage = await groupState(model.files);
+        if (storage === 'saved' || storage === 'session') {
+          cached = await loadFiles(model.files, signal, undefined, {cachedOnly:true});
+          if (!cached.every(Boolean)) cached = null;
+        }
+      }
       if (signal.aborted) return;
-      if (cached && cached.some(file => !file)) {
+      if (!cached && focused) {
         job = null;
         if (latest) request(model, latest.term, latest.rows, {immediate:latest.immediate});
         return;
       }
+      // Connectivity may have changed during the IndexedDB lookup.
+      if (!cached && localOnly()) return fail(state);
       const [source, [weights, tokenizer]] = await Promise.all([
-        workerSource ?? bytes('search-worker.js', signal),
-        cached || loadFiles(model.files, signal, data => update(data))
+        searchSource(signal),
+        cached || loadFiles(model.files, signal)
       ]);
       if (signal.aborted) return;
       workerSource = source;
       state.url = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
       const worker = state.worker = new Worker(state.url);
-      worker.onerror = worker.onmessageerror = () => fail(state);
+      worker.onerror = worker.onmessageerror = event => {
+        event.preventDefault();
+        fail(state);
+      };
       worker.onmessage = ({data}) => {
         if (state !== job) return;
         state.busy = false;
@@ -106,7 +138,7 @@ export function createSearch(update) {
         if (latest.rows !== state.rows || latest.term !== state.term) return send();
         if (state.count < latest.rows.length) timer = setTimeout(send, 32);
         else idle = setTimeout(close, 60000);
-        update({type:'ready', rows:data.rows});
+        update(data.rows);
       };
       const paragraphs = latest ? [] : focused.slice(0, batch).map(row => row.text);
       worker.postMessage({weights, tokenizer, paragraphs}, [weights.buffer, tokenizer.buffer]);
@@ -117,7 +149,6 @@ export function createSearch(update) {
         extend(focused);
         return;
       }
-      update({type:'indexing'});
       send();
     } catch {
       fail(state);
@@ -125,26 +156,26 @@ export function createSearch(update) {
   }
 
   function prepare(model, rows) {
-    if (model && rows.length && !failed && !timer && !job) open(model, rows);
+    if (model && rows.length && !retryAfter && !timer && !job) open(model, rows);
   }
 
   function request(model, term, rows, {append = false, immediate = false} = {}) {
     clearTimeout(idle);
-    if (failed) return update({type:'error'});
+    if (retryAfter && (append || performance.now() < retryAfter)) return update([]);
+    retryAfter = 0;
     latest = { term, rows, immediate };
     if (!job) {
       // A paste or committed phrase is ready now. For single keystrokes
       // allow one short cancellation window starting at the first eligible
       // prefix. A longer phrase must not keep pushing that deadline back.
       if (timer && !immediate) return;
-      update({type:'waiting'});
       if (immediate) {
         clearTimeout(timer);
         return open(model);
       }
       const delay = timer = setTimeout(() => open(model), 120);
-      cachedSearchFiles(model).then(count => {
-        if (timer !== delay || count !== model.files.length) return;
+      groupState(model.files).then(state => {
+        if (timer !== delay || (state !== 'saved' && state !== 'session')) return;
         clearTimeout(timer);
         open(model);
       });
@@ -158,5 +189,5 @@ export function createSearch(update) {
     }
   }
 
-  return { request, prepare, extend, close };
+  return { request, prepare, extend, close, resume };
 }

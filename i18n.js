@@ -182,8 +182,8 @@ export const strings = {
   turnAt: time => pick('Speaker at ', 'Реплика в ') + time,
   detected: n => numbers.format(n) + ' ' + voices[forms.select(n)],
   speakerInfo: pick(
-    'Speaker detection runs automatically. When several people speak, select the speaker count above the transcript to edit names or adjust the count. On first use, your browser downloads two models from Hugging Face (29.8 MB).',
-    'Голоса определяются автоматически. Если говорят несколько человек, нажмите на число голосов над текстом, чтобы изменить имена или количество участников. В первый раз браузер скачает две модели с Hugging Face (29,8 МБ).'),
+    'When you start a recording or open a valid file, the browser automatically identifies speakers using two models from Hugging Face (29.8 MB). Select the speaker count above the transcript to edit names or adjust the count.',
+    'Когда начинается запись или открывается подходящий файл, браузер автоматически различает голоса с помощью двух моделей с Hugging Face (29,8 МБ). Чтобы изменить имена или количество участников, нажмите на число голосов над текстом.'),
   forgetSpeakers: pick('Remove speaker models', 'Удалить модели голосов из кеша'),
   detecting: pick('Labeling speakers', 'Разделяем по голосам'),
   voiceDownload: pick('Downloading speaker models', 'Загружаем модели голосов'),
@@ -197,12 +197,8 @@ export const strings = {
   showSpeakers: pick('Show names in transcript, copy and TXT', 'Показывать имена в тексте, копии и TXT'),
   speakerFailure: pick('Could not identify speakers. Your transcript is ready without names.',
     'Не удалось разделить голоса. Расшифровка готова без имён.'),
-  speakerDownload: pick('Could not load speaker models from Hugging Face. Your transcript is ready without names.',
-    'Не удалось загрузить модели голосов с Hugging Face. Расшифровка готова без имён.'),
   voiceCacheError: pick('Could not prepare the speaker models from Hugging Face. Speech recognition is available.',
     'Не удалось подготовить модели голосов с Hugging Face. Распознавание речи доступно.'),
-  searchCacheError: pick('Could not save the search model. Transcription and exact matches are available.',
-    'Не удалось сохранить модель поиска. Распознавание и поиск точных совпадений доступны.'),
   rankCacheError: pick('Could not save the word list. Try again to use this language offline.',
     'Не удалось сохранить частотный словарь. Чтобы работать без сети, повторите загрузку.'),
   empty: pick(' · Segments without text — ', ' · Фрагментов без текста — '),
@@ -232,16 +228,20 @@ export const strings = {
   previous: pick('Previous match', 'Предыдущее совпадение'),
   next: pick('Next match', 'Следующее совпадение'),
   find: pick('Find in transcript', 'Найти в тексте'),
-  searchLoad: pick('Downloading the search model…', 'Загружаем модель поиска…'),
   searchIndex: pick('Searching…', 'Ищем…'),
-  retrySearch: pick('Retry loading the search model', 'Повторить загрузку модели поиска'),
-  retryLabel: pick('Retry', 'Повторить'),
-  searchError: pick('Search model unavailable. Select to retry. Exact matches still work.',
-    'Модель поиска недоступна. Нажмите, чтобы повторить загрузку. Точные совпадения доступны.'),
+  saveSearch: pick('Save search model for offline use', 'Скачать модель для поиска без сети'),
   forgetSearch: pick('Remove search model', 'Удалить модель поиска из кеша'),
-  searchInfo: size => pick(
-    'Search also finds related passages. The model for this language (' + size + ') comes from Hugging Face. Your queries stay on this device.',
-    'Поиск находит и близкие по смыслу фрагменты. Модель для этого языка (' + size + ') загружается с Hugging Face. Запросы остаются на устройстве.'),
+  searchInfo(size, state) {
+    if (state === 'saved') return pick(
+      'Search model saved in this browser (' + size + '). Your queries stay on this device.',
+      'Модель поиска (' + size + ') сохранена в этом браузере. Запросы остаются на устройстве.');
+    if (state === 'session') return pick(
+      'The search model (' + size + ') is available until you close this page.',
+      'Модель поиска (' + size + ') доступна до закрытия страницы.');
+    return pick(
+      'Text matches appear immediately. The first search for related passages downloads a model from Hugging Face (' + size + '). Your queries stay on this device.',
+      'Совпадения по тексту видны сразу. Для поиска по смыслу браузер при первом запросе скачает модель с Hugging Face (' + size + '). Запросы остаются на устройстве.');
+  },
   exactOnly: pick('For this recording language, search finds exact matches only.',
     'Для этого языка записи доступен поиск по точным совпадениям.'),
   search: pick('Search transcript', 'Поиск по тексту'),
@@ -261,8 +261,8 @@ export const strings = {
   about: pick('Models and sample audio', 'Модели и пример записи'),
   models: pick('Models', 'Модели'),
   storageInfo: pick(
-    'When you drag a file onto the page or open the file picker, your browser downloads missing models in parallel. GitHub supplies the speech model and, where available, a small word list. Both passes use the same files. To work offline, use Download now in the standalone HTML file.',
-    'Когда вы перетаскиваете файл на страницу или открываете окно выбора файла, браузер параллельно скачивает недостающие модели. С GitHub загружается пакет речи, а для некоторых языков ещё и частотный словарь. Для улучшения используются те же файлы. Для работы без сети нажмите «Скачать заранее» в локальном HTML-файле.'),
+    'Dragging a file onto the page or opening the file picker starts the speech download from GitHub, including a small word list for some languages. Improve reuses those files. In the standalone HTML file, Download now saves speech and speaker models for offline use.',
+    'Когда вы перетаскиваете файл на страницу или открываете окно выбора, браузер скачивает с GitHub пакет речи и частотный словарь, если он есть для выбранного языка. Для улучшения используются те же файлы. В локальном HTML-файле кнопка «Скачать заранее» сохраняет модели речи и голосов для работы без сети.'),
   deviceInfo: pick(
     'Instant Voice to Text uses TinyASR GPU. In Auto mode, WebGPU processes long recordings in batches. If the GPU is unavailable, transcription continues on the CPU using WebAssembly.',
     'Instant Voice to Text работает на движке TinyASR GPU. В режиме «Авто» WebGPU обрабатывает несколько фрагментов длинной записи одновременно. Если видеокарта недоступна, распознавание продолжится на CPU через WebAssembly.'),

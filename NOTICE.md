@@ -77,8 +77,9 @@ the two checkpoints.
 
 ## Transcript search
 
-The app downloads one static embedding table and its WordPiece vocabulary
-from Hugging Face for the recording language. The [manifest](https://github.com/pfrankov/tinyasr-gpu/blob/main/web/search-models.js)
+On the first eligible query or an explicit offline save, the app downloads
+one static embedding table and its WordPiece vocabulary from Hugging Face
+for the recording language. The [manifest](https://github.com/pfrankov/tinyasr-gpu/blob/main/web/search-models.js)
 pins each revision, byte length and SHA-256 hash. The app reads the data
 files directly. It does not load executable code from model repositories.
 
